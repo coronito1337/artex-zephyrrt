@@ -1,0 +1,330 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+)
+
+// CostSummary is the project/client/company-facing view of the llm_usage
+// ledger. Prices live on llm_profiles and are per 1M tokens in USD. A usage
+// row is attributed to a project/client/company only while its task row still
+// exists; rows from chat or from tasks whose rows were hard-deleted remain in
+// the totals as unattributed spend.
+type CostSummary struct {
+	Days       int                `json:"days"`
+	Currency   string             `json:"currency"`
+	Total      CostTotal          `json:"total"`
+	ByModel    []CostModelRow     `json:"by_model"`
+	ByProject  []CostProjectRow   `json:"by_project"`
+	ByClient   []CostClientRow    `json:"by_client"`
+	ByCompany  []CostCompanyRow   `json:"by_company"`
+	ByActivity []CostActivityRow  `json:"by_activity"`
+	Daily      []CostDayRow       `json:"daily"`
+	Recent     []CostActivityItem `json:"recent"`
+}
+
+type CostTotal struct {
+	CostUSD          float64 `json:"cost_usd"`
+	Calls            int64   `json:"calls"`
+	Tasks            int64   `json:"tasks"`
+	InputTokens      int64   `json:"input_tokens"`
+	OutputTokens     int64   `json:"output_tokens"`
+	CacheReadTokens  int64   `json:"cache_read_tokens"`
+	CacheWriteTokens int64   `json:"cache_write_tokens"`
+}
+
+type CostModelRow struct {
+	Model            string  `json:"model"`
+	Calls            int64   `json:"calls"`
+	Tasks            int64   `json:"tasks"`
+	InputTokens      int64   `json:"input_tokens"`
+	OutputTokens     int64   `json:"output_tokens"`
+	CacheReadTokens  int64   `json:"cache_read_tokens"`
+	CacheWriteTokens int64   `json:"cache_write_tokens"`
+	CostUSD          float64 `json:"cost_usd"`
+}
+
+type CostProjectRow struct {
+	ProjectID   int64   `json:"project_id"`
+	ProjectName string  `json:"project_name"`
+	ClientID    int64   `json:"client_id"`
+	ClientName  string  `json:"client_name"`
+	Calls       int64   `json:"calls"`
+	Tasks       int64   `json:"tasks"`
+	Tokens      int64   `json:"tokens"`
+	CostUSD     float64 `json:"cost_usd"`
+}
+
+type CostClientRow struct {
+	ClientID   int64   `json:"client_id"`
+	ClientName string  `json:"client_name"`
+	Projects   int64   `json:"projects"`
+	Calls      int64   `json:"calls"`
+	Tasks      int64   `json:"tasks"`
+	Tokens     int64   `json:"tokens"`
+	CostUSD    float64 `json:"cost_usd"`
+}
+
+type CostCompanyRow struct {
+	CompanyID   int64   `json:"company_id"`
+	CompanyName string  `json:"company_name"`
+	Calls       int64   `json:"calls"`
+	Tasks       int64   `json:"tasks"`
+	Tokens      int64   `json:"tokens"`
+	CostUSD     float64 `json:"cost_usd"`
+}
+
+type CostActivityRow struct {
+	Worker  string  `json:"worker"`
+	Calls   int64   `json:"calls"`
+	Tasks   int64   `json:"tasks"`
+	Tokens  int64   `json:"tokens"`
+	CostUSD float64 `json:"cost_usd"`
+}
+
+type CostDayRow struct {
+	Date    string  `json:"date"`
+	Calls   int64   `json:"calls"`
+	Tokens  int64   `json:"tokens"`
+	CostUSD float64 `json:"cost_usd"`
+}
+
+type CostActivityItem struct {
+	TS               string  `json:"ts"`
+	TaskID           string  `json:"task_id"`
+	ProjectID        int64   `json:"project_id"`
+	ProjectName      string  `json:"project_name"`
+	ClientID         int64   `json:"client_id"`
+	ClientName       string  `json:"client_name"`
+	CompanyID        int64   `json:"company_id"`
+	CompanyName      string  `json:"company_name"`
+	Model            string  `json:"model"`
+	ProfileName      string  `json:"profile_name"`
+	Worker           string  `json:"worker"`
+	InputTokens      int64   `json:"input_tokens"`
+	OutputTokens     int64   `json:"output_tokens"`
+	CacheReadTokens  int64   `json:"cache_read_tokens"`
+	CacheWriteTokens int64   `json:"cache_write_tokens"`
+	CostUSD          float64 `json:"cost_usd"`
+}
+
+// costedUsageCTE is shared by every aggregate below so model, project, client,
+// company and activity views observe the same rows, price join and cost math.
+// The $1 parameter is the rolling window in days; 0 means all time.
+const costedUsageCTE = `
+WITH priced AS (
+    SELECT DISTINCT ON (name)
+           name,
+           COALESCE(price_input_per_m, 0)      AS price_input_per_m,
+           COALESCE(price_output_per_m, 0)     AS price_output_per_m,
+           COALESCE(price_cache_read_per_m, 0) AS price_cache_read_per_m,
+           COALESCE(price_cache_write_per_m, 0) AS price_cache_write_per_m
+    FROM llm_profiles
+    ORDER BY name, id
+), costed AS (
+    SELECT u.id,
+           u.ts,
+           COALESCE(u.task_id, '') AS task_id,
+           COALESCE(NULLIF(u.worker, ''), 'unknown') AS worker,
+           COALESCE(NULLIF(u.model, ''), 'unknown') AS model,
+           COALESCE(u.profile_name, '') AS profile_name,
+           GREATEST(u.input_tokens, 0)::bigint AS input_tokens,
+           GREATEST(u.output_tokens, 0)::bigint AS output_tokens,
+           GREATEST(u.cache_read, 0)::bigint AS cache_read,
+           GREATEST(u.cache_write, 0)::bigint AS cache_write,
+           COALESCE(t.project_id, 0) AS project_id,
+           COALESCE(p.name, '') AS project_name,
+           COALESCE(p.client_id, 0) AS client_id,
+           COALESCE(c.name, '') AS client_name,
+           COALESCE(t.company_id, 0) AS company_id,
+           COALESCE(co.name, '') AS company_name,
+           (
+               GREATEST(u.input_tokens - GREATEST(u.cache_read, 0) - GREATEST(u.cache_write, 0), 0)::numeric * COALESCE(pr.price_input_per_m, 0)
+             + GREATEST(u.output_tokens, 0)::numeric * COALESCE(pr.price_output_per_m, 0)
+             + GREATEST(u.cache_read, 0)::numeric * COALESCE(pr.price_cache_read_per_m, 0)
+             + GREATEST(u.cache_write, 0)::numeric * COALESCE(pr.price_cache_write_per_m, 0)
+           ) / 1000000.0 AS cost_usd
+    FROM llm_usage u
+    LEFT JOIN tasks t ON t.id::text = u.task_id
+    LEFT JOIN projects p ON p.id = t.project_id
+    LEFT JOIN clients c ON c.id = p.client_id
+    LEFT JOIN companies co ON co.id = t.company_id
+    LEFT JOIN priced pr ON pr.name = u.profile_name
+    WHERE $1::int = 0 OR u.ts >= now() - ($1::int * interval '1 day')
+)
+`
+
+// CostSummary aggregates the live llm_usage ledger. It intentionally does not
+// read project/client names from anything except the tasks row, so a task that
+// was hard-deleted remains visible only as unattributed spend.
+func (d *DB) CostSummary(ctx context.Context, days int) (*CostSummary, error) {
+	if days < 0 || days > 3650 {
+		days = 0
+	}
+	tx, err := d.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	out := &CostSummary{Days: days, Currency: "USD"}
+	if err := tx.QueryRowContext(ctx, costedUsageCTE+`
+SELECT COALESCE(SUM(cost_usd), 0)::float8,
+       COUNT(*),
+       COUNT(DISTINCT NULLIF(task_id, '')),
+       COALESCE(SUM(input_tokens), 0),
+       COALESCE(SUM(output_tokens), 0),
+       COALESCE(SUM(cache_read), 0),
+       COALESCE(SUM(cache_write), 0)
+FROM costed`, days).Scan(&out.Total.CostUSD, &out.Total.Calls, &out.Total.Tasks,
+		&out.Total.InputTokens, &out.Total.OutputTokens, &out.Total.CacheReadTokens, &out.Total.CacheWriteTokens); err != nil {
+		return nil, fmt.Errorf("cost total: %w", err)
+	}
+
+	if out.ByModel, err = queryCostRows[CostModelRow](ctx, tx, days, `
+SELECT model,
+       COUNT(*) AS calls,
+       COUNT(DISTINCT NULLIF(task_id, '')) AS tasks,
+       COALESCE(SUM(input_tokens), 0)::bigint,
+       COALESCE(SUM(output_tokens), 0)::bigint,
+       COALESCE(SUM(cache_read), 0)::bigint,
+       COALESCE(SUM(cache_write), 0)::bigint,
+       COALESCE(SUM(cost_usd), 0)::float8
+FROM costed
+GROUP BY model
+ORDER BY SUM(cost_usd) DESC, model`, func(row *CostModelRow, scan func(...any) error) error {
+		return scan(&row.Model, &row.Calls, &row.Tasks, &row.InputTokens, &row.OutputTokens,
+			&row.CacheReadTokens, &row.CacheWriteTokens, &row.CostUSD)
+	}); err != nil {
+		return nil, err
+	}
+
+	if out.ByProject, err = queryCostRows[CostProjectRow](ctx, tx, days, `
+SELECT project_id,
+       CASE WHEN project_name = '' THEN 'Unassigned project' ELSE project_name END,
+       client_id,
+       CASE WHEN client_name = '' THEN 'No client' ELSE client_name END,
+       COUNT(*) AS calls,
+       COUNT(DISTINCT NULLIF(task_id, '')) AS tasks,
+       COALESCE(SUM(input_tokens + output_tokens), 0)::bigint,
+       COALESCE(SUM(cost_usd), 0)::float8
+FROM costed
+GROUP BY project_id, project_name, client_id, client_name
+ORDER BY SUM(cost_usd) DESC, project_name`, func(row *CostProjectRow, scan func(...any) error) error {
+		return scan(&row.ProjectID, &row.ProjectName, &row.ClientID, &row.ClientName,
+			&row.Calls, &row.Tasks, &row.Tokens, &row.CostUSD)
+	}); err != nil {
+		return nil, err
+	}
+
+	if out.ByClient, err = queryCostRows[CostClientRow](ctx, tx, days, `
+SELECT client_id,
+       CASE WHEN client_name = '' THEN 'No client' ELSE client_name END,
+       COUNT(DISTINCT NULLIF(project_id, 0)) AS projects,
+       COUNT(*) AS calls,
+       COUNT(DISTINCT NULLIF(task_id, '')) AS tasks,
+       COALESCE(SUM(input_tokens + output_tokens), 0)::bigint,
+       COALESCE(SUM(cost_usd), 0)::float8
+FROM costed
+GROUP BY client_id, client_name
+ORDER BY SUM(cost_usd) DESC, client_name`, func(row *CostClientRow, scan func(...any) error) error {
+		return scan(&row.ClientID, &row.ClientName, &row.Projects, &row.Calls, &row.Tasks, &row.Tokens, &row.CostUSD)
+	}); err != nil {
+		return nil, err
+	}
+
+	if out.ByCompany, err = queryCostRows[CostCompanyRow](ctx, tx, days, `
+SELECT company_id,
+       CASE WHEN company_name = '' THEN 'No company' ELSE company_name END,
+       COUNT(*) AS calls,
+       COUNT(DISTINCT NULLIF(task_id, '')) AS tasks,
+       COALESCE(SUM(input_tokens + output_tokens), 0)::bigint,
+       COALESCE(SUM(cost_usd), 0)::float8
+FROM costed
+GROUP BY company_id, company_name
+ORDER BY SUM(cost_usd) DESC, company_name`, func(row *CostCompanyRow, scan func(...any) error) error {
+		return scan(&row.CompanyID, &row.CompanyName, &row.Calls, &row.Tasks, &row.Tokens, &row.CostUSD)
+	}); err != nil {
+		return nil, err
+	}
+
+	if out.ByActivity, err = queryCostRows[CostActivityRow](ctx, tx, days, `
+SELECT worker,
+       COUNT(*) AS calls,
+       COUNT(DISTINCT NULLIF(task_id, '')) AS tasks,
+       COALESCE(SUM(input_tokens + output_tokens), 0)::bigint,
+       COALESCE(SUM(cost_usd), 0)::float8
+FROM costed
+GROUP BY worker
+ORDER BY SUM(cost_usd) DESC, worker`, func(row *CostActivityRow, scan func(...any) error) error {
+		return scan(&row.Worker, &row.Calls, &row.Tasks, &row.Tokens, &row.CostUSD)
+	}); err != nil {
+		return nil, err
+	}
+
+	if out.Daily, err = queryCostRows[CostDayRow](ctx, tx, days, `
+SELECT to_char(ts AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+       COUNT(*) AS calls,
+       COALESCE(SUM(input_tokens + output_tokens), 0)::bigint,
+       COALESCE(SUM(cost_usd), 0)::float8
+FROM costed
+GROUP BY day
+ORDER BY day`, func(row *CostDayRow, scan func(...any) error) error {
+		return scan(&row.Date, &row.Calls, &row.Tokens, &row.CostUSD)
+	}); err != nil {
+		return nil, err
+	}
+
+	if out.Recent, err = queryCostRows[CostActivityItem](ctx, tx, days, `
+SELECT to_char(ts AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+       task_id,
+       project_id,
+       CASE WHEN project_name = '' THEN 'Unassigned project' ELSE project_name END,
+       client_id,
+       CASE WHEN client_name = '' THEN 'No client' ELSE client_name END,
+       company_id,
+       CASE WHEN company_name = '' THEN 'No company' ELSE company_name END,
+       model,
+       profile_name,
+       worker,
+       input_tokens,
+       output_tokens,
+       cache_read,
+       cache_write,
+       COALESCE(cost_usd, 0)::float8
+FROM costed
+ORDER BY ts DESC
+LIMIT 100`, func(row *CostActivityItem, scan func(...any) error) error {
+		return scan(&row.TS, &row.TaskID, &row.ProjectID, &row.ProjectName, &row.ClientID, &row.ClientName,
+			&row.CompanyID, &row.CompanyName, &row.Model, &row.ProfileName, &row.Worker,
+			&row.InputTokens, &row.OutputTokens, &row.CacheReadTokens, &row.CacheWriteTokens, &row.CostUSD)
+	}); err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func queryCostRows[T any](ctx context.Context, tx *sql.Tx, days int, query string, scanRow func(*T, func(...any) error) error) ([]T, error) {
+	rows, err := tx.QueryContext(ctx, costedUsageCTE+query, days)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]T, 0)
+	for rows.Next() {
+		var item T
+		if err := scanRow(&item, rows.Scan); err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
