@@ -80,7 +80,7 @@ func (s *Server) companyHosts(id int64) ([]string, error) {
 	rows, err := s.m.pg.Query(`
 		SELECT DISTINCT COALESCE(NULLIF(domain, ''), NULLIF(ip, ''))
 		FROM assets
-		WHERE company_id = $1
+		WHERE project_id IN (SELECT id FROM projects WHERE company_id = $1)
 		  AND COALESCE(NULLIF(domain, ''), NULLIF(ip, '')) IS NOT NULL`, id)
 	if err != nil {
 		return nil, err
@@ -138,36 +138,21 @@ func (s *Server) createCompany(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "name required")
 		return
 	}
-	if err := db.ValidateCompanyScopeInputBounds(req.Scope); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+	if len(req.Scope) > 0 {
+		writeErr(w, http.StatusBadRequest, "company scope has moved to projects: create a project and set its scope")
 		return
 	}
-	// Operator API: the rules are an operator decision and may grant egress.
-	id, added, skipped, invalid, scopeErrs, err := cs.CreateCompanyWithScope(req.Name, req.Logo, req.Scope, "api", true)
+	// Companies are a grouping/filter only and own no scope.
+	id, err := cs.CreateCompany(req.Name, req.Logo)
 	if err != nil {
 		if errors.Is(err, db.ErrCompanyNameConflict) {
 			writeErr(w, http.StatusConflict, "Company name already exists")
 			return
 		}
-		var validationErr *db.CompanyScopeValidationError
-		if errors.As(err, &validationErr) {
-			writeErr(w, http.StatusBadRequest, validationErr.Error())
-			return
-		}
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	out := map[string]any{
-		"id":            id,
-		"created":       true,
-		"scope_added":   added,
-		"scope_skipped": skipped,
-		"scope_invalid": invalid,
-	}
-	if len(scopeErrs) > 0 {
-		out["scope_errors"] = scopeErrs
-	}
-	writeJSON(w, 201, out)
+	writeJSON(w, 201, map[string]any{"id": id, "created": true})
 }
 
 // =====================================================================
@@ -194,12 +179,7 @@ func (s *Server) getCompany(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "company not found")
 		return
 	}
-	scope, err := cs.GetScope(id)
-	if err != nil {
-		writeErr(w, 500, err.Error())
-		return
-	}
-	writeJSON(w, 200, map[string]any{"company": c, "scope": scope})
+	writeJSON(w, 200, map[string]any{"company": c})
 }
 
 // =====================================================================
@@ -480,8 +460,9 @@ func (s *Server) deleteAssets(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) insertAssets(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		TaskID int64 `json:"task_id"`
-		Assets []struct {
+		TaskID    int64 `json:"task_id"`
+		ProjectID int64 `json:"project_id"`
+		Assets    []struct {
 			Type string `json:"type"`
 			// root_domain / subdomain
 			Domain      string   `json:"domain"`
@@ -529,6 +510,10 @@ func (s *Server) insertAssets(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 503, "database unavailable")
 		return
 	}
+	if req.TaskID <= 0 && req.ProjectID <= 0 {
+		writeErr(w, 400, "project_id or task_id is required: assets are project-owned")
+		return
+	}
 
 	type result struct {
 		Index int    `json:"index"`
@@ -547,29 +532,29 @@ func (s *Server) insertAssets(w http.ResponseWriter, r *http.Request) {
 		var err error
 		switch a.Type {
 		case "root_domain":
-			id, err = as.UpsertRootDomain(db.UpsertRootDomainReq{Domain: a.Domain, ICP: a.ICP, TaskID: req.TaskID})
+			id, err = as.UpsertRootDomain(db.UpsertRootDomainReq{Domain: a.Domain, ICP: a.ICP, TaskID: req.TaskID, ProjectID: req.ProjectID})
 		case "ip":
-			id, err = as.UpsertIP(db.UpsertIPReq{IP: a.IP, BoundDomains: a.BoundDomains, OpenPorts: a.OpenPorts, TaskID: req.TaskID})
+			id, err = as.UpsertIP(db.UpsertIPReq{IP: a.IP, BoundDomains: a.BoundDomains, OpenPorts: a.OpenPorts, TaskID: req.TaskID, ProjectID: req.ProjectID})
 		case "subdomain":
-			id, err = as.UpsertSubdomain(db.UpsertSubdomainReq{Domain: a.Domain, RecordType: a.RecordType, RecordValue: a.RecordValue, ICP: a.ICP, TaskID: req.TaskID})
+			id, err = as.UpsertSubdomain(db.UpsertSubdomainReq{Domain: a.Domain, RecordType: a.RecordType, RecordValue: a.RecordValue, ICP: a.ICP, TaskID: req.TaskID, ProjectID: req.ProjectID})
 		case "app":
-			id, err = as.UpsertApp(db.UpsertAppReq{Name: a.AppName, BundleID: a.BundleID, Category: a.Category, Description: a.Description, ICP: a.AppICP, TaskID: req.TaskID})
+			id, err = as.UpsertApp(db.UpsertAppReq{Name: a.AppName, BundleID: a.BundleID, Category: a.Category, Description: a.Description, ICP: a.AppICP, TaskID: req.TaskID, ProjectID: req.ProjectID})
 		case "service":
 			if a.URL != "" {
 				svcIP := a.ServiceIP
 				if svcIP == "" {
 					svcIP = a.IP
 				}
-				id, err = as.UpsertHTTPService(db.UpsertHTTPServiceReq{URL: a.URL, Technologies: a.Technologies, StatusCode: a.StatusCode, ContentLength: a.ContentLength, PageTitle: a.PageTitle, FaviconMMH3: a.FaviconMMH3, Auth: a.Auth, IP: svcIP, TaskID: req.TaskID})
+				id, err = as.UpsertHTTPService(db.UpsertHTTPServiceReq{URL: a.URL, Technologies: a.Technologies, StatusCode: a.StatusCode, ContentLength: a.ContentLength, PageTitle: a.PageTitle, FaviconMMH3: a.FaviconMMH3, Auth: a.Auth, IP: svcIP, TaskID: req.TaskID, ProjectID: req.ProjectID})
 			} else {
-				id, err = as.UpsertOtherService(db.UpsertOtherServiceReq{Domain: a.Domain, IP: a.IP, Port: a.Port, ServiceName: a.ServiceName, Auth: a.Auth, TaskID: req.TaskID})
+				id, err = as.UpsertOtherService(db.UpsertOtherServiceReq{Domain: a.Domain, IP: a.IP, Port: a.Port, ServiceName: a.ServiceName, Auth: a.Auth, TaskID: req.TaskID, ProjectID: req.ProjectID})
 			}
 		case "endpoint":
 			svcIP := a.ServiceIP
 			if svcIP == "" {
 				svcIP = a.IP
 			}
-			id, err = as.UpsertEndpoint(db.UpsertEndpointReq{URL: a.URL, Method: a.Method, Params: a.Params, IP: svcIP, TaskID: req.TaskID})
+			id, err = as.UpsertEndpoint(db.UpsertEndpointReq{URL: a.URL, Method: a.Method, Params: a.Params, IP: svcIP, TaskID: req.TaskID, ProjectID: req.ProjectID})
 		default:
 			errs = append(errs, errEntry{Index: i, Error: "unknown type: " + a.Type})
 			continue

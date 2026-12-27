@@ -70,6 +70,11 @@ func TestIngestAndroidSurfacePG(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = d.Exec(`DELETE FROM assets WHERE (type='subdomain' AND domain='api.example.test') OR (type='endpoint' AND url IN ('https://api.example.test/v1/orders','https://api.example.test/v1/login'))`)
 	})
+	// Project-owned assets survive task deletion, so clear this fixed-domain
+	// fixture's leftovers from earlier runs before asserting global counts.
+	if _, err := d.Exec(`DELETE FROM assets WHERE url LIKE '%api.example.test%' OR url LIKE '%firebaseio%' OR url LIKE '%outside.example.org%' OR domain IN ('api.example.test','firebaseio.com','outside.example.org')`); err != nil {
+		t.Fatal(err)
+	}
 	as := d.Assets()
 	if _, err := as.AddOperatorScope(task.ID, "app", "com.example.lab", "authorized APK package"); err != nil {
 		t.Fatal(err)

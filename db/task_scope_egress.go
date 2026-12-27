@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"net/netip"
 	"strings"
 )
 
@@ -10,82 +11,44 @@ type egressExecer interface {
 	Exec(query string, args ...any) (sql.Result, error)
 }
 
-// ScopeEgress is one materialized egress entry an operator approval granted.
+// ScopeEgress is one egress entry a task may use. Kinds are "domain",
+// "exact_host" and "cidr".
 type ScopeEgress struct {
-	Kind  string `json:"kind"` // domain|cidr
+	Kind  string `json:"kind"`
 	Value string `json:"value"`
 }
 
-// snapshotCompanyEgressSQL freezes the domains and CIDRs a company grant covers
-// right now: its operator-approved company_scope domain and IP/CIDR rules. The
-// sandbox proxy reads task_scope_egress, so inventory written after this point
-// cannot widen an approved task. Assets and agent-written company_scope rows
-// (add_company_scope, ScopeSentry sync) are never copied: a worker controls
-// both, and the next operator approval would otherwise promote them.
-const snapshotCompanyEgressSQL = `
-INSERT INTO task_scope_egress(task_id, kind, value, company_id)
-SELECT $1, e.kind, e.value, e.company_id
-FROM (
-    SELECT 'domain' AS kind, lower(trim(cs.domain)) AS value, cs.company_id
-    FROM company_scope cs
-    JOIN unnest($2::bigint[]) AS ids(id) ON ids.id = cs.company_id
-    WHERE cs.kind = 'domain' AND COALESCE(cs.domain, '') <> ''
-      AND cs.approved_by_operator = TRUE
-    UNION ALL
-    SELECT 'cidr', cs.net::text, cs.company_id
-    FROM company_scope cs
-    JOIN unnest($2::bigint[]) AS ids(id) ON ids.id = cs.company_id
-    WHERE cs.kind IN ('ip', 'cidr') AND cs.net IS NOT NULL
-      AND cs.approved_by_operator = TRUE
-) e
-WHERE e.value <> ''
-ON CONFLICT DO NOTHING`
-
-// snapshotCompanyEgress records the current inventory of every given company as
-// task egress. Call it only from an operator-approval path.
-func snapshotCompanyEgress(ex egressExecer, taskID int64, companyIDs []int64) error {
-	if taskID <= 0 || len(companyIDs) == 0 {
-		return nil
-	}
-	_, err := ex.Exec(snapshotCompanyEgressSQL, taskID, companyIDs)
-	return err
+type scopePolicyRule struct {
+	kind, effect, domain, net, value string
 }
 
-// CompanyEgressForTask returns the frozen entries one operator-approved company
-// grant gave this task. A company without entries grants no egress.
-func (d *DB) CompanyEgressForTask(taskID, companyID int64) ([]ScopeEgress, error) {
-	rows, err := d.Query(`
-SELECT kind, value FROM task_scope_egress
-WHERE task_id=$1 AND company_id=$2
-ORDER BY kind, value`, taskID, companyID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ScopeEgress
-	for rows.Next() {
-		var e ScopeEgress
-		if err := rows.Scan(&e.Kind, &e.Value); err != nil {
-			return nil, err
-		}
-		out = append(out, e)
-	}
-	return out, rows.Err()
-}
-
-// TaskEgressGrants returns the normalized egress entries an operator approved
-// for this task: the task's own approved, unexpanded task_scope rows and the
-// entries frozen into task_scope_egress by approved company grants (the same
-// rows, normalized the same way, that feed the sandbox proxy's allowlist).
-// Unapproved rows (agent-written, expanded) grant nothing, and task allow
-// interception rules play no role here either: they satisfy neither the
-// network nor the gate (TestAllowRuleDoesNotSatisfyGate). The target gate
-// consults this set so it cannot demand an approval for a target whose
-// address space the operator already granted.
+// TaskEgressGrants returns the egress entries a task may use right now:
+//
+//   - the task's project's approved allow rules (live, so an operator change
+//     takes effect immediately and a revocation is immediate), and
+//   - the task's own approved, unexpanded task_scope additions.
+//
+// Any entry covered by an approved project deny rule is removed: deny always
+// wins, including over per-task additions. Unapproved (agent/discovered) rows
+// grant nothing, and task allow interception rules play no role here.
 func (d *DB) TaskEgressGrants(taskID int64) ([]ScopeEgress, error) {
 	if taskID <= 0 {
 		return nil, nil
 	}
+	var projectID int64
+	err := d.QueryRow(`SELECT project_id FROM tasks WHERE id=$1`, taskID).Scan(&projectID)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	rules, err := d.queryScopePolicy(projectID)
+	if err != nil {
+		return nil, err
+	}
+
 	seenDom := map[string]bool{}
 	seenExact := map[string]bool{}
 	seenCIDR := map[string]bool{}
@@ -114,25 +77,33 @@ func (d *DB) TaskEgressGrants(taskID int64) ([]ScopeEgress, error) {
 			out = append(out, ScopeEgress{Kind: kind, Value: value})
 		}
 	}
-	rows, err := d.Query(`SELECT kind, COALESCE(domain,''), COALESCE(net::text,''), COALESCE(value,''), COALESCE(company_id,0) FROM task_scope WHERE task_id=$1 AND approved_by_operator=true AND COALESCE(expanded,false)=false`, taskID)
+
+	// Live project allow rules.
+	for _, r := range rules {
+		if r.effect != "allow" {
+			continue
+		}
+		switch r.kind {
+		case "domain":
+			add("domain", r.domain)
+		case "ip", "cidr":
+			add("cidr", r.net)
+		}
+	}
+
+	// Per-task additions approved by an operator. Company rows no longer exist
+	// after the move to project scope.
+	rows, err := d.Query(`SELECT kind, COALESCE(domain,''), COALESCE(net::text,''), COALESCE(value,'') FROM task_scope WHERE task_id=$1 AND approved_by_operator=true AND COALESCE(expanded,false)=false`, taskID)
 	if err != nil {
 		return nil, err
 	}
-	var companyIDs []int64
-	seenComp := map[int64]bool{}
 	for rows.Next() {
 		var kind, dom, netStr, val string
-		var compID int64
-		if rows.Scan(&kind, &dom, &netStr, &val, &compID) != nil {
+		if rows.Scan(&kind, &dom, &netStr, &val) != nil {
 			continue
 		}
 		switch kind {
-		case "company":
-			if compID > 0 && !seenComp[compID] {
-				seenComp[compID] = true
-				companyIDs = append(companyIDs, compID)
-			}
-		case "domain", "root_domain", "subdomain":
+		case "root_domain", "subdomain", "domain":
 			if dom != "" {
 				add("domain", dom)
 			} else {
@@ -157,14 +128,111 @@ func (d *DB) TaskEgressGrants(taskID int64) ([]ScopeEgress, error) {
 		return nil, err
 	}
 	rows.Close()
-	for _, cid := range companyIDs {
-		entries, err := d.CompanyEgressForTask(taskID, cid)
-		if err != nil {
-			return nil, err
-		}
-		for _, e := range entries {
-			add(e.Kind, e.Value)
+
+	// Deny wins: drop every granted entry covered by an approved project deny.
+	denies := make([]scopePolicyRule, 0, len(rules))
+	for _, r := range rules {
+		if r.effect == "deny" {
+			denies = append(denies, r)
 		}
 	}
-	return out, nil
+	if len(denies) == 0 {
+		return out, nil
+	}
+	filtered := out[:0]
+	for _, e := range out {
+		if scopeEgressDenied(e, denies) {
+			continue
+		}
+		filtered = append(filtered, e)
+	}
+	return filtered, nil
+}
+
+// CompanyEgressForTask is the legacy per-company view of a task's egress. The
+// company no longer owns scope: if the task's project belongs to companyID, it
+// returns the same live project/task grants TaskEgressGrants computes.
+func (d *DB) CompanyEgressForTask(taskID, companyID int64) ([]ScopeEgress, error) {
+	var cid sql.NullInt64
+	err := d.QueryRow(`SELECT p.company_id FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.id=$1`, taskID).Scan(&cid)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !cid.Valid || cid.Int64 != companyID {
+		return nil, nil
+	}
+	return d.TaskEgressGrants(taskID)
+}
+
+// snapshotCompanyEgress is a legacy no-op. Project scope is live and deny-wins,
+// so there is no frozen company inventory to materialize.
+func snapshotCompanyEgress(ex egressExecer, taskID int64, companyIDs []int64) error {
+	return nil
+}
+
+// queryScopePolicy reads a project's approved scope rules.
+func (d *DB) queryScopePolicy(projectID int64) ([]scopePolicyRule, error) {
+	rows, err := d.Query(`
+SELECT kind, effect, COALESCE(domain,''), COALESCE(net::text,''), COALESCE(value,'')
+FROM project_scope
+WHERE project_id=$1 AND approved_by_operator
+ORDER BY id`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []scopePolicyRule
+	for rows.Next() {
+		var r scopePolicyRule
+		if err := rows.Scan(&r.kind, &r.effect, &r.domain, &r.net, &r.value); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// scopeEgressDenied reports whether an approved deny rule covers an egress entry.
+func scopeEgressDenied(e ScopeEgress, denies []scopePolicyRule) bool {
+	for _, d := range denies {
+		switch {
+		case d.kind == "domain" && (e.Kind == "domain" || e.Kind == "exact_host"):
+			host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(e.Value)), ".")
+			den := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(d.domain)), ".")
+			if den != "" && (host == den || strings.HasSuffix(host, "."+den)) {
+				return true
+			}
+		case (d.kind == "ip" || d.kind == "cidr") && e.Kind == "cidr":
+			dp, ok := parseEgressPrefix(d.net)
+			if !ok {
+				continue
+			}
+			ep, ok := parseEgressPrefix(e.Value)
+			if !ok || dp.Addr().Is4() != ep.Addr().Is4() {
+				continue
+			}
+			if dp.Bits() <= ep.Bits() && dp.Contains(ep.Masked().Addr()) && dp.Contains(prefixLastAddr(ep)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func parseEgressPrefix(s string) (netip.Prefix, bool) {
+	s = strings.TrimSpace(s)
+	if p, err := netip.ParsePrefix(s); err == nil {
+		return p.Masked(), true
+	}
+	if a, err := netip.ParseAddr(s); err == nil {
+		bits := 128
+		if a.Is4() {
+			bits = 32
+		}
+		return netip.PrefixFrom(a, bits), true
+	}
+	return netip.Prefix{}, false
 }

@@ -76,6 +76,15 @@ func (c *fakeScopeConn) QueryContext(_ context.Context, query string, args []dri
 		// This fixture has network approvals only. EXISTS always returns one row.
 		return &fakeScopeRows{cols: []string{"exists"}, data: [][]driver.Value{{false}}}, nil
 	}
+	if strings.Contains(query, "FROM project_scope") {
+		if strings.Contains(query, "effect='deny'") {
+			return &fakeScopeRows{cols: []string{"kind", "domain", "net"}}, nil
+		}
+		return &fakeScopeRows{cols: []string{"kind", "effect", "domain", "net", "value"}}, nil
+	}
+	if strings.Contains(query, "SELECT project_id FROM tasks") {
+		return &fakeScopeRows{cols: []string{"project_id"}, data: [][]driver.Value{{int64(1)}}}, nil
+	}
 	if strings.Contains(query, "FROM task_scope ") {
 		var tid int64
 		if len(args) > 0 {
@@ -91,12 +100,11 @@ func (c *fakeScopeConn) QueryContext(_ context.Context, query string, args []dri
 					r.domain,
 					r.netStr,
 					r.value,
-					r.companyID,
 				})
 			}
 		}
 		return &fakeScopeRows{
-			cols: []string{"kind", "domain", "net", "value", "company_id"},
+			cols: []string{"kind", "domain", "net", "value"},
 			data: out,
 		}, nil
 	}

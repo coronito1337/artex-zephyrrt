@@ -1271,8 +1271,6 @@ func (s *Server) apiRoutes() *apiMux {
 	s.handle(mux, "POST /api/companies", perm.Authenticated, s.createCompany)
 	s.handle(mux, "GET /api/companies/{id}", perm.Authenticated, s.getCompany)
 	s.handle(mux, "DELETE /api/companies/{id}", perm.Authenticated, s.deleteCompany)
-	s.handle(mux, "POST /api/companies/{id}/scope", perm.Authenticated, s.addCompanyScope)
-	s.handle(mux, "POST /api/companies/reattribute", perm.Authenticated, s.reattribute)
 
 	s.handle(mux, "GET /api/exploration/frontier", perm.Authenticated, s.frontier)
 	s.handle(mux, "GET /api/exploration/findings", perm.Authenticated, s.findings)
@@ -2414,12 +2412,20 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		seenSources[id] = true
 		sourceIDs = append(sourceIDs, id)
 	}
-	companyIDs, err := db.NormalizeTaskCompanyIDs(req.CompanyIDs)
-	if err != nil {
-		writeErr(w, 400, fmt.Sprintf("invalid linked companies: at most %d valid companies may be selected", db.MaxTaskCompanyCount))
+	if len(req.CompanyIDs) > 0 {
+		writeErr(w, 400, "company_ids is no longer supported; create the task inside a project")
 		return
 	}
-	req.CompanyIDs = companyIDs
+	if req.ProjectID != nil && *req.ProjectID > 0 {
+		if _, err := s.m.pg.GetProject(r.Context(), *req.ProjectID); err != nil {
+			if errors.Is(err, db.ErrNotFound) {
+				writeErr(w, 400, "project not found")
+				return
+			}
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
 	interceptRules, err := buildTaskInterceptRules(req.InterceptRules)
 	if err != nil {
 		writeErr(w, 400, "invalid task-level intercept rules: "+err.Error())
@@ -2437,7 +2443,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	ctx := r.Context()
-	if len(credentials) > 0 && len(req.CompanyIDs) > 0 {
+	if len(credentials) > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
@@ -2457,7 +2463,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	}
 	t, err := s.m.createTaskWithContext(ctx, req.Description, req.Goal, db.TaskCreateOptions{
 		Name: strings.TrimSpace(req.Name), CategoryID: req.CategoryID, ProjectID: req.ProjectID,
-		SourceTaskIDs: sourceIDs, CompanyIDs: req.CompanyIDs, LLMProfileIDs: req.LLMProfileIDs,
+		SourceTaskIDs: sourceIDs, LLMProfileIDs: req.LLMProfileIDs,
 		TimeoutSeconds: req.TimeoutSeconds, PlanHeartbeatSeconds: req.PlanHeartbeatSeconds, PlanQuietMode: req.PlanQuietMode,
 		CoverageEnabled:     req.CoverageEnabled,
 		TaskMode:            req.TaskMode,
@@ -2492,8 +2498,12 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	// published, so the launch text and the task row carry the same paths.
 	req.Description = t.Description
 	// Seed exact-host operator scope from the operator-typed Goal before launchTask
-	// starts workers, when no company or manual scope was supplied.
-	s.seedInitialOperatorScope(t, req.Goal, len(req.CompanyIDs) > 0)
+	// starts workers. A project that already declares scope is the sole anchor.
+	projectScoped := false
+	if req.ProjectID != nil && *req.ProjectID > 0 {
+		_ = s.m.pg.QueryRow(`SELECT EXISTS(SELECT 1 FROM project_scope WHERE project_id=$1)`, *req.ProjectID).Scan(&projectScoped)
+	}
+	s.seedInitialOperatorScope(t, req.Goal, projectScoped)
 	skipGoals := t.ctf()
 	if req.SkipGoalDecomposition != nil {
 		skipGoals = *req.SkipGoalDecomposition

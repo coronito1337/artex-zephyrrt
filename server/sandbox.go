@@ -247,66 +247,52 @@ func taskSandboxRunInfoChecked(pg *db.DB, dataDir, taskID string) (agent.Sandbox
 		seenDeny[key] = true
 		info.DenyRules = append(info.DenyRules, sandbox.DenyRule{Kind: req.Kind, Pattern: req.Pattern})
 	}
-	var companyIDs []int64
-	seenComp := map[int64]bool{}
-	if rows, err := pg.Query(`SELECT kind, COALESCE(domain,''), COALESCE(net::text,''), COALESCE(value,''), COALESCE(company_id,0) FROM task_scope WHERE task_id=$1 AND approved_by_operator=true AND COALESCE(expanded,false)=false`, tid); err == nil {
-		defer rows.Close()
-		for rows.Next() {
-			var kind, dom, netStr, val string
-			var compID int64
-			if err := rows.Scan(&kind, &dom, &netStr, &val, &compID); err != nil {
-				errs = append(errs, fmt.Errorf("task_scope: %w", err))
-			} else {
-				switch kind {
-				case "company":
-					if compID > 0 && !seenComp[compID] {
-						seenComp[compID] = true
-						companyIDs = append(companyIDs, compID)
-					}
-				case "domain", "root_domain", "subdomain":
-					if dom != "" {
-						addDom(dom)
-					} else {
-						addDom(val)
-					}
-				case "exact_host":
-					if dom != "" {
-						addExact(dom)
-					} else {
-						addExact(val)
-					}
-				case "cidr", "ip", "ip_range":
-					if netStr != "" {
-						addCIDR(netStr)
-					} else {
-						addCIDR(val)
-					}
-				}
-			}
-		}
-		if err := rows.Err(); err != nil {
-			errs = append(errs, fmt.Errorf("task_scope: %w", err))
-		}
+	// Live project scope plus the task's operator-approved additions. A project
+	// deny is subtracted inside TaskEgressGrants (deny wins); the deny ranges are
+	// also emitted as hard block rules below so the sandbox never dials them.
+	if entries, err := pg.TaskEgressGrants(tid); err != nil {
+		errs = append(errs, fmt.Errorf("egress grants: %w", err))
 	} else {
-		errs = append(errs, fmt.Errorf("task_scope: %w", err))
-	}
-	// Company grants are frozen at operator-approval time in task_scope_egress.
-	// Reading live company_scope/assets here let the planner's add_company_scope
-	// widen an approved task's egress without a new operator decision.
-	for _, cid := range companyIDs {
-		entries, err := pg.CompanyEgressForTask(tid, cid)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("task_scope_egress: %w", err))
-			continue
-		}
 		for _, e := range entries {
 			switch e.Kind {
 			case "domain":
 				addDom(e.Value)
+			case "exact_host":
+				addExact(e.Value)
 			case "cidr":
 				addCIDR(e.Value)
 			}
 		}
+	}
+	// Approved project deny rules are hard blocks at the network layer.
+	if rows, err := pg.Query(`
+SELECT kind, COALESCE(domain,''), COALESCE(net::text,'')
+FROM project_scope
+WHERE project_id = (SELECT project_id FROM tasks WHERE id=$1)
+  AND effect='deny' AND approved_by_operator`, tid); err == nil {
+		for rows.Next() {
+			var kind, dom, netStr string
+			if err := rows.Scan(&kind, &dom, &netStr); err != nil {
+				errs = append(errs, fmt.Errorf("project_scope deny: %w", err))
+				continue
+			}
+			switch kind {
+			case "domain":
+				if dom != "" {
+					addDeny(db.AssetInterceptRule{Enabled: true, Kind: "domain_suffix", Pattern: dom})
+				}
+			case "ip", "cidr":
+				if netStr != "" {
+					addDeny(db.AssetInterceptRule{Enabled: true, Kind: "cidr", Pattern: netStr})
+				}
+			}
+		}
+		if err := rows.Err(); err != nil {
+			errs = append(errs, fmt.Errorf("project_scope deny: %w", err))
+		}
+		rows.Close()
+	} else {
+		errs = append(errs, fmt.Errorf("project_scope deny: %w", err))
 	}
 	// Read both actions in one query so a concurrent edit cannot split the
 	// task's allow and block decisions across two different snapshots.

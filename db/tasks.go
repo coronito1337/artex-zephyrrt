@@ -41,7 +41,14 @@ type Task struct {
 	// ordered failover from the active head.
 	LLMRotate     bool       `json:"llm_rotate"`
 	SourceTaskIDs []int64    `json:"source_task_ids,omitempty"`
-	CompanyIDs    []int64    `json:"company_ids,omitempty"`
+	// ProjectID is the task's isolation boundary. Every task has one.
+	ProjectID   int64  `json:"project_id"`
+	ProjectName string `json:"project_name,omitempty"`
+	// CompanyID/CompanyName derive through the project. CompanyIDs stays as a
+	// compatibility view (zero or one entry) for callers that filter by company.
+	CompanyID   *int64  `json:"company_id,omitempty"`
+	CompanyName string  `json:"company_name,omitempty"`
+	CompanyIDs  []int64 `json:"company_ids,omitempty"`
 	ParentRef     string     `json:"parent_ref,omitempty"` // parent task id (recorded by orchestration spawn; empty=top level)
 	CreatedAt     time.Time  `json:"created_at"`
 	CompletedAt   *time.Time `json:"completed_at,omitempty"` // when it entered a terminal state (done/failed/timeout); nil for non-terminal
@@ -256,17 +263,34 @@ func (d *DB) CreateTaskWithContext(ctx context.Context, description, goal string
 	if len(opts.SourceTaskIDs) > MaxTaskSourceCount {
 		return nil, fmt.Errorf("too many source tasks: got %d, maximum is %d", len(opts.SourceTaskIDs), MaxTaskSourceCount)
 	}
-	companyIDs, err := NormalizeTaskCompanyIDs(opts.CompanyIDs)
-	if err != nil {
-		return nil, err
-	}
-	opts.CompanyIDs = companyIDs
 	raw, err := d.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer raw.Rollback()
 	tx := taskCreationTx{Tx: raw, ctx: ctx}
+	// Every task belongs to a project. Older schemas (<0050) have no
+	// tasks.project_id column at all; upgrade-replay tests still create tasks
+	// there, so skip project resolution until the column exists.
+	var hasProjectColumn bool
+	if err := tx.QueryRow(`SELECT EXISTS (
+		SELECT 1 FROM information_schema.columns
+		WHERE table_schema=current_schema() AND table_name='tasks' AND column_name='project_id'
+	)`).Scan(&hasProjectColumn); err != nil {
+		return nil, err
+	}
+	projectID := int64(0)
+	if hasProjectColumn {
+		if opts.ProjectID != nil {
+			projectID = *opts.ProjectID
+		}
+		if projectID <= 0 {
+			projectID, err = ensureLegacyProject(tx)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
 	var expID int64
 	if err := tx.QueryRow(`INSERT INTO explorations(description, goal) VALUES ($1,$2) RETURNING id`, description, goal).Scan(&expID); err != nil {
 		return nil, err
@@ -333,7 +357,7 @@ VALUES ($1, 'fact', $2, 0, 'origin', 'system')`, expID, string(originPayload)); 
 		LLMProfileID: active, ActiveLLMProfileID: active,
 		LLMProfileIDs:  append([]int64(nil), opts.LLMProfileIDs...),
 		SourceTaskIDs:  append([]int64(nil), opts.SourceTaskIDs...),
-		CompanyIDs:     append([]int64(nil), opts.CompanyIDs...),
+		ProjectID:      projectID,
 		TimeoutSeconds: opts.TimeoutSeconds, PlanHeartbeatSeconds: opts.PlanHeartbeatSeconds,
 		PlanQuietMode:       quietMode,
 		CoverageEnabled:     coverageEnabled,
@@ -346,7 +370,14 @@ VALUES ($1, 'fact', $2, 0, 'origin', 'system')`, expID, string(originPayload)); 
 		rotate = *opts.LLMRotate
 	}
 	t.LLMRotate = rotate
-	hasScope := len(opts.CompanyIDs) > 0 || len(opts.InterceptRules) > 0
+	hasScope := len(opts.InterceptRules) > 0
+	if hasProjectColumn {
+		var projectScoped bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM project_scope WHERE project_id=$1)`, projectID).Scan(&projectScoped); err != nil {
+			return nil, err
+		}
+		hasScope = hasScope || projectScoped
+	}
 	targetGateOptOut := false
 	if opts.TargetGate != nil {
 		t.TargetGate = *opts.TargetGate
@@ -354,10 +385,18 @@ VALUES ($1, 'fact', $2, 0, 'origin', 'system')`, expID, string(originPayload)); 
 	} else {
 		t.TargetGate = hasScope
 	}
+	insertCols := `name, category_id, description, goal, exploration_id, llm_profile_id, active_llm_profile_id, timeout_seconds, plan_heartbeat_seconds, plan_quiet_mode, coverage_enabled, llm_rotate, target_gate, target_gate_opt_out, task_mode, coverage_profile, coverage_risk_classes, turbo`
+	insertVals := `$1,$2,$3,$4,$5,$6,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17`
+	insertArgs := []any{opts.Name, opts.CategoryID, description, goal, expID, active, opts.TimeoutSeconds, opts.PlanHeartbeatSeconds, quietMode, coverageEnabled, rotate, t.TargetGate, targetGateOptOut, taskMode, coverageProfile, string(riskClassesJSON), opts.Turbo}
+	if hasProjectColumn {
+		insertCols += `, project_id`
+		insertVals += `,$18`
+		insertArgs = append(insertArgs, projectID)
+	}
 	if err := tx.QueryRow(`
-INSERT INTO tasks(name, category_id, description, goal, exploration_id, llm_profile_id, active_llm_profile_id, timeout_seconds, plan_heartbeat_seconds, plan_quiet_mode, coverage_enabled, llm_rotate, target_gate, target_gate_opt_out, task_mode, coverage_profile, coverage_risk_classes, turbo, project_id)
-VALUES ($1,$2,$3,$4,$5,$6,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
-RETURNING id, status, paused, created_at`, opts.Name, opts.CategoryID, description, goal, expID, active, opts.TimeoutSeconds, opts.PlanHeartbeatSeconds, quietMode, coverageEnabled, rotate, t.TargetGate, targetGateOptOut, taskMode, coverageProfile, string(riskClassesJSON), opts.Turbo, opts.ProjectID).Scan(&t.ID, &t.Status, &t.Paused, &t.CreatedAt); err != nil {
+INSERT INTO tasks(`+insertCols+`)
+VALUES (`+insertVals+`)
+RETURNING id, status, paused, created_at`, insertArgs...).Scan(&t.ID, &t.Status, &t.Paused, &t.CreatedAt); err != nil {
 		return nil, err
 	}
 	t.Turbo = opts.Turbo
@@ -371,8 +410,17 @@ RETURNING id, status, paused, created_at`, opts.Name, opts.CategoryID, descripti
 	if err := insertTaskRelations(tx, t.ID, opts.SourceTaskIDs); err != nil {
 		return nil, err
 	}
-	if err := insertTaskCompanies(tx, t.ID, opts.CompanyIDs, !opts.CompanyScopeByAgent, opts.CompanyScopeCallerID); err != nil {
-		return nil, err
+	// Derive the compatibility company view through the owning project.
+	if hasProjectColumn {
+		var taskCompany sql.NullInt64
+		if err := tx.QueryRow(`SELECT company_id FROM projects WHERE id=$1`, projectID).Scan(&taskCompany); err != nil {
+			return nil, err
+		}
+		if taskCompany.Valid {
+			cid := taskCompany.Int64
+			t.CompanyID = &cid
+			t.CompanyIDs = []int64{cid}
+		}
 	}
 	if err := insertTaskLLMProfiles(tx, t.ID, opts.LLMProfileIDs); err != nil {
 		return nil, err
@@ -437,153 +485,6 @@ func (q taskCreationTx) QueryRow(query string, args ...any) *sql.Row {
 	return q.QueryRowContext(q.ctx, query, args...)
 }
 
-func insertTaskCompanies(tx scopeQuerier, taskID int64, companyIDs []int64, approvedByOperator bool, callerTaskID int64) error {
-	if len(companyIDs) == 0 {
-		return nil
-	}
-	// Company scope edits rebuild assets.company_id. Serialize the creation-time
-	// snapshot with those edits so the task sees one committed attribution state.
-	if err := lockCompanyScopeMutation(tx); err != nil {
-		return err
-	}
-	src := "manual"
-	if !approvedByOperator {
-		src = "agent"
-	}
-	// #830: migration 0025 made each company-scope row an explicit operator
-	// decision, so a company whose whole inventory is operator-approved carries
-	// standing operator consent. An LLM-selected company of that kind grants
-	// nothing new at spawn: its task link is inserted approved and its grant
-	// frozen, exactly as an operator selection would, and chat-spawned tasks
-	// stop starting with an empty allowlist against a company the operator
-	// configured. A company holding any agent-written (unapproved) row, or with
-	// no scope rows at all, stays coverage-only: add_company_scope and invented
-	// ids still cannot self-grant. Provenance is kept either way: source stays
-	// agent, the approval column records who consented.
-	// #841 review 6154399166 adds the trust boundary: that consent only flows
-	// to a child through a caller that already reaches the company, so an
-	// agent spawn inherits only within the calling task's operator-approved
-	// companies, and a spawn with no task caller (chat session, direct API)
-	// inherits nothing silently.
-	var inherited []int64
-	if !approvedByOperator {
-		var err error
-		inherited, err = companiesInheritableByCallerTx(tx, companyIDs, callerTaskID)
-		if err != nil {
-			return err
-		}
-	}
-	grantIDs := companyIDs
-	if !approvedByOperator {
-		grantIDs = inherited
-	}
-	if grantIDs == nil {
-		grantIDs = []int64{}
-	}
-	var inserted int
-	err := tx.QueryRow(`
-WITH requested(company_id, position) AS (
-    SELECT company_id, position
-    FROM unnest($2::bigint[]) WITH ORDINALITY AS requested(company_id, position)
-), inserted AS (
-    INSERT INTO task_scope(task_id, kind, company_id, source, reason, approved_by_operator)
-    SELECT $1, 'company', companies.id, $3, 'associated with company at task creation',
-           $4::boolean OR requested.company_id = ANY($5::bigint[])
-    FROM requested
-    JOIN companies ON companies.id=requested.company_id
-    ORDER BY requested.position
-    RETURNING company_id
-)
-SELECT count(*) FROM inserted`, taskID, companyIDs, src, approvedByOperator, grantIDs).Scan(&inserted)
-	if err != nil {
-		return err
-	}
-	if inserted != len(companyIDs) {
-		return fmt.Errorf("%w: one or more companies do not exist", ErrTaskCompanyNotFound)
-	}
-
-	// Updating task_ids fires sync_task_asset_links, which first creates generic
-	// source rows. The provenance upsert must therefore run afterwards so the
-	// company name and creation-time reason remain visible to operators.
-	if _, err := tx.Exec(`
-UPDATE assets
-SET task_ids=CASE
-    WHEN $1=ANY(task_ids) THEN task_ids
-    ELSE array_append(task_ids, $1)
-END
-WHERE company_id=ANY($2::bigint[])`, taskID, companyIDs); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`
-INSERT INTO task_asset_links(task_id, asset_id, source, source_summary)
-SELECT $1, asset.id, $3, 'associated with company at task creation: ' || company.name
-FROM assets asset
-JOIN companies company ON company.id=asset.company_id
-WHERE asset.company_id=ANY($2::bigint[])
-  AND $1=ANY(asset.task_ids)
-ON CONFLICT (task_id, asset_id) DO UPDATE
-SET source=EXCLUDED.source,
-    source_summary=EXCLUDED.source_summary,
-    source_node_id=NULL`, taskID, companyIDs, taskCompanyAssetSource); err != nil {
-		return err
-	}
-	if len(grantIDs) > 0 {
-		// Freeze the company inventory this operator decision covers: the
-		// sandbox proxy reads the snapshot, not live company_scope/assets. For
-		// an agent spawn that is only the inherited companies; the snapshot
-		// itself copies 0025-approved rows only.
-		if err := snapshotCompanyEgress(tx, taskID, grantIDs); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// companiesInheritableByCallerTx returns the requested companies whose egress
-// inheritance is consented twice over: the company's company_scope inventory
-// exists and is entirely operator-approved (the company-level consent
-// migration 0025 introduced), AND the calling task holds its own
-// operator-approved link to that company (#841, review 6154399166). Selecting
-// such a company at spawn introduces no address the operator has not already
-// approved for it and no reach the caller did not already have; companies
-// without scope rows (an id the LLM invented, or an empty inventory),
-// companies holding any unapproved row, and companies the caller cannot reach
-// are excluded - promoting those would let the agent widen its own sandbox. A
-// callerTaskID of 0 (chat session, direct API) inherits nothing: the child
-// starts coverage-only until the operator confirms the link on the task scope.
-func companiesInheritableByCallerTx(tx scopeQuerier, companyIDs []int64, callerTaskID int64) ([]int64, error) {
-	if len(companyIDs) == 0 || callerTaskID <= 0 {
-		return nil, nil
-	}
-	rows, err := tx.Query(`
-SELECT ids.id
-FROM unnest($1::bigint[]) AS ids(id)
-WHERE EXISTS (SELECT 1 FROM company_scope cs WHERE cs.company_id = ids.id)
-  AND NOT EXISTS (SELECT 1 FROM company_scope cs
-                  WHERE cs.company_id = ids.id
-                    AND cs.approved_by_operator IS DISTINCT FROM TRUE)
-  AND EXISTS (SELECT 1 FROM task_scope ts
-              WHERE ts.task_id = $2
-                AND ts.kind = 'company'
-                AND ts.company_id = ids.id
-                AND ts.approved_by_operator IS TRUE
-                AND ts.source = 'manual')
-ORDER BY ids.id`, companyIDs, callerTaskID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
-}
-
 func insertTaskRelations(tx scopeQuerier, taskID int64, sourceIDs []int64) error {
 	seen := map[int64]bool{}
 	for _, sourceID := range sourceIDs {
@@ -619,13 +520,23 @@ func insertTaskLLMProfiles(tx scopeQuerier, taskID int64, profileIDs []int64) er
 
 const taskCols = `id, COALESCE(name,''), category_id,
 COALESCE((SELECT category.name FROM task_categories category WHERE category.id=tasks.category_id),''),
-description, goal, exploration_id, status, paused, queued, queued_at, COALESCE(queue_mode,''), llm_profile_id, active_llm_profile_id, COALESCE(parent_ref,''), pinned_at, created_at, completed_at, COALESCE(timeout_seconds,0), COALESCE(plan_heartbeat_seconds,300), COALESCE(plan_quiet_mode,true), COALESCE(coverage_enabled,true), COALESCE(llm_rotate,false), first_run_at, deadline_at, target_gate, COALESCE(task_mode,'goal'), COALESCE(coverage_profile,''), COALESCE(coverage_risk_classes,'[]'::jsonb), turbo`
+description, goal, exploration_id, status, paused, queued, queued_at, COALESCE(queue_mode,''), llm_profile_id, active_llm_profile_id, COALESCE(parent_ref,''), pinned_at, created_at, completed_at, COALESCE(timeout_seconds,0), COALESCE(plan_heartbeat_seconds,300), COALESCE(plan_quiet_mode,true), COALESCE(coverage_enabled,true), COALESCE(llm_rotate,false), first_run_at, deadline_at, target_gate, COALESCE(task_mode,'goal'), COALESCE(coverage_profile,''), COALESCE(coverage_risk_classes,'[]'::jsonb), turbo,
+ COALESCE(project_id,0),
+ COALESCE((SELECT p.name FROM projects p WHERE p.id=tasks.project_id),''),
+ (SELECT p.company_id FROM projects p WHERE p.id=tasks.project_id),
+ COALESCE((SELECT c.name FROM projects p JOIN companies c ON c.id=p.company_id WHERE p.id=tasks.project_id),'')`
 
 func scanTask(sc interface{ Scan(...any) error }) (*Task, error) {
 	var t Task
 	var rawRiskClasses []byte
-	if err := sc.Scan(&t.ID, &t.Name, &t.CategoryID, &t.CategoryName, &t.Description, &t.Goal, &t.ExplorationID, &t.Status, &t.Paused, &t.Queued, &t.QueuedAt, &t.QueueMode, &t.LLMProfileID, &t.ActiveLLMProfileID, &t.ParentRef, &t.PinnedAt, &t.CreatedAt, &t.CompletedAt, &t.TimeoutSeconds, &t.PlanHeartbeatSeconds, &t.PlanQuietMode, &t.CoverageEnabled, &t.LLMRotate, &t.FirstRunAt, &t.DeadlineAt, &t.TargetGate, &t.TaskMode, &t.CoverageProfile, &rawRiskClasses, &t.Turbo); err != nil {
+	var companyID sql.NullInt64
+	if err := sc.Scan(&t.ID, &t.Name, &t.CategoryID, &t.CategoryName, &t.Description, &t.Goal, &t.ExplorationID, &t.Status, &t.Paused, &t.Queued, &t.QueuedAt, &t.QueueMode, &t.LLMProfileID, &t.ActiveLLMProfileID, &t.ParentRef, &t.PinnedAt, &t.CreatedAt, &t.CompletedAt, &t.TimeoutSeconds, &t.PlanHeartbeatSeconds, &t.PlanQuietMode, &t.CoverageEnabled, &t.LLMRotate, &t.FirstRunAt, &t.DeadlineAt, &t.TargetGate, &t.TaskMode, &t.CoverageProfile, &rawRiskClasses, &t.Turbo, &t.ProjectID, &t.ProjectName, &companyID, &t.CompanyName); err != nil {
 		return nil, err
+	}
+	if companyID.Valid {
+		cid := companyID.Int64
+		t.CompanyID = &cid
+		t.CompanyIDs = []int64{cid}
 	}
 	if len(rawRiskClasses) > 0 {
 		_ = json.Unmarshal(rawRiskClasses, &t.CoverageRiskClasses)

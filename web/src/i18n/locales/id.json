@@ -3144,5 +3144,9 @@
   "No task-owned reverse shell yet": "No task-owned reverse shell yet",
   "Reverse shell for this task": "Reverse shell for this task",
   "Settings": "Settings",
-  "ZephyrRT — Offensive Security Console": "ZephyrRT — Offensive Security Console"
+  "ZephyrRT — Offensive Security Console": "ZephyrRT — Offensive Security Console",
+  "Select a project: every task belongs to a project": "Pilih proyek: setiap tugas dimiliki oleh sebuah proyek",
+  "Project / engagement": "Proyek / keterlibatan",
+  "No project available for this company": "Tidak ada proyek untuk perusahaan ini",
+  "Every task belongs to a project. The project is the isolation boundary for assets, scope, credentials and findings.": "Setiap tugas dimiliki oleh sebuah proyek. Proyek adalah batas isolasi untuk aset, cakupan, kredensial, dan temuan."
 }

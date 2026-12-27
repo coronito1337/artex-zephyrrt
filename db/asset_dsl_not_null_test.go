@@ -60,20 +60,31 @@ func TestQueryDSLExclusionOnCompanyAndTask(t *testing.T) {
 
 	stamp := time.Now().UnixNano()
 	marker := fmt.Sprintf("exclid%d.invalid", stamp)
-	var companyID int64
+	var companyID, ownedProject, otherProject int64
 	if err := d.QueryRow(`INSERT INTO companies(name,nkey) VALUES ($1,$1) RETURNING id`, marker).Scan(&companyID); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { cleanupExec(t, d, `DELETE FROM companies WHERE id=$1`, companyID) })
+	if err := d.QueryRow(`INSERT INTO projects(company_id,name,slug,engagement_mode,engagement_stage)
+		VALUES ($1,$2,$3,'grey_box','testing') RETURNING id`, companyID, marker+" owned", fmt.Sprintf("owned-%d", stamp)).Scan(&ownedProject); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.QueryRow(`INSERT INTO projects(name,slug,engagement_mode,engagement_stage)
+		VALUES ($1,$2,'grey_box','testing') RETURNING id`, marker+" other", fmt.Sprintf("other-%d", stamp)).Scan(&otherProject); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cleanupExec(t, d, `DELETE FROM projects WHERE id=ANY($1::bigint[])`, []int64{ownedProject, otherProject})
+		cleanupExec(t, d, `DELETE FROM companies WHERE id=$1`, companyID)
+	})
 	taskID := stamp % 1_000_000_000
 
 	var owned, unowned int64
-	if err := d.QueryRow(`INSERT INTO assets(type,domain,root_domain,company_id,task_ids)
-		VALUES ('subdomain',$1,$2,$3,ARRAY[$4]::bigint[]) RETURNING id`, "a."+marker, marker, companyID, taskID).Scan(&owned); err != nil {
+	if err := d.QueryRow(`INSERT INTO assets(type,domain,root_domain,project_id,task_ids)
+		VALUES ('subdomain',$1,$2,$3,ARRAY[$4]::bigint[]) RETURNING id`, "a."+marker, marker, ownedProject, taskID).Scan(&owned); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.QueryRow(`INSERT INTO assets(type,domain,root_domain)
-		VALUES ('subdomain',$1,$2) RETURNING id`, "b."+marker, marker).Scan(&unowned); err != nil {
+	if err := d.QueryRow(`INSERT INTO assets(type,domain,root_domain,project_id)
+		VALUES ('subdomain',$1,$2,$3) RETURNING id`, "b."+marker, marker, otherProject).Scan(&unowned); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {

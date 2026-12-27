@@ -102,6 +102,10 @@ func strParam(desc string) map[string]any {
 	return map[string]any{"type": "string", "description": desc}
 }
 
+func intParam(desc string) map[string]any {
+	return map[string]any{"type": "integer", "description": desc}
+}
+
 // parseProfileID reads an LLM profile id from a tool arg that may arrive as a JSON
 // number (5) or a numeric string ("5"); returns 0 when absent/unparseable.
 func parseProfileID(raw json.RawMessage) int64 {
@@ -284,7 +288,6 @@ func (s *Server) toolSpawnTask() actool.CoreTool {
 			"goal":                   strParam("task goal (what to achieve)"),
 			"parent_ref":             strParam("optional: parent task id (for parent-child linking)"),
 			"source_task_ids":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": fmt.Sprintf("optional: ids of source tasks to inherit read-only (at most %d). The subtask may read the assets/conclusions those tasks already explored as its starting point; unlike parent_ref's plain parent-child pointer, this is content inheritance.", db.MaxTaskSourceCount)},
-			"company_ids":            map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": fmt.Sprintf("optional: ids of companies to link to this task at creation (at most %d). Populates task_scope from the linked companies and makes the task visible in company-filtered views.", db.MaxTaskCompanyCount)},
 			"llm_profile_id":         map[string]any{"type": "integer", "description": "optional: the LLM profile id this subtask's planner/worker uses (see list_llm_profiles); empty inherits the parent task, then falls back to the global active profile"},
 			"timeout_seconds":        map[string]any{"type": "integer", "description": "optional: task-level timeout (seconds). When it fires, a graceful wrap-up runs and the task enters the timeout terminal state; empty or 0 = no time limit"},
 			"plan_heartbeat_seconds": map[string]any{"type": "integer", "description": "optional: planner heartbeat interval (seconds). When this much time has passed since the last planning round ended/the task started with no trigger in between → run one planning round (deadlock backstop + wakes the planner to supervise in-flight workers). Empty or 0 = default 600 (10min);"},
@@ -296,7 +299,6 @@ func (s *Server) toolSpawnTask() actool.CoreTool {
 				Goal                 string          `json:"goal"`
 				ParentRef            string          `json:"parent_ref"`
 				SourceTaskIDs        []string        `json:"source_task_ids"`
-				CompanyIDs           []int64         `json:"company_ids"`
 				LLMProfileID         json.RawMessage `json:"llm_profile_id"`
 				TimeoutSeconds       int             `json:"timeout_seconds"`
 				PlanHeartbeatSeconds int             `json:"plan_heartbeat_seconds"`
@@ -328,10 +330,6 @@ func (s *Server) toolSpawnTask() actool.CoreTool {
 				}
 				seenSources[id] = true
 				sourceIDs = append(sourceIDs, id)
-			}
-			companyIDs, err := db.NormalizeTaskCompanyIDs(a.CompanyIDs)
-			if err != nil {
-				return actool.Errorf(fmt.Sprintf("invalid linked companies: at most %d valid companies may be selected", db.MaxTaskCompanyCount)), nil
 			}
 			// LLM profile resolution: explicit id > inherit parent's pin > active(nil).
 			var pin *int64
@@ -382,11 +380,15 @@ func (s *Server) toolSpawnTask() actool.CoreTool {
 					}
 				}
 			}
+			var projectID *int64
+			if callerID > 0 {
+				if pid, perr := s.m.PG().TaskProjectID(ctx, callerID); perr == nil && pid > 0 {
+					projectID = &pid
+				}
+			}
 			t, err := s.m.CreateTaskWithOptions(a.Description, a.Goal, db.TaskCreateOptions{
 				SourceTaskIDs:        sourceIDs,
-				CompanyIDs:           companyIDs,
-				CompanyScopeByAgent:  true,
-				CompanyScopeCallerID: callerID,
+				ProjectID:            projectID,
 				LLMProfileIDs:        llmIDs,
 				TimeoutSeconds:       a.TimeoutSeconds,
 				PlanHeartbeatSeconds: a.PlanHeartbeatSeconds,
@@ -1111,7 +1113,7 @@ func (s *Server) seedPlannerListAssetsBinding() {
 	_ = s.m.pg.SetSetting(flag, "true")
 }
 
-// seedCompanyScopeRebind changes add_company_scope's default binding ONCE on
+// seedCompanyScopeRebind changes propose_scope_candidate's default binding ONCE on
 // existing DBs (guarded by a settings flag): the tool moves off worker and onto
 // planner — defining a company's asset scope is a planning/main/auto concern, not
 // something a worker does mid-exploration. Fresh DBs already get planner via
@@ -1122,12 +1124,12 @@ func (s *Server) seedCompanyScopeRebind() {
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
 		return
 	}
-	if err := s.m.pg.AddAgentToToolBinding("planner", []string{"add_company_scope"}); err != nil {
-		log.Printf("[planner] add_company_scope default binding failed: %v", err)
+	if err := s.m.pg.AddAgentToToolBinding("planner", []string{"propose_scope_candidate"}); err != nil {
+		log.Printf("[planner] propose_scope_candidate default binding failed: %v", err)
 		return
 	}
-	if err := s.m.pg.RemoveAgentFromTool("worker", "add_company_scope"); err != nil {
-		log.Printf("[worker] failed to unbind add_company_scope: %v", err)
+	if err := s.m.pg.RemoveAgentFromTool("worker", "propose_scope_candidate"); err != nil {
+		log.Printf("[worker] failed to unbind propose_scope_candidate: %v", err)
 		return
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
@@ -1217,7 +1219,7 @@ func (s *Server) seedWorkerReadbackRebind() {
 // before Auto existed still give Auto its default toolset — without re-adding it
 // after a user deliberately unbinds.
 func (s *Server) seedAutoDefaultBindings() {
-	const flag = "auto_default_bindings_v3" // v3: replaces old asset tool names, adds insert_assets/add_company_scope
+	const flag = "auto_default_bindings_v3" // v3: replaces old asset tool names, adds insert_assets/propose_scope_candidate
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
 		return
 	}
@@ -1228,7 +1230,7 @@ func (s *Server) seedAutoDefaultBindings() {
 	keys = append(keys, platformToolKeys...)
 	// Asset & task-goal tools: Auto operating the platform views/registers assets,
 	// manages company scopes, and adds goals/constraints to existing tasks.
-	keys = append(keys, "insert_assets", "add_company_scope", "list_assets", "set_goals", "set_constraints")
+	keys = append(keys, "insert_assets", "propose_scope_candidate", "list_assets", "set_goals", "set_constraints")
 	if err := s.m.pg.AddAgentToToolBinding("auto", keys); err != nil {
 		log.Printf("[auto] default binding failed: %v", err)
 		return

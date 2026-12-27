@@ -32,10 +32,17 @@ func TestListTasksBulkHydratesTaskContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cleanupErr(t, "company", d.Companies().DeleteCompany(companyID)) })
+	var projectID int64
+	if err := d.QueryRow(`INSERT INTO projects(company_id,name,slug,engagement_mode,engagement_stage)
+		VALUES ($1,$2,$3,'grey_box','testing') RETURNING id`,
+		companyID, fmt.Sprintf("bulk-list-project-%d", stamp), fmt.Sprintf("bulk-list-project-%d", stamp)).Scan(&projectID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cleanupExec(t, d, `DELETE FROM projects WHERE id=$1`, projectID) })
 	child, err := d.CreateTaskWithOptions("bulk-list-child", "goal", TaskCreateOptions{
 		LLMProfileIDs: []int64{profileID},
 		SourceTaskIDs: []int64{source.ID},
-		CompanyIDs:    []int64{companyID},
+		ProjectID:     &projectID,
 	})
 	if err != nil {
 		t.Fatal(err)

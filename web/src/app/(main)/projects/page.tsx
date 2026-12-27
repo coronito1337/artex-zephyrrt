@@ -1608,6 +1608,47 @@ export default function ProjectsPage() {
   const [pStart, setPStart] = React.useState("");
   const [pEnd, setPEnd] = React.useState("");
   const [pRoeShells, setPRoeShells] = React.useState("operator_confirm");
+  const [newCompany, setNewCompany] = React.useState("");
+  const [companyBusy, setCompanyBusy] = React.useState(false);
+
+  async function reloadCompanies() {
+    const rows = await api<Json>("/companies");
+    setCompanies(Array.isArray(rows) ? rows : []);
+  }
+
+  async function createCompany() {
+    const name = newCompany.trim();
+    if (!name) {
+      toast.error("company name is required");
+      return;
+    }
+    setCompanyBusy(true);
+    try {
+      await api("/companies", { method: "POST", body: JSON.stringify({ name, scope: [] }) });
+      setNewCompany("");
+      await reloadCompanies();
+      toast.success("Company created");
+    } catch (e) {
+      toast.error(errText(e));
+    } finally {
+      setCompanyBusy(false);
+    }
+  }
+
+  async function deleteCompany(id: number) {
+    if (!window.confirm("Delete this company? Its projects are kept and become ungrouped.")) return;
+    setCompanyBusy(true);
+    try {
+      await api(`/companies/${id}`, { method: "DELETE", body: JSON.stringify({ delete_assets: false }) });
+      await reloadCompanies();
+      await loadList();
+      toast.success("Company deleted");
+    } catch (e) {
+      toast.error(errText(e));
+    } finally {
+      setCompanyBusy(false);
+    }
+  }
 
   const loadList = React.useCallback(async () => {
     const query = companyId ? `?company_id=${companyId}` : "";
@@ -1715,6 +1756,47 @@ export default function ProjectsPage() {
 
       <div className="grid grid-cols-1 gap-3 xl:grid-cols-[340px_1fr]">
         <div className="flex flex-col gap-3">
+          <Panel title={`Companies (${companies.length})`}>
+            <div className="flex flex-col gap-2">
+              <p className="text-muted-foreground text-xs">
+                Companies group and filter projects. They own no scope, assets or tasks; the project is the isolation
+                boundary.
+              </p>
+              <div className="flex gap-2">
+                <Input
+                  value={newCompany}
+                  onChange={(e) => setNewCompany(e.target.value)}
+                  placeholder="New company name"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void createCompany();
+                  }}
+                />
+                <Button size="sm" onClick={() => void createCompany()} disabled={companyBusy}>
+                  Add
+                </Button>
+              </div>
+              <div className="flex flex-col gap-1">
+                {companies.length === 0 && <p className="text-muted-foreground text-xs">No companies yet.</p>}
+                {companies.map((c) => (
+                  <div key={String(c.id)} className="flex items-center justify-between gap-2 rounded border px-2 py-1">
+                    <span className="min-w-0 flex-1 truncate text-sm">{String(c.name)}</span>
+                    <span className="text-muted-foreground text-xs tabular-nums">
+                      {Number(c.project_count ?? 0)} projects
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-destructive"
+                      disabled={companyBusy}
+                      onClick={() => void deleteCompany(Number(c.id))}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </Panel>
           <Panel
             title={`Projects (${projects.length})`}
             right={

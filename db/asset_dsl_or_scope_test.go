@@ -93,6 +93,7 @@ func TestQueryDSLForCompanyOrDoesNotEscape(t *testing.T) {
 
 	stamp := time.Now().UnixNano()
 	var companyA, companyB, assetA, assetB int64
+	projectOf := map[int64]int64{}
 	for _, c := range []struct {
 		key string
 		id  *int64
@@ -100,8 +101,15 @@ func TestQueryDSLForCompanyOrDoesNotEscape(t *testing.T) {
 		if err := d.QueryRow(`INSERT INTO companies(name, nkey) VALUES ($1, $1) RETURNING id`, c.key).Scan(c.id); err != nil {
 			t.Fatal(err)
 		}
+		var pid int64
+		if err := d.QueryRow(`INSERT INTO projects(company_id,name,slug,engagement_mode,engagement_stage)
+			VALUES ($1,$2,$3,'grey_box','testing') RETURNING id`, *c.id, c.key, fmt.Sprintf("proj-%s", c.key)).Scan(&pid); err != nil {
+			t.Fatal(err)
+		}
+		projectOf[*c.id] = pid
 	}
 	t.Cleanup(func() {
+		cleanupExec(t, d, `DELETE FROM projects WHERE company_id=ANY($1::bigint[])`, []int64{companyA, companyB})
 		cleanupExec(t, d, `DELETE FROM companies WHERE id=ANY($1::bigint[])`, []int64{companyA, companyB})
 	})
 	for _, a := range []struct {
@@ -109,8 +117,8 @@ func TestQueryDSLForCompanyOrDoesNotEscape(t *testing.T) {
 		id      *int64
 	}{{companyA, &assetA}, {companyB, &assetB}} {
 		domain := fmt.Sprintf("dsl-or-%d-%d.invalid", a.company, stamp)
-		if err := d.QueryRow(`INSERT INTO assets(type,domain,root_domain,company_id,last_seen)
-			VALUES ('root_domain',$1,$1,$2,now()) RETURNING id`, domain, a.company).Scan(a.id); err != nil {
+		if err := d.QueryRow(`INSERT INTO assets(type,domain,root_domain,project_id,last_seen)
+			VALUES ('root_domain',$1,$1,$2,now()) RETURNING id`, domain, projectOf[a.company]).Scan(a.id); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -75,7 +75,7 @@ func assetInputLabel(item assetInputItem) string {
 // =====================================================================
 
 // SetAssetStore wires the asset store and company store onto this ToolSet
-// so the insert_assets, add_company_scope, and list_assets tools are active.
+// so the insert_assets, propose_scope_candidate, and list_assets tools are active.
 func (t *ToolSet) SetAssetStore(as *db.AssetStore, cs *db.CompanyStore) {
 	t.as = as
 	t.cs = cs
@@ -102,7 +102,6 @@ type assetInputItem struct {
 	Category    string `json:"category"`
 	Description string `json:"description"`
 	AppICP      string `json:"app_icp"`
-	CompanyID   *int64 `json:"company_id"` // explicit company link (app only; others auto-attribute via scope)
 
 	// ---- service (http) ----
 	URL           string           `json:"url"`
@@ -164,8 +163,8 @@ func (t *ToolSet) triggerEnrichment(ctx context.Context, typ string, id int64, i
 	}
 	ctx = enrich.WithAttributionIP(ctx, ip)
 	if t.as != nil {
-		if cid, err := t.as.AssetCompanyID(ctx, id); err == nil && cid != nil {
-			ctx = enrich.WithOriginCompany(ctx, cid)
+		if pid, err := t.as.AssetProjectID(ctx, id); err == nil && pid != nil {
+			ctx = enrich.WithOriginProject(ctx, pid)
 		}
 	}
 	switch typ {
@@ -232,7 +231,6 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 					"category":    str("application category (optional)"),
 					"description": str("application description (optional)"),
 					"app_icp":     str("application ICP registration (optional)"),
-					"company_id":  intp("owning company id (optional for app type; an app cannot be auto-attributed via scope, so specify it explicitly. The id is returned by add_company_scope)"),
 					// service (http)
 					"url":         str("full URL, including scheme and port (required for HTTP service; service_type is auto-set to http)"),
 					"status_code": intp("HTTP response status code, e.g. 200/301/403/404 (optional)"),
@@ -361,7 +359,6 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 						Category:    item.Category,
 						Description: item.Description,
 						ICP:         item.AppICP,
-						CompanyID:   item.CompanyID,
 						TaskID:      taskID,
 					})
 
@@ -493,53 +490,79 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 	)
 }
 
-// addCompanyScope writes to company_scope table and triggers asset attribution.
-func (t *ToolSet) addCompanyScope() actool.CoreTool {
+// proposeScopeCandidate lets planning propose out-of-band discoveries as
+// project discovery candidates. It never writes project scope: an operator must
+// approve each candidate before it becomes a live allow rule.
+func (t *ToolSet) proposeScopeCandidate() actool.CoreTool {
 	return writeTool(
-		"add_company_scope",
-		"Add domains/IPs/CIDRs/ICP registrations/company keywords to a company's [asset scope] — domains, networks, and ICPs automatically claim matching assets; keywords are only provided to the agent as scope hints.\n"+
-			"Company names are unique: if the company doesn't exist it is created; if it exists it is reused (the scope is just merged in).\n"+
-			"scope is one entry per line; the system auto-recognizes: root domain / URL / single IP / CIDR range / ICP registration / company keyword.\n"+
-			"Always give reason explaining the attribution basis (whois/certificates/ASN etc.).\n"+
-			"Guardrails: bare TLDs and overly wide ranges are rejected (IPv4 prefixes must be /16-/32, IPv6 prefixes /32-/128); invalid lines are skipped and reported in errors.",
+		"propose_scope_candidate",
+		"Propose newly discovered domains/IPs/CIDRs/ICP registrations/keywords for [operator approval] as project scope candidates. "+
+			"This does NOT widen scope: the project owner must approve each candidate before it becomes an allow rule. "+
+			"One entry per line; the system auto-recognizes root domain / URL / single IP / CIDR / ICP registration / keyword. "+
+			"Always give reason explaining the evidence (whois/certificates/ASN etc.). Bare TLDs and overly wide ranges are rejected.",
 		obj(map[string]any{
-			"company": str("company name (created if absent, reused if present; names are unique)"),
-			"scope":   str("asset scope, one entry per line: domain / URL / IP / CIDR / ICP registration / company keyword"),
-			"reason":  str("attribution basis (evidence/source); required"),
-			"logo":    str("company logo URL (optional; only effective when creating a new company)"),
-		}, "company", "scope"),
+			"scope":  str("candidate scope entries, one per line: domain / URL / IP / CIDR / ICP registration / keyword"),
+			"reason": str("evidence/source basis (required)"),
+		}, "scope", "reason"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
-			if t.cs == nil {
-				return actool.Errorf("add_company_scope is not enabled: CompanyStore is not initialized"), nil
+			if t.as == nil {
+				return actool.Errorf("propose_scope_candidate is not enabled: AssetStore is not initialized"), nil
+			}
+			if t.taskID <= 0 {
+				return actool.Errorf("propose_scope_candidate requires a task context (no current task)"), nil
 			}
 			var a struct {
-				Company string `json:"company"`
-				Scope   string `json:"scope"`
-				Reason  string `json:"reason"`
-				Logo    string `json:"logo"`
+				Scope  string `json:"scope"`
+				Reason string `json:"reason"`
 			}
 			if err := json.Unmarshal(in, &a); err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
-			if strings.TrimSpace(a.Company) == "" {
-				return actool.Errorf("company must not be empty"), nil
+			reason := strings.TrimSpace(a.Reason)
+			if reason == "" {
+				return actool.Errorf("reason is required"), nil
 			}
-			companyID, _, err := t.cs.UpsertCompany(a.Company, a.Logo)
-			if err != nil {
-				return actool.Errorf("failed to create/get company: " + err.Error()), nil
+			var created, pending []map[string]any
+			errs := map[string]string{}
+			for i, line := range splitLines(a.Scope) {
+				parsed, err := db.ParseAutoScopeLine(line)
+				if err != nil {
+					errs[strconv.Itoa(i)] = err.Error()
+					continue
+				}
+				value := parsed.Domain
+				if value == "" {
+					value = parsed.Net
+				}
+				if value == "" {
+					value = parsed.Value
+				}
+				if value == "" {
+					value = parsed.Raw
+				}
+				cand, inserted, err := t.as.ProposeTaskScopeCandidate(
+					context.Background(), t.taskID, parsed.Kind, value, "agent", reason,
+					json.RawMessage(`{}`),
+				)
+				if err != nil {
+					errs[strconv.Itoa(i)] = err.Error()
+					continue
+				}
+				entry := map[string]any{
+					"id": cand.ID, "kind": cand.Kind, "value": cand.Value,
+					"status": cand.Status, "created": inserted,
+				}
+				pending = append(pending, entry)
+				if inserted {
+					created = append(created, entry)
+				}
 			}
-			lines := splitLines(a.Scope)
-			// Agent-written rules attribute assets but are never copied into a
-			// task's sandbox egress by an operator company approval.
-			added, skipped, invalid, errMsgs := t.cs.AddScope(companyID, lines, a.Reason, false)
 			out := map[string]any{
-				"company_id": companyID,
-				"added":      added,
-				"skipped":    skipped,
-				"invalid":    invalid,
+				"candidates": pending,
+				"created":    len(created),
 			}
-			if len(errMsgs) > 0 {
-				out["errors"] = errMsgs
+			if len(errs) > 0 {
+				out["errors"] = errs
 			}
 			return jsonResult(out)
 		},
@@ -607,7 +630,7 @@ func (t *ToolSet) addTaskScope() actool.CoreTool {
 				}
 				added = append(added, map[string]any{
 					"kind": ts.Kind, "domain": ts.Domain, "net": ts.Net, "value": ts.Value,
-					"company_id": ts.CompanyID, "source": ts.Source, "reason": ts.Reason, "expanded": ts.Expanded,
+					"source": ts.Source, "reason": ts.Reason, "expanded": ts.Expanded,
 				})
 			}
 			out := map[string]any{"added": added}
@@ -719,8 +742,7 @@ func (t *ToolSet) listAssets() actool.CoreTool {
 func (t *ToolSet) listCompanies() actool.CoreTool {
 	return readTool(
 		"list_companies",
-		"List the [companies] in the asset library with their asset scopes (scope) and attributed asset counts. Used to see which companies exist and "+
-			"to get a company_id (used when insert_assets links an app, or when list_assets filters by company_id)."+
+		"List the [companies] used to group and filter projects. Company is not a scope: scope belongs to the project. "+
 			"The optional search fuzzy-filters by company name (case-insensitive); empty returns all.",
 		obj(map[string]any{
 			"search": str("fuzzy filter by company name (optional, case-insensitive); empty returns all"),
@@ -739,21 +761,17 @@ func (t *ToolSet) listCompanies() actool.CoreTool {
 			}
 			q := strings.ToLower(strings.TrimSpace(a.Search))
 			type companyOut struct {
-				ID         int64    `json:"id"`
-				Name       string   `json:"name"`
-				AssetCount int      `json:"asset_count"`
-				Scope      []string `json:"scope"`
+				ID           int64 `json:"id"`
+				Name         string `json:"name"`
+				ProjectCount int   `json:"project_count"`
+				AssetCount   int   `json:"asset_count"`
 			}
 			out := make([]companyOut, 0, len(cos))
 			for _, c := range cos {
 				if q != "" && !strings.Contains(strings.ToLower(c.Name), q) {
 					continue
 				}
-				scope := make([]string, 0, len(c.Scope))
-				for _, r := range c.Scope {
-					scope = append(scope, r.Raw)
-				}
-				out = append(out, companyOut{ID: c.ID, Name: c.Name, AssetCount: c.AssetCount, Scope: scope})
+				out = append(out, companyOut{ID: c.ID, Name: c.Name, ProjectCount: c.ProjectCount, AssetCount: c.AssetCount})
 			}
 			return jsonResult(map[string]any{"count": len(out), "companies": out})
 		},
@@ -783,7 +801,7 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		// coverage ledger (coverage-only: dropped when coverage_enabled=false).
 		t.recordCoverage(),
 		// asset management (handlers guard nil store internally).
-		// add_company_scope is not given to workers: defining a company's asset scope is
+		// propose_scope_candidate is not given to workers: defining a company's asset scope is
 		// the duty of planning/main-control/Auto; a worker only executes exploration.
 		t.insertAssets(), t.listAssets(),
 		// bbot output by path: in-scope assets via insert_assets, the rest as
@@ -848,7 +866,7 @@ func (t *ToolSet) MainAgentTools() []actool.CoreTool {
 		// runtime, bounding the planner/workers' exploration.
 		t.setConstraints(),
 		// asset management (handlers guard nil store internally)
-		t.insertAssets(), t.addCompanyScope(), t.listAssets(),
+		t.insertAssets(), t.proposeScopeCandidate(), t.listAssets(),
 		t.addFinding(), t.recordFact(),
 		t.addTaskScope(),
 		// list_untested_assets: query untested assets in this task's scope on demand

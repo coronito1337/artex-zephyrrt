@@ -215,8 +215,12 @@ func TestCreateTaskSeedsInitialGoalOperatorScopeWithGuardrails(t *testing.T) {
 	t.Cleanup(func() {
 		_ = g.m.pg.Companies().DeleteCompany(compID)
 	})
+	var compProjectID int64
+	if err := g.m.pg.QueryRow(`SELECT id FROM projects WHERE company_id=$1 ORDER BY id LIMIT 1`, compID).Scan(&compProjectID); err != nil {
+		t.Fatal(err)
+	}
 	compGoal := "Audit https://unrelated-goal.example.org/app for broken access control and record verified reproduction evidence."
-	code, body = g.do(t, "POST", "/api/tasks", `{"description":"company task","goal":`+jsonQuote(compGoal)+`,"company_ids":[`+strconv.FormatInt(compID, 10)+`],"target_gate":true,"turbo":true}`)
+	code, body = g.do(t, "POST", "/api/tasks", `{"description":"company task","goal":`+jsonQuote(compGoal)+`,"project_id":`+strconv.FormatInt(compProjectID, 10)+`,"target_gate":true,"turbo":true}`)
 	compTaskID, _ := body["id"].(string)
 	if code != 201 || compTaskID == "" {
 		t.Fatalf("create company task: %d %v", code, body)

@@ -111,7 +111,7 @@ func (a *assetRow) hostPort() (string, int) {
 	return hostPortOf(&n)
 }
 
-const findingAssetSelectCols = `a.id, a.type, COALESCE(a.company_id,0),
+const findingAssetSelectCols = `a.id, a.type, COALESCE((SELECT p.company_id FROM projects p WHERE p.id=a.project_id),0),
        COALESCE(a.domain,''), COALESCE(a.root_domain,''), COALESCE(a.ip,''),
        COALESCE(a.url,''), COALESCE(a.port,0), COALESCE(a.service_type,''),
        COALESCE(a.app_name,'')`
@@ -769,7 +769,7 @@ func (d *DB) resolveCompany(f FindingFilter) (FindingFilter, error) {
 		f.companyMiss = true
 		return f, nil
 	}
-	rows, err := d.Query(`SELECT id FROM assets WHERE company_id = $1`, id)
+	rows, err := d.Query(`SELECT a.id FROM assets a JOIN projects p ON p.id=a.project_id WHERE p.company_id = $1`, id)
 	if err != nil {
 		return f, err
 	}

@@ -30,17 +30,11 @@ func TestGraphOverviewIncludesAssociatedCompanyAssets(t *testing.T) {
 	defer d.Close()
 
 	companies := d.Companies()
-	companyID, _, err := companies.UpsertCompany(fmt.Sprintf("overview-scope-%d", time.Now().UnixNano()), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = companies.DeleteCompany(companyID) })
-
-	domain := fmt.Sprintf("overview-scope-%d.invalid", companyID)
-	ip := fmt.Sprintf("2001:db8:%x::42", companyID%0xffff)
-	cidr := fmt.Sprintf("2001:db8:%x:1::/64", companyID%0xffff)
-	icp := fmt.Sprintf("ICP filing No. %d", companyID)
-	keyword := fmt.Sprintf("Scope Company %d", companyID)
+	domain := fmt.Sprintf("overview-scope-%d.invalid", time.Now().UnixNano())
+	ip := fmt.Sprintf("2001:db8:%x::42", time.Now().UnixNano()%0xffff)
+	cidr := fmt.Sprintf("2001:db8:%x:1::/64", time.Now().UnixNano()%0xffff)
+	icp := fmt.Sprintf("ICP filing No. %d", time.Now().UnixNano())
+	keyword := fmt.Sprintf("Scope Company %d", time.Now().UnixNano())
 	inputs := []db.ScopeInput{
 		{Kind: "domain", Value: domain},
 		{Kind: "ip", Value: ip},
@@ -48,41 +42,42 @@ func TestGraphOverviewIncludesAssociatedCompanyAssets(t *testing.T) {
 		{Kind: "icp", Value: icp},
 		{Kind: "keyword", Value: keyword},
 	}
-	added, skipped, invalid, scopeErrors := companies.AddScopeInputs(companyID, inputs, "task context test", true)
-	if added != len(inputs) || skipped != 0 || invalid != 0 || len(scopeErrors) != 0 {
-		t.Fatalf("add company scope: added=%d skipped=%d invalid=%d errors=%v", added, skipped, invalid, scopeErrors)
-	}
-	assets := d.Assets()
-	assetID, err := assets.UpsertRootDomain(db.UpsertRootDomainReq{Domain: domain})
+	companyID, _, _, _, _, err := companies.CreateCompanyWithScope(
+		fmt.Sprintf("overview-scope-%d", time.Now().UnixNano()), "", inputs, "task context test", true,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _, _ = assets.DeleteByIDs([]int64{assetID}) })
+	t.Cleanup(func() { _ = companies.DeleteCompany(companyID) })
+	var projectID int64
+	if err := d.QueryRow(`SELECT id FROM projects WHERE company_id=$1 ORDER BY id LIMIT 1`, companyID).Scan(&projectID); err != nil {
+		t.Fatal(err)
+	}
+	assets := d.Assets()
 
-	task, err := d.CreateTaskWithOptions("company context", "read configured scope", db.TaskCreateOptions{
-		CompanyIDs: []int64{companyID},
+	task, err := d.CreateTaskWithOptions("project context", "read configured scope", db.TaskCreateOptions{
+		ProjectID: &projectID,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.DeleteTask(task.ID) })
+	assetID, err := assets.UpsertRootDomain(db.UpsertRootDomainReq{Domain: domain, ProjectID: projectID, TaskID: task.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = assets.DeleteByIDs([]int64{assetID}) })
 
 	tools := NewToolSet(d.Exploration(task.ExplorationID), "planner")
 	tools.SetTaskID(task.ID)
 	tools.SetAssetStore(assets, companies)
 	linkedAssets, err := assets.QueryByTask(task.ID, "root_domain", 10, 0)
 	if err != nil || len(linkedAssets) != 1 || linkedAssets[0].ID != assetID {
-		t.Fatalf("company asset was not linked to task: assets=%+v err=%v", linkedAssets, err)
+		t.Fatalf("project asset was not linked to task: assets=%+v err=%v", linkedAssets, err)
 	}
-	if linkedAssets[0].TaskSource != "company" || !strings.Contains(linkedAssets[0].TaskSourceSummary, companiesName(t, companies, companyID)) {
-		t.Fatalf("company asset provenance missing: %+v", linkedAssets[0])
-	}
-	taskScope, err := assets.ListTaskScope(task.ID)
-	if err != nil {
-		t.Fatalf("list task scope: %v", err)
-	}
-	if len(taskScope) != 1 || taskScope[0].Kind != "company" || taskScope[0].CompanyID == nil || *taskScope[0].CompanyID != companyID {
-		t.Fatalf("company scope missing from task: %+v", taskScope)
+	projectScope, err := d.ListProjectScope(t.Context(), projectID)
+	if err != nil || len(projectScope) != len(inputs) {
+		t.Fatalf("project scope has %d rules, want %d: %+v err=%v", len(projectScope), len(inputs), projectScope, err)
 	}
 	companyScope, err := companies.GetScope(companyID)
 	if err != nil {
@@ -138,13 +133,16 @@ func TestGraphOverviewIncludesAssociatedCompanyAssets(t *testing.T) {
 	}
 
 	coverageDisabled := false
-	disabledTask, err := d.CreateTaskWithOptions("company context without coverage", "still expose company assets", db.TaskCreateOptions{
-		CompanyIDs: []int64{companyID}, CoverageEnabled: &coverageDisabled,
+	disabledTask, err := d.CreateTaskWithOptions("project context without coverage", "still expose project assets", db.TaskCreateOptions{
+		ProjectID: &projectID, CoverageEnabled: &coverageDisabled,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.DeleteTask(disabledTask.ID) })
+	if _, err := assets.AttachAssetsToTask(disabledTask.ID, []int64{assetID}, "test"); err != nil {
+		t.Fatal(err)
+	}
 	disabledTools := NewToolSet(d.Exploration(disabledTask.ExplorationID), "planner")
 	disabledTools.SetTaskID(disabledTask.ID)
 	disabledTools.SetCoverageEnabled(false)

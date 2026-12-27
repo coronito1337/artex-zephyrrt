@@ -57,7 +57,7 @@ func (d *DB) TaskOutcome(ctx context.Context, taskID int64) (TaskOutcome, error)
 	var o TaskOutcome
 	err := d.QueryRowContext(ctx, `
 		SELECT t.id, t.status,
-		       COALESCE(t.category_id,0), COALESCE(t.company_id,0),
+		       COALESCE(t.category_id,0), COALESCE(p.company_id,0),
 		       COALESCE(f.total,0), COALESCE(f.confirmed,0), COALESCE(f.open,0),
 		       COALESCE(f.false_positive,0), COALESCE(f.duplicate,0),
 		       COALESCE(f.critical,0), COALESCE(f.high,0),
@@ -69,6 +69,7 @@ func (d *DB) TaskOutcome(ctx context.Context, taskID int64) (TaskOutcome, error)
 		       GREATEST(0, EXTRACT(EPOCH FROM
 		           (COALESCE(t.completed_at, now()) - COALESCE(t.first_run_at, t.created_at)))::bigint)
 		FROM tasks t
+		LEFT JOIN projects p ON p.id = t.project_id
 		LEFT JOIN LATERAL (
 			SELECT COUNT(*) AS total,
 			       COUNT(*) FILTER (WHERE status IN ('confirmed','resolved','fixed')) AS confirmed,

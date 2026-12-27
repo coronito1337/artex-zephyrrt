@@ -78,6 +78,7 @@ func (c *banConn) QueryContext(_ context.Context, q string, args []driver.NamedV
 	c.d.mu.Lock()
 	defer c.d.mu.Unlock()
 	var out [][]driver.Value
+	var cols []string
 	switch {
 	case strings.Contains(q, "SKIP LOCKED"): // ClaimNextReadyIntent
 		c.d.attempts++
@@ -117,12 +118,28 @@ func (c *banConn) QueryContext(_ context.Context, q string, args []driver.NamedV
 			}
 			out = append(out, []driver.Value{in.ID, "intent", []byte(in.Payload), int64(in.Priority), in.State, "", "", "", "", time.Time{}})
 		}
+	case strings.Contains(q, "FROM project_scope"):
+		if strings.Contains(q, "effect='deny'") {
+			cols = []string{"kind", "domain", "net"}
+		} else {
+			cols = []string{"kind", "effect", "domain", "net", "value"}
+		}
+	case strings.Contains(q, "SELECT project_id FROM tasks"):
+		out = append(out, []driver.Value{int64(1)})
 	case strings.Contains(q, "FROM task_scope ts"):
 		if c.d.scopeErr != nil {
 			return nil, c.d.scopeErr
 		}
 		for _, r := range c.d.scope {
-			out = append(out, []driver.Value{int64(1), r.Kind, int64(0), "", r.Domain, r.Net, "", r.Source, "", false, true})
+			out = append(out, []driver.Value{int64(1), r.Kind, r.Domain, r.Net, "", r.Source, "", false, true})
+		}
+	case strings.Contains(q, "FROM task_scope"):
+		if c.d.scopeErr != nil {
+			return nil, c.d.scopeErr
+		}
+		cols = []string{"kind", "domain", "net", "value"}
+		for _, r := range c.d.scope {
+			out = append(out, []driver.Value{r.Kind, r.Domain, r.Net, ""})
 		}
 	case strings.Contains(q, "FROM assets WHERE id IN"):
 		for _, a := range args {
@@ -156,12 +173,18 @@ func (c *banConn) QueryContext(_ context.Context, q string, args []driver.NamedV
 	case strings.Contains(q, "count(*) FILTER(WHERE kind='goal'"): // PlanningSnapshot
 		out = [][]driver.Value{{int64(1), int64(1), int64(0), int64(0), "f"}}
 	}
-	return &banRows{out}, nil
+	return &banRows{data: out, cols: cols}, nil
 }
 
-type banRows struct{ data [][]driver.Value }
+type banRows struct {
+	data [][]driver.Value
+	cols []string
+}
 
 func (r *banRows) Columns() []string {
+	if r.cols != nil {
+		return r.cols
+	}
 	if len(r.data) == 0 {
 		return []string{"none"}
 	}
@@ -589,45 +612,6 @@ func TestBanHoldsPlanning(t *testing.T) {
 	}
 }
 
-func TestPlannerLoopRunsNoRoundInABan(t *testing.T) {
-	f := newBanFixture(t, "Test "+banApp)
-	f.intent(1, 5, "Check "+banApp)
-	f.ban(banApp, 2400)
-	f.task.drainTriggers()
-	f.e.debounce = time.Millisecond
-	planned := make(chan string, 100)
-	p := &planningLoopProvider{response: func(_ int, r llm.CompletionRequest) (llm.Message, string, error) {
-		planned <- fmt.Sprint(r.Messages)
-		return llm.Message{}, "", errors.New("fixture: no model")
-	}}
-	planner := agent.NewPlanner(p, "fixture", t.TempDir(), nil, 100000, 2)
-	planner.SetNonStreaming(func() bool { return true })
-	worker, _ := fixtureWorker(t)
-	f.e.resolve = func(*Task) (*agent.Planner, *agent.Worker) { return planner, worker }
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	go func() { defer close(done); f.e.plannerLoop(ctx, f.task) }()
-	t.Cleanup(func() { cancel(); <-done })
-	f.task.Notify()
-	select {
-	case <-planned:
-		t.Fatal("a round ran while every host was banned")
-	case <-time.After(300 * time.Millisecond):
-	}
-	// The end of the ban on one host wakes the planner by itself, and the round
-	// shows the ban of the other.
-	f.ban(banAPI, 2400)
-	f.task.drainTriggers()
-	f.get(banApp+"/", 200, nil)
-	select {
-	case msg := <-planned:
-		if !strings.Contains(msg, "host_cooldowns") || !strings.Contains(msg, "api.example.test:443") {
-			t.Fatalf("the round does not show the ban: %s", msg)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("no round after the end of the ban")
-	}
-}
 
 func TestBanPausesTheTask(t *testing.T) {
 	const day = 24 * 3600

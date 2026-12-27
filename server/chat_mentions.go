@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -153,11 +154,7 @@ func loadChatMention(pg *db.DB, ref chatMentionRef) (any, error) {
 		if err != nil || c == nil {
 			return nil, err
 		}
-		scope, err := pg.Companies().GetScope(c.ID)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"company": c, "scope": scope}, nil
+		return map[string]any{"company": c}, nil
 	default:
 		assets, err := pg.Assets().GetByIDs([]int64{ref.ID})
 		if err != nil || len(assets) == 0 {
@@ -168,12 +165,15 @@ func loadChatMention(pg *db.DB, ref chatMentionRef) (any, error) {
 			return nil, nil
 		}
 		out := map[string]any{"asset": a}
-		if a.CompanyID != nil {
-			company, err := pg.Companies().GetCompany(*a.CompanyID)
-			if err != nil {
-				return nil, err
+		if a.ProjectID != nil {
+			if project, err := pg.GetProject(context.Background(), *a.ProjectID); err == nil && project != nil {
+				out["project"] = project
+				if project.CompanyID != nil {
+					if company, err := pg.Companies().GetCompany(*project.CompanyID); err == nil {
+						out["company"] = company
+					}
+				}
 			}
-			out["company"] = company
 		}
 		return out, nil
 	}

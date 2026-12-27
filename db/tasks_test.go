@@ -1,7 +1,6 @@
 package db
 
 import (
-	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -520,161 +519,73 @@ func TestTaskContextRejectsDuplicatesAndAllowsTerminalLLMEdits(t *testing.T) {
 	}
 }
 
-func TestCreateTaskWithCompanyScopes(t *testing.T) {
+// Every task belongs to a project. The project is the isolation boundary and
+// the company is only its grouping, derived for display and filtering.
+func TestCreateTaskBelongsToProject(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
 		SkipPGUnavailable(t, err)
 	}
-	// Registered FIRST so it runs LAST, after the row cleanups below.
 	t.Cleanup(func() { d.Close() })
 
 	suffix := time.Now().UnixNano()
-	companyA, _, err := d.Companies().UpsertCompany(fmt.Sprintf("Task Company A %d", suffix), "")
+	companyID, _, err := d.Companies().UpsertCompany(fmt.Sprintf("Task Project Company %d", suffix), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	companyB, _, err := d.Companies().UpsertCompany(fmt.Sprintf("Task Company B %d", suffix), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	emptyCompany, _, err := d.Companies().UpsertCompany(fmt.Sprintf("Task Empty Company %d", suffix), "")
-	if err != nil {
+	var projectID int64
+	if err := d.QueryRow(`
+INSERT INTO projects(company_id, name, slug, engagement_mode, engagement_stage)
+VALUES ($1,$2,$3,'grey_box','testing') RETURNING id`,
+		companyID, fmt.Sprintf("Task Project %d", suffix), fmt.Sprintf("task-project-%d", suffix)).Scan(&projectID); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		cleanupExec(t, d, `DELETE FROM companies WHERE id IN ($1,$2,$3)`, companyA, companyB, emptyCompany)
+		cleanupExec(t, d, `DELETE FROM tasks WHERE project_id=$1`, projectID)
+		cleanupExec(t, d, `DELETE FROM projects WHERE id=$1`, projectID)
+		cleanupExec(t, d, `DELETE FROM companies WHERE id=$1`, companyID)
 	})
 
-	existingTask, err := d.CreateTask("existing company asset owner", "goal", nil, 0, 0)
+	task, err := d.CreateTaskWithOptions("project task", "goal", TaskCreateOptions{ProjectID: &projectID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { cleanupErr(t, "existing task", d.DeleteTask(existingTask.ID)) })
-	var companyAssetA, companyAssetB int64
-	domainA := fmt.Sprintf("task-company-a-%d.example.test", suffix)
-	domainB := fmt.Sprintf("task-company-b-%d.example.test", suffix)
-	if err := d.QueryRow(`
-INSERT INTO assets(type, domain, root_domain, company_id, company_source, task_ids)
-VALUES ('root_domain',$1,$1,$2,'explicit',ARRAY[$3]::bigint[])
-RETURNING id`, domainA, companyA, existingTask.ID).Scan(&companyAssetA); err != nil {
-		t.Fatal(err)
+	if task.ProjectID != projectID {
+		t.Fatalf("creation result project ID=%d, want %d", task.ProjectID, projectID)
 	}
-	if err := d.QueryRow(`
-INSERT INTO assets(type, domain, root_domain, company_id, company_source)
-VALUES ('root_domain',$1,$1,$2,'explicit')
-RETURNING id`, domainB, companyB).Scan(&companyAssetB); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_, err := d.Assets().DeleteByIDs([]int64{companyAssetA, companyAssetB})
-		cleanupErr(t, "company assets", err)
-	})
-
-	task, err := d.CreateTaskWithOptions("company-scoped task", "use company scope", TaskCreateOptions{
-		CompanyIDs: []int64{companyA, companyB},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { cleanupErr(t, "company-scoped task", d.DeleteTask(task.ID)) })
-	if fmt.Sprint(task.CompanyIDs) != fmt.Sprint([]int64{companyA, companyB}) {
-		t.Fatalf("creation result company IDs=%v", task.CompanyIDs)
+	if task.CompanyID == nil || *task.CompanyID != companyID {
+		t.Fatalf("creation result company=%v, want %d", task.CompanyID, companyID)
 	}
 	got, err := d.GetTask(task.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fmt.Sprint(got.CompanyIDs) != fmt.Sprint([]int64{companyA, companyB}) {
-		t.Fatalf("hydrated company IDs=%v", got.CompanyIDs)
+	if got.ProjectID != projectID || got.ProjectName == "" {
+		t.Fatalf("hydrated project=%d/%q, want %d with a name", got.ProjectID, got.ProjectName, projectID)
 	}
-	var scopeCount int
-	if err := d.QueryRow(`SELECT count(*) FROM task_scope WHERE task_id=$1 AND kind='company'`, task.ID).Scan(&scopeCount); err != nil {
-		t.Fatal(err)
-	}
-	if scopeCount != 2 {
-		t.Fatalf("company task scope rows=%d want 2", scopeCount)
-	}
-	assets, err := d.Assets().QueryByTask(task.ID, "root_domain", 10, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(assets) != 2 {
-		t.Fatalf("company task assets=%d want 2: %+v", len(assets), assets)
-	}
-	assetByID := make(map[int64]*Asset, len(assets))
-	for _, asset := range assets {
-		assetByID[asset.ID] = asset
-	}
-	for assetID, companyName := range map[int64]string{
-		companyAssetA: fmt.Sprintf("Task Company A %d", suffix),
-		companyAssetB: fmt.Sprintf("Task Company B %d", suffix),
-	} {
-		asset := assetByID[assetID]
-		if asset == nil {
-			t.Errorf("company asset %d missing from task", assetID)
-			continue
-		}
-		if asset.TaskSource != taskCompanyAssetSource || asset.TaskSourceSummary != "associated with company at task creation: "+companyName {
-			t.Errorf("asset %d provenance=%q/%q", assetID, asset.TaskSource, asset.TaskSourceSummary)
-		}
-	}
-	var existingAssociation bool
-	if err := d.QueryRow(`SELECT $1=ANY(task_ids) FROM assets WHERE id=$2`, existingTask.ID, companyAssetA).Scan(&existingAssociation); err != nil {
-		t.Fatal(err)
-	}
-	if !existingAssociation {
-		t.Fatal("company snapshot removed the asset's existing task association")
-	}
-	var existingSource string
-	if err := d.QueryRow(`SELECT source FROM task_asset_links WHERE task_id=$1 AND asset_id=$2`, existingTask.ID, companyAssetA).Scan(&existingSource); err != nil {
-		t.Fatal(err)
-	}
-	if existingSource == taskCompanyAssetSource {
-		t.Fatalf("company snapshot overwrote another task's provenance: %q", existingSource)
+	if got.CompanyID == nil || *got.CompanyID != companyID {
+		t.Fatalf("hydrated company=%v, want %d", got.CompanyID, companyID)
 	}
 
-	emptyTask, err := d.CreateTaskWithOptions("empty company scope", "no current assets", TaskCreateOptions{
-		CompanyIDs: []int64{emptyCompany},
+	// The task's assets are project-owned and the company filter derives through it.
+	assetID, err := d.Assets().UpsertRootDomain(UpsertRootDomainReq{
+		Domain: fmt.Sprintf("task-project-%d.example.test", suffix), TaskID: task.ID,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if assets, err := d.Assets().QueryByTask(emptyTask.ID, "", 10, 0); err != nil || len(assets) != 0 {
-		t.Fatalf("empty company task assets=%+v err=%v", assets, err)
-	}
-	if err := d.DeleteTask(emptyTask.ID); err != nil {
+	var assetProject int64
+	if err := d.QueryRow(`SELECT project_id FROM assets WHERE id=$1`, assetID).Scan(&assetProject); err != nil {
 		t.Fatal(err)
 	}
-
-	duplicateTask, err := d.CreateTaskWithOptions("duplicate company scope", "deduplicate", TaskCreateOptions{
-		CompanyIDs: []int64{companyA, companyA, companyB, companyA},
-	})
-	if err != nil {
-		t.Fatal(err)
+	if assetProject != projectID {
+		t.Fatalf("asset project=%d, want task project %d", assetProject, projectID)
 	}
-	if fmt.Sprint(duplicateTask.CompanyIDs) != fmt.Sprint([]int64{companyA, companyB}) {
-		t.Fatalf("company IDs were not normalized: %v", duplicateTask.CompanyIDs)
-	}
-	if err := d.DeleteTask(duplicateTask.ID); err != nil {
-		t.Fatal(err)
-	}
-
-	badDescription := fmt.Sprintf("invalid-company-%d", suffix)
-	if _, err := d.CreateTaskWithOptions(badDescription, "rollback", TaskCreateOptions{CompanyIDs: []int64{companyA, 1 << 62}}); !errors.Is(err, ErrTaskCompanyNotFound) {
-		t.Fatalf("missing company error=%v, want %v", err, ErrTaskCompanyNotFound)
-	}
-	var leaked int
-	if err := d.QueryRow(`SELECT count(*) FROM explorations WHERE description=$1`, badDescription).Scan(&leaked); err != nil {
-		t.Fatal(err)
-	}
-	if leaked != 0 {
-		t.Fatalf("failed company association leaked %d exploration rows", leaked)
+	if n, err := d.Assets().CountByCompany(companyID, "root_domain"); err != nil || n == 0 {
+		t.Fatalf("company filter did not derive the project's assets: n=%d err=%v", n, err)
 	}
 }
 
-// TestListTasksOrderByIDDesc pins list ordering to id-descending. created_at is
-// deliberately not the sort key: tasks created in the same instant share a
-// timestamp and would reorder between polls; id is unique and monotonic.
 func TestListTasksOrderByIDDesc(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {

@@ -3144,5 +3144,9 @@
   "No task-owned reverse shell yet": "No task-owned reverse shell yet",
   "Reverse shell for this task": "Reverse shell for this task",
   "Settings": "Settings",
-  "ZephyrRT — Offensive Security Console": "ZephyrRT — Offensive Security Console"
+  "ZephyrRT — Offensive Security Console": "ZephyrRT — Offensive Security Console",
+  "Select a project: every task belongs to a project": "Chọn một dự án: mọi nhiệm vụ đều thuộc một dự án",
+  "Project / engagement": "Dự án / hợp tác",
+  "No project available for this company": "Không có dự án nào cho công ty này",
+  "Every task belongs to a project. The project is the isolation boundary for assets, scope, credentials and findings.": "Mọi nhiệm vụ đều thuộc một dự án. Dự án là ranh giới cô lập cho tài sản, phạm vi, thông tin xác thực và phát hiện."
 }

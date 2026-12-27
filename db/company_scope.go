@@ -13,7 +13,7 @@ import (
 )
 
 // ParsedScope is one parsed asset-scope entry. Its kind selects Domain, Net, or Value.
-// Used internally by the company scope parsers and CompanyStore.
+// Used internally by the project scope parsers and project scope APIs.
 type ParsedScope struct {
 	Kind   string // "domain" | "ip" | "cidr" | "icp" | "keyword"
 	Domain string // normalized registrable/root domain (kind=domain)
@@ -22,7 +22,7 @@ type ParsedScope struct {
 	Raw    string // original input line
 }
 
-// ScopeInput is the structured API form for a company scope rule. Empty Kind
+// ScopeInput is the structured API form for a project scope rule. Empty Kind
 // uses the same automatic classification as the single-textarea UI.
 type ScopeInput struct {
 	Kind  string `json:"kind,omitempty"`
@@ -114,7 +114,7 @@ func ParseScopeInput(input ScopeInput) (ParsedScope, error) {
 	case "keyword":
 		value := normalizeKeyword(raw)
 		if value == "" {
-			return ParsedScope{Kind: kind, Raw: raw}, fmt.Errorf("company keyword must not be empty")
+			return ParsedScope{Kind: kind, Raw: raw}, fmt.Errorf("keyword must not be empty")
 		}
 		return ParsedScope{Kind: kind, Value: value, Raw: raw}, nil
 	default:

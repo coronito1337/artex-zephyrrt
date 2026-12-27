@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -230,16 +231,19 @@ func TestChatMentionCatalogAndContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _, _ = pg.Exec(`DELETE FROM companies WHERE id=$1`, cid) })
-	if _, err := pg.Exec(`INSERT INTO company_scope(company_id,kind,domain,raw) VALUES($1,'domain','mention.example','mention.example')`, cid); err != nil {
+	var pid int64
+	slug := "mention-test-project-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	if err := pg.QueryRow(`INSERT INTO projects(company_id,name,slug,engagement_mode,engagement_stage)
+		VALUES($1,$2,$3,'grey_box','testing') RETURNING id`, cid, slug, slug).Scan(&pid); err != nil {
 		t.Fatal(err)
 	}
 	var refs strings.Builder
 	fmt.Fprintf(&refs, "Analyze @[finding#%d client-forged title] @[company#%d company] ", fid, cid)
 	for _, kind := range []string{"root_domain", "subdomain", "ip", "app", "service", "endpoint"} {
 		var id int64
-		if err := pg.QueryRow(`INSERT INTO assets(type,company_id,domain,ip,app_name,url,method,extra)
+		if err := pg.QueryRow(`INSERT INTO assets(type,project_id,domain,ip,app_name,url,method,extra)
           VALUES($1,$2,$3,'192.0.2.81','mention test app',$4,'GET','{"note":"parameters and extra info"}') RETURNING id`,
-			kind, cid, kind+".mention.example", "https://"+kind+".mention.example/path").Scan(&id); err != nil {
+			kind, pid, kind+".mention.example", "https://"+kind+".mention.example/path").Scan(&id); err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _, _ = pg.Exec(`DELETE FROM assets WHERE id=$1`, id) })

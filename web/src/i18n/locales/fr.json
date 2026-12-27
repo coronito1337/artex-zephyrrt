@@ -3144,5 +3144,9 @@
   "No task-owned reverse shell yet": "No task-owned reverse shell yet",
   "Reverse shell for this task": "Reverse shell for this task",
   "Settings": "Settings",
-  "ZephyrRT — Offensive Security Console": "ZephyrRT — Offensive Security Console"
+  "ZephyrRT — Offensive Security Console": "ZephyrRT — Offensive Security Console",
+  "Select a project: every task belongs to a project": "Sélectionnez un projet : chaque tâche appartient à un projet",
+  "Project / engagement": "Projet / engagement",
+  "No project available for this company": "Aucun projet disponible pour cette entreprise",
+  "Every task belongs to a project. The project is the isolation boundary for assets, scope, credentials and findings.": "Chaque tâche appartient à un projet. Le projet est la frontière d'isolation pour les actifs, le périmètre, les identifiants et les constats."
 }

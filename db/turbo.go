@@ -312,8 +312,8 @@ func operatorScopeGrants(q scopeQuerier, taskID int64) ([]ScopeEgress, error) {
 		return nil, nil
 	}
 	var out []ScopeEgress
-	read := func(query string) error {
-		rows, err := q.Query(query, taskID)
+	read := func(query string, args ...any) error {
+		rows, err := q.Query(query, args...)
 		if err != nil {
 			return err
 		}
@@ -335,26 +335,35 @@ func operatorScopeGrants(q scopeQuerier, taskID int64) ([]ScopeEgress, error) {
 		}
 		return rows.Err()
 	}
+	// The task's own operator-approved additions.
 	if err := read(`
 SELECT CASE WHEN kind IN ('ip','cidr') THEN 'cidr' WHEN kind IN ('root_domain','subdomain') THEN 'domain' ELSE kind END,
        CASE WHEN kind IN ('ip','cidr') THEN COALESCE(net::text,'')
-            WHEN kind='company' THEN COALESCE(company_id,0)::text
             WHEN kind IN ('root_domain','subdomain') THEN COALESCE(NULLIF(domain,''), value, '')
             ELSE COALESCE(value,'') END
 FROM task_scope
 WHERE task_id=$1 AND approved_by_operator AND source='manual' AND NOT COALESCE(expanded,false)
-  AND kind IN ('root_domain','subdomain','ip','cidr','company','icp','keyword','app')`); err != nil {
+  AND kind IN ('root_domain','subdomain','ip','cidr','icp','keyword','app')`, taskID); err != nil {
 		return nil, err
 	}
+	// The project's live allow rules, minus anything an approved project deny
+	// covers: deny always wins.
 	if err := read(`
-SELECT e.kind, e.value
-FROM task_scope_egress e
-JOIN task_scope c ON c.task_id=e.task_id AND c.kind='company' AND c.company_id=e.company_id
-JOIN company_scope cs ON cs.company_id=e.company_id AND cs.approved_by_operator
- AND ((e.kind='domain' AND cs.kind='domain' AND lower(trim(cs.domain))=e.value)
-   OR (e.kind='cidr' AND cs.kind IN ('ip','cidr') AND cs.net::text=e.value))
-WHERE e.task_id=$1 AND c.approved_by_operator AND c.source='manual' AND NOT COALESCE(c.expanded,false)
-FOR KEY SHARE OF cs`); err != nil {
+SELECT CASE WHEN kind IN ('ip','cidr') THEN 'cidr' ELSE kind END,
+       CASE WHEN kind IN ('ip','cidr') THEN COALESCE(net::text,'') ELSE COALESCE(NULLIF(domain,''), value, '') END
+FROM project_scope ps
+WHERE project_id = (SELECT project_id FROM tasks WHERE id=$1)
+  AND approved_by_operator AND effect='allow'
+  AND kind IN ('domain','ip','cidr','icp','keyword')
+  AND NOT EXISTS (
+    SELECT 1 FROM project_scope d
+    WHERE d.project_id=ps.project_id AND d.effect='deny' AND d.approved_by_operator
+      AND (
+        (d.kind='domain' AND ps.kind='domain'
+          AND (ps.domain = d.domain OR right(ps.domain, length(d.domain)+1) = '.' || d.domain))
+        OR (d.kind IN ('ip','cidr') AND ps.kind IN ('ip','cidr') AND ps.net <<= d.net)
+      )
+  )`, taskID); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -715,7 +724,7 @@ func promoteTaskScopeForTurboTx(tx scopeQuerier, taskID int64) error {
 	if err != nil {
 		return err
 	}
-	rows, err := tx.Query(`SELECT id, kind, COALESCE(company_id, 0), COALESCE(domain, ''), COALESCE(net::text, ''), COALESCE(value, ''), COALESCE(approved_by_operator, false)
+	rows, err := tx.Query(`SELECT id, kind, COALESCE(domain, ''), COALESCE(net::text, ''), COALESCE(value, ''), COALESCE(approved_by_operator, false)
 FROM task_scope
 WHERE task_id=$1 AND (NOT approved_by_operator OR COALESCE(expanded, false))
 ORDER BY id FOR UPDATE`, taskID)
@@ -725,7 +734,6 @@ ORDER BY id FOR UPDATE`, taskID)
 	type pendingRow struct {
 		id                 int64
 		kind               string
-		companyID          int64
 		domain             string
 		netStr             string
 		value              string
@@ -734,7 +742,7 @@ ORDER BY id FOR UPDATE`, taskID)
 	var list []pendingRow
 	for rows.Next() {
 		var r pendingRow
-		if err := rows.Scan(&r.id, &r.kind, &r.companyID, &r.domain, &r.netStr, &r.value, &r.approvedByOperator); err != nil {
+		if err := rows.Scan(&r.id, &r.kind, &r.domain, &r.netStr, &r.value, &r.approvedByOperator); err != nil {
 			rows.Close()
 			return err
 		}
@@ -751,13 +759,11 @@ ORDER BY id FOR UPDATE`, taskID)
 	if err != nil {
 		return err
 	}
-	var promotedCompanies []int64
-	seenCompany := map[int64]bool{}
 	for _, r := range list {
 		if !taskScopeAllowedForTurbo(blockRules, r.kind, r.domain, r.netStr, r.value, nil) {
 			continue
 		}
-		if !grantsCoverScope(grants, r.kind, r.companyID, r.domain, r.netStr, r.value) {
+		if !grantsCoverScope(grants, r.kind, 0, r.domain, r.netStr, r.value) {
 			continue
 		}
 		if (r.kind == "ip" || r.kind == "cidr") && hostPrefixKind(r.kind, r.netStr) == "ip" {
@@ -772,15 +778,6 @@ ORDER BY id FOR UPDATE`, taskID)
 			    expanded = FALSE
 			WHERE id=$1`, r.id); err != nil {
 			return err
-		}
-		if !r.approvedByOperator && r.kind == "company" && r.companyID > 0 && !seenCompany[r.companyID] {
-			seenCompany[r.companyID] = true
-			promotedCompanies = append(promotedCompanies, r.companyID)
-		}
-	}
-	if len(promotedCompanies) > 0 {
-		if err := snapshotCompanyEgress(tx, taskID, promotedCompanies); err != nil {
-			return fmt.Errorf("record company egress snapshot: %w", err)
 		}
 	}
 	return nil

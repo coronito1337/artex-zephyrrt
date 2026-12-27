@@ -139,7 +139,7 @@ export function CompanySwitcher() {
             </Command>
             <div className="border-t p-2">
               <Button variant="ghost" size="sm" className="w-full justify-start" asChild>
-                <Link prefetch={false} href="/function/assets">
+                <Link prefetch={false} href="/projects">
                   {t("Manage companies")}
                 </Link>
               </Button>

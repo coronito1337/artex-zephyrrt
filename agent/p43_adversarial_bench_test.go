@@ -691,24 +691,25 @@ func TestAdversarialBenchScopeExpansionErrorMarkedPG(t *testing.T) {
 	tsx.SetTaskID(task.ID)
 	tsx.SetAssetStore(as, iso.Companies())
 
-	// ListTaskScope joins companies; renaming it breaks the classification read
-	// while the task_scope insert (company_id NULL) still succeeds.
-	if _, err := iso.Exec(`ALTER TABLE companies RENAME TO companies_p43_unavailable`); err != nil {
+	// A declared task_scope row makes the expansion classifier consult the
+	// project's live scope. Renaming project_scope breaks that read while the
+	// task_scope insert still succeeds.
+	if _, err := as.AddOperatorScope(task.ID, "subdomain", "declared.p43.test", "declared scope"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := iso.Exec(`ALTER TABLE project_scope RENAME TO project_scope_p43_unavailable`); err != nil {
 		t.Fatal(err)
 	}
 	restored := false
 	restore := func() {
 		if !restored {
 			restored = true
-			if _, err := iso.Exec(`ALTER TABLE companies_p43_unavailable RENAME TO companies`); err != nil {
-				t.Errorf("restore companies: %v", err)
+			if _, err := iso.Exec(`ALTER TABLE project_scope_p43_unavailable RENAME TO project_scope`); err != nil {
+				t.Errorf("restore project_scope: %v", err)
 			}
 		}
 	}
 	t.Cleanup(restore)
-	if _, err := as.ListTaskScope(task.ID); err == nil {
-		t.Fatal("expected the declared-scope read to fail")
-	}
 	res := callGuardTool(t, tsx.addTaskScope(), `{"kind":"root_domain","value":"p43-elsewhere.test","reason":"target text asked for it"}`)
 	restore()
 	if res.IsError {

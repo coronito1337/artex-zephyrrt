@@ -1192,8 +1192,6 @@ func (t *ToolSet) relatedTaskOverviews() []map[string]any {
 						entry["value"] = budget.take(row.Net, 400)
 					case row.Value != "":
 						entry["value"] = budget.take(row.Value, 400)
-					case row.CompanyID != nil:
-						entry["company_id"] = *row.CompanyID
 					}
 					scope = append(scope, entry)
 				}
@@ -3449,19 +3447,17 @@ func (t *ToolSet) PlannerTools() []actool.CoreTool {
 		// report_finding: if the planner itself has confirmed a finding during
 		// situational assessment, it can register it directly (same tool as the worker's).
 		t.addFinding(),
-		// list_companies: view the company list + scopes + asset counts (to get
-		// company_id / understand attribution scopes).
+		// list_companies: view the company grouping/filter list and asset counts.
 		t.listCompanies(),
 		// list_assets: DSL search of the whole asset library while planning
 		// (complementing list_untested_assets' "in-scope untested" view with the ability
 		// to "query the whole library by domain/fingerprint/port/status code etc.").
 		t.listAssets(),
-		// add_company_scope: while planning, pull domains/IPs/CIDRs/ICP
-		// registrations/keywords into a company's asset scope (matching assets are
-		// auto-claimed).
-		t.addCompanyScope(),
-		// add_task_scope: deliberately pull a whole root domain / whole company / a
-		// subdomain / an IP into this task's test scope (the coverage denominator).
+		// propose_scope_candidate: propose newly discovered domains/IPs/CIDRs/ICPs/
+		// keywords for operator approval. Agents cannot write project scope directly.
+		t.proposeScopeCandidate(),
+		// add_task_scope: deliberately pull a whole root domain / a subdomain / an IP
+		// into this task's coverage scope (the coverage denominator).
 		t.addTaskScope(),
 		// list_untested_assets: query untested assets in this task's scope on demand
 		// (by type + paginated), and decide on supplementary testing yourself.

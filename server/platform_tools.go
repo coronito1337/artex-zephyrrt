@@ -166,21 +166,26 @@ func (s *Server) toolDeleteAssetsByHost() actool.CoreTool {
 			"Passing a root domain (e.g. example.com) also deletes its subdomains and their services/endpoints; passing a subdomain (e.g. a.example.com) or an IP deletes only that host itself and its services/endpoints.\n"+
 			"⚠️ Hard delete, applies to the global asset library (shared across tasks), irreversible.",
 		objSchema(map[string]any{
-			"host": strParam("The host to delete: domain/subdomain/IP. Exact match, e.g. example.com, a.example.com, or 1.2.3.4"),
-		}, "host"),
+			"project_id": intParam("The owning project id; deletion is confined to that project"),
+			"host":       strParam("The host to delete: domain/subdomain/IP. Exact match, e.g. example.com, a.example.com, or 1.2.3.4"),
+		}, "project_id", "host"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			as := s.assetStore()
 			if as == nil {
 				return actool.Errorf("asset library not initialized"), nil
 			}
 			var a struct {
-				Host string `json:"host"`
+				ProjectID int64  `json:"project_id"`
+				Host      string `json:"host"`
 			}
 			_ = json.Unmarshal(in, &a)
+			if a.ProjectID <= 0 {
+				return actool.Errorf("project_id is required: assets are project-owned"), nil
+			}
 			if strings.TrimSpace(a.Host) == "" {
 				return actool.Errorf("host must not be empty"), nil
 			}
-			counts, err := as.DeleteByHost(a.Host)
+			counts, err := as.DeleteByHost(a.Host, a.ProjectID)
 			if err != nil {
 				return actool.Errorf("delete failed: " + err.Error()), nil
 			}

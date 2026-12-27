@@ -344,7 +344,7 @@ func (b *whereBuilder) buildLeaf(e Expr) (string, error) {
 		}
 	}
 
-	// company_id: exact integer
+	// company_id: exact integer, derived through the owning project
 	if f == "company_id" {
 		n, err := strconv.ParseInt(e.Value, 10, 64)
 		if err != nil {
@@ -352,10 +352,10 @@ func (b *whereBuilder) buildLeaf(e Expr) (string, error) {
 		}
 		switch e.Op {
 		case "=", "==":
-			return "company_id = " + b.next(n), nil
+			return "project_id IN (SELECT id FROM projects WHERE company_id = " + b.next(n) + ")", nil
 		case "!=":
-			// An asset without a company is not in the excluded company.
-			return "company_id IS DISTINCT FROM " + b.next(n), nil
+			// An asset whose project has no company is not in the excluded company.
+			return "project_id NOT IN (SELECT id FROM projects WHERE company_id = " + b.next(n) + ")", nil
 		default:
 			return "", fmt.Errorf("field %s does not support operator %s", f, e.Op)
 		}
@@ -563,7 +563,7 @@ func dslFilter(dsl, typ string, taskID, companyID int64) (string, []any, error) 
 	}
 	if companyID > 0 {
 		args = append(args, companyID)
-		where += fmt.Sprintf(" AND company_id = $%d", len(args))
+		where += fmt.Sprintf(" AND project_id IN (SELECT id FROM projects WHERE company_id = $%d)", len(args))
 	}
 	return where, args, nil
 }

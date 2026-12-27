@@ -6,30 +6,36 @@ import (
 	"time"
 )
 
-// A domain the agent adds under a company that is already in the task's declared
-// scope does not widen the scope: the company's own domain rules cover it.
-func TestAddAgentScopeUnderDeclaredCompanyIsNotExpansion(t *testing.T) {
-	d, assets, companies := testSetup(t)
+// A host the agent adds under a domain already allowed by the task's project is
+// not a scope expansion: the project's live allow rules cover it. A host outside
+// the project scope is an expansion and stays a coverage-only proposal.
+func TestAddAgentScopeUnderProjectScopeIsNotExpansion(t *testing.T) {
+	d, assets, _ := testSetup(t)
 	t.Cleanup(func() { d.Close() })
 
 	stamp := time.Now().UnixNano()
 	root := fmt.Sprintf("acme%d.com", stamp)
-	companyID, _, _, _, _, err := companies.CreateCompanyWithScope(fmt.Sprintf("acme-%d", stamp), "",
-		[]ScopeInput{{Value: root}}, "test", true)
-	if err != nil {
+	var projectID int64
+	if err := d.QueryRow(`
+INSERT INTO projects(name, slug, engagement_mode, engagement_stage)
+VALUES ($1,$2,'grey_box','testing') RETURNING id`,
+		fmt.Sprintf("agent scope %d", stamp), fmt.Sprintf("agent-scope-%d", stamp)).Scan(&projectID); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { cleanupErr(t, "company", companies.DeleteCompany(companyID)) })
+	t.Cleanup(func() { cleanupExec(t, d, `DELETE FROM projects WHERE id=$1`, projectID) })
 
-	task, err := d.CreateTask("company scope", "goal", nil, 0, 0)
+	if _, err := d.AddProjectScopeRule(t.Context(), &ProjectScopeRule{
+		ProjectID: projectID, Kind: "domain", Effect: "allow", Origin: "operator",
+		Raw: root, Reason: "declared project scope",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	task, err := d.CreateTaskWithOptions("project scope", "goal", TaskCreateOptions{ProjectID: &projectID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cleanupErr(t, "task", d.DeleteTask(task.ID)) })
-
-	if _, err := assets.AddAgentScope(task.ID, "company", fmt.Sprint(companyID), "declared", "manual"); err != nil {
-		t.Fatal(err)
-	}
 
 	for _, c := range []struct{ kind, value string }{
 		{"subdomain", "api." + root},
@@ -40,7 +46,7 @@ func TestAddAgentScopeUnderDeclaredCompanyIsNotExpansion(t *testing.T) {
 			t.Fatalf("%s %s: %v", c.kind, c.value, err)
 		}
 		if ts.Expanded {
-			t.Errorf("%s %s: expanded=true, want false (covered by company %d scope %s)", c.kind, c.value, companyID, root)
+			t.Errorf("%s %s: expanded=true, want false (covered by project scope %s)", c.kind, c.value, root)
 		}
 	}
 
@@ -50,6 +56,6 @@ func TestAddAgentScopeUnderDeclaredCompanyIsNotExpansion(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !ts.Expanded {
-		t.Errorf("root_domain %s: expanded=false, want true (outside the company scope)", outside)
+		t.Errorf("root_domain %s: expanded=false, want true (outside the project scope)", outside)
 	}
 }

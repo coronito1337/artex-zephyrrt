@@ -137,7 +137,7 @@ WITH priced AS (
            COALESCE(p.name, '') AS project_name,
            COALESCE(p.client_id, 0) AS client_id,
            COALESCE(c.name, '') AS client_name,
-           COALESCE(t.company_id, 0) AS company_id,
+           COALESCE(p.company_id, 0) AS company_id,
            COALESCE(co.name, '') AS company_name,
            (
                GREATEST(u.input_tokens - GREATEST(u.cache_read, 0) - GREATEST(u.cache_write, 0), 0)::numeric * COALESCE(pr.price_input_per_m, 0)
@@ -149,7 +149,7 @@ WITH priced AS (
     LEFT JOIN tasks t ON t.id::text = u.task_id
     LEFT JOIN projects p ON p.id = t.project_id
     LEFT JOIN clients c ON c.id = p.client_id
-    LEFT JOIN companies co ON co.id = t.company_id
+    LEFT JOIN companies co ON co.id = p.company_id
     LEFT JOIN priced pr ON pr.name = u.profile_name
     WHERE $1::int = 0 OR u.ts >= now() - ($1::int * interval '1 day')
 )

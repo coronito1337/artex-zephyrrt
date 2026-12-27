@@ -368,7 +368,7 @@ func (f FindingFilter) where() (string, []any) {
 			args = append(args, assetIDContainments(f.companyAssetIDs))
 			anchored = fmt.Sprintf("f.asset_ids @> ANY($%d::jsonb[])", len(args))
 		}
-		// No live asset: attributed through the task's company scope only.
+		// No live asset: attributed through the task's project company.
 		args = append(args, f.companyID)
 		conds = append(conds, fmt.Sprintf(`(%s
 			OR ((
@@ -378,8 +378,8 @@ func (f FindingFilter) where() (string, []any) {
 					JOIN assets a ON a.id = e.v::bigint
 				)
 			) AND EXISTS (
-				SELECT 1 FROM task_scope ts
-				WHERE ts.task_id = f.task_id AND ts.kind = 'company' AND ts.company_id = $%d
+				SELECT 1 FROM tasks t JOIN projects p ON p.id = t.project_id
+				WHERE t.id = f.task_id AND p.company_id = $%d
 			)))`, anchored, len(args)))
 	}
 	if query := strings.TrimSpace(f.Query); query != "" {

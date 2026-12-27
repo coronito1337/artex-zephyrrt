@@ -2,7 +2,6 @@ package db
 
 import (
 	"slices"
-	"strconv"
 	"testing"
 )
 
@@ -22,6 +21,24 @@ func TestTaskContextScopeQueryBranches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var projectID, otherProjectID int64
+	if err := d.QueryRow(`INSERT INTO projects(company_id,name,slug,engagement_mode,engagement_stage)
+		VALUES ($1,'Scope Rewrite','scope-rewrite','grey_box','testing') RETURNING id`, companyID).Scan(&projectID); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.QueryRow(`INSERT INTO projects(company_id,name,slug,engagement_mode,engagement_stage)
+		VALUES ($1,'Scope Rewrite Other','scope-rewrite-other','grey_box','testing') RETURNING id`, otherID).Scan(&otherProjectID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`UPDATE tasks SET project_id=$2 WHERE id=$1`, task.ID, projectID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = d.DeleteTask(task.ID)
+		cleanupExec(t, d, `DELETE FROM assets WHERE project_id=ANY($1::bigint[])`, []int64{projectID, otherProjectID})
+		cleanupExec(t, d, `DELETE FROM projects WHERE id=ANY($1::bigint[])`, []int64{projectID, otherProjectID})
+		cleanupExec(t, d, `DELETE FROM companies WHERE id=ANY($1::bigint[])`, []int64{companyID, otherID})
+	})
 
 	const (
 		marker        = "scope-rewrite-fixture"
@@ -44,20 +61,28 @@ func TestTaskContextScopeQueryBranches(t *testing.T) {
 		}
 		return id
 	}
-	companyAsset := insertAsset(`INSERT INTO assets(type,domain,root_domain,company_id,page_title,last_seen) VALUES('root_domain',$1,$1,$2,$3,now()) RETURNING id`, companyDomain, companyID, marker)
-	rootAsset := insertAsset(`INSERT INTO assets(type,domain,root_domain,page_title,last_seen) VALUES('root_domain',$1,$1,$2,now()) RETURNING id`, rootDomain, marker)
-	subAsset := insertAsset(`INSERT INTO assets(type,domain,root_domain,page_title,last_seen) VALUES('subdomain',$1,$2,$3,now()) RETURNING id`, subDomain, rootDomain, marker)
-	subOnlyAsset := insertAsset(`INSERT INTO assets(type,domain,root_domain,page_title,last_seen) VALUES('subdomain',$1,$1,$2,now()) RETURNING id`, subOnlyDomain, marker)
-	const insertIP = `INSERT INTO assets(type,ip,page_title,last_seen) VALUES('ip',$1,$2,now()) RETURNING id`
-	cidrAsset := insertAsset(insertIP, cidrIP, marker)
-	ipAsset := insertAsset(insertIP, exactIP, marker)
-	icpAsset := insertAsset(`INSERT INTO assets(type,domain,root_domain,icp,page_title,last_seen) VALUES('root_domain',$1,$1,$2,$3,now()) RETURNING id`, icpDomain, icpValue, marker)
-	outAsset := insertAsset(`INSERT INTO assets(type,domain,root_domain,page_title,last_seen) VALUES('root_domain',$1,$1,$2,now()) RETURNING id`, outDomain, marker)
-	// A matching root and a fact anchor must not expose another company's asset.
-	otherAsset := insertAsset(`INSERT INTO assets(type,domain,root_domain,company_id,page_title,last_seen) VALUES('subdomain',$1,$2,$3,$4,now()) RETURNING id`, otherDomain, rootDomain, otherID, marker)
+	companyAsset := insertAsset(`INSERT INTO assets(type,domain,root_domain,project_id,page_title,last_seen) VALUES('root_domain',$1,$1,$2,$3,now()) RETURNING id`, companyDomain, projectID, marker)
+	rootAsset := insertAsset(`INSERT INTO assets(type,domain,root_domain,project_id,page_title,last_seen) VALUES('root_domain',$1,$1,$2,$3,now()) RETURNING id`, rootDomain, projectID, marker)
+	subAsset := insertAsset(`INSERT INTO assets(type,domain,root_domain,project_id,page_title,last_seen) VALUES('subdomain',$1,$2,$3,$4,now()) RETURNING id`, subDomain, rootDomain, projectID, marker)
+	subOnlyAsset := insertAsset(`INSERT INTO assets(type,domain,root_domain,project_id,page_title,last_seen) VALUES('subdomain',$1,$1,$2,$3,now()) RETURNING id`, subOnlyDomain, projectID, marker)
+	const insertIP = `INSERT INTO assets(type,ip,project_id,page_title,last_seen) VALUES('ip',$1,$2,$3,now()) RETURNING id`
+	cidrAsset := insertAsset(insertIP, cidrIP, projectID, marker)
+	ipAsset := insertAsset(insertIP, exactIP, projectID, marker)
+	icpAsset := insertAsset(`INSERT INTO assets(type,domain,root_domain,icp,project_id,page_title,last_seen) VALUES('root_domain',$1,$1,$2,$3,$4,now()) RETURNING id`, icpDomain, icpValue, projectID, marker)
+	outAsset := insertAsset(`INSERT INTO assets(type,domain,root_domain,project_id,page_title,last_seen) VALUES('root_domain',$1,$1,$2,$3,now()) RETURNING id`, outDomain, projectID, marker)
+	// A matching root and a fact anchor must not expose another project's asset.
+	otherAsset := insertAsset(`INSERT INTO assets(type,domain,root_domain,project_id,page_title,last_seen) VALUES('subdomain',$1,$2,$3,$4,now()) RETURNING id`, otherDomain, rootDomain, otherProjectID, marker)
+
+	// Project scope is live: an allow rule for the company's domain keeps that
+	// asset in the task's coverage denominator without a company grant.
+	if _, err := d.AddProjectScopeRule(t.Context(), &ProjectScopeRule{
+		ProjectID: projectID, Kind: "domain", Effect: "allow", Origin: "operator",
+		Raw: companyDomain, Reason: "test",
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	for _, scope := range []struct{ kind, value string }{
-		{"company", strconv.FormatInt(companyID, 10)},
 		{"root_domain", rootDomain},
 		{"subdomain", subDomain},
 		{"subdomain", subOnlyDomain},

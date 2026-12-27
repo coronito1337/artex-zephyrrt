@@ -28,18 +28,21 @@ func (s *AssetStore) ScopedHostServices(ctx context.Context, taskID int64, hosts
   asked AS (
     SELECT $2::text[] || ARRAY(
       SELECT ip FROM assets WHERE domain = ANY($2::text[]) AND ip <> ''
+        AND project_id = (SELECT project_id FROM tasks WHERE id=$1)
       UNION
       SELECT ip FROM assets WHERE type='ip' AND bound_domains && $2::text[] AND task_ids && ARRAY(SELECT task_id FROM context_tasks)
+        AND project_id = (SELECT project_id FROM tasks WHERE id=$1)
     ) AS hosts
   )
   SELECT * FROM (
-    SELECT id, company_id, type, root_domain, domain, ip, task_ids, icp, app_icp, port, service_type, service_name, bound_domains, open_ports,
+    SELECT id, project_id, type, root_domain, domain, ip, task_ids, icp, app_icp, port, service_type, service_name, bound_domains, open_ports,
            CASE WHEN domain IN (SELECT unnest(hosts) FROM asked) OR type='ip' AND ip IN (SELECT unnest(hosts) FROM asked) THEN 2
                 WHEN ip IN (SELECT unnest(hosts) FROM asked) THEN 1 ELSE 0 END AS wanted,
            row_number() OVER (PARTITION BY domain, ip ORDER BY id DESC) AS nth
     FROM assets
-    WHERE $3 AND type IN ('ip','service') AND task_ids && ARRAY(SELECT task_id FROM context_tasks)
-       OR type IN ('root_domain','subdomain','ip','service') AND (domain = ANY((SELECT hosts FROM asked)::text[]) OR ip = ANY((SELECT hosts FROM asked)::text[]))
+    WHERE project_id = (SELECT project_id FROM tasks WHERE id=$1)
+      AND (($3 AND type IN ('ip','service') AND task_ids && ARRAY(SELECT task_id FROM context_tasks))
+       OR (type IN ('root_domain','subdomain','ip','service') AND (domain = ANY((SELECT hosts FROM asked)::text[]) OR ip = ANY((SELECT hosts FROM asked)::text[]))))
   ) r
   WHERE nth <= $4
   ORDER BY wanted DESC, nth, id DESC LIMIT $5

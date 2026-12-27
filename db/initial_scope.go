@@ -129,7 +129,7 @@ func (s *AssetStore) SeedInitialGoalOperatorScope(taskID int64, kind, value, tar
 	if err := lockTaskScopeDecisions(context.Background(), tx, taskID); err != nil {
 		return false, err
 	}
-	seeded, err := run(&AssetStore{db: s.db, company: s.company, tx: tx})
+	seeded, err := run(&AssetStore{db: s.db, tx: tx})
 	if err != nil || !seeded {
 		return false, err
 	}

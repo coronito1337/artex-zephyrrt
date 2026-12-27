@@ -64,6 +64,10 @@ type TaskDTO struct {
 	LLMFailoverReason   string             `json:"llm_failover_reason,omitempty"`
 	SourceTaskIDs       []string           `json:"source_task_ids"`
 	ArchiveBlockedBy    string             `json:"archive_blocked_by_task_id,omitempty"`
+	ProjectID           int64              `json:"project_id"`
+	ProjectName         string             `json:"project_name,omitempty"`
+	CompanyID           *int64             `json:"company_id,omitempty"`
+	CompanyName         string             `json:"company_name,omitempty"`
 	CompanyIDs          []int64            `json:"company_ids"`
 	CoverageEnabled     bool               `json:"coverage_enabled"` // asset coverage feature switch (fixed at creation)
 	TaskMode            string             `json:"task_mode"`
@@ -175,6 +179,10 @@ func taskDTO(t *Task, status string) TaskDTO {
 		LLMFailoverState:    llmState.FailoverState,
 		LLMFailoverReason:   llmState.FailoverReason,
 		SourceTaskIDs:       sourceIDs,
+		ProjectID:           t.ProjectID,
+		ProjectName:         t.ProjectName,
+		CompanyID:           t.CompanyID,
+		CompanyName:         t.CompanyName,
 		CompanyIDs:          lifecycle.CompanyIDs,
 		CoverageEnabled:     t.CoverageEnabled,
 		TaskMode:            t.TaskMode,

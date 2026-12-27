@@ -194,10 +194,11 @@ ORDER BY task_id, created_at, source_task_id`, ids)
 	}
 
 	companies, err := queryList(d, scanIDPair, `
-SELECT task_id, company_id
-FROM task_scope
-WHERE task_id=ANY($1::bigint[]) AND kind='company' AND company_id IS NOT NULL
-ORDER BY task_id, id`, ids)
+SELECT t.id, p.company_id
+FROM tasks t
+JOIN projects p ON p.id=t.project_id
+WHERE t.id=ANY($1::bigint[]) AND p.company_id IS NOT NULL
+ORDER BY t.id`, ids)
 	if err != nil {
 		return err
 	}
@@ -298,8 +299,8 @@ func (d *DB) TaskSourceIDs(taskID int64) ([]int64, error) {
 	return queryList(d, scanInt64, taskSourceIDsSQL, taskID)
 }
 
-// TaskCompanyIDs returns the companies whose asset scopes are available to the
-// task. The task_scope rows remain the single source of truth.
+// TaskCompanyIDs returns the company that groups the task's project, if any.
+// Company is a filter only; the project remains the isolation boundary.
 func (d *DB) TaskCompanyIDs(taskID int64) ([]int64, error) {
 	return d.TaskCompanyIDsContext(context.Background(), taskID)
 }
@@ -307,9 +308,9 @@ func (d *DB) TaskCompanyIDs(taskID int64) ([]int64, error) {
 // TaskCompanyIDsContext is the context-aware form of TaskCompanyIDs.
 func (d *DB) TaskCompanyIDsContext(ctx context.Context, taskID int64) ([]int64, error) {
 	return queryListContext(ctx, d, scanInt64, `
-SELECT company_id FROM task_scope
-WHERE task_id=$1 AND kind='company' AND company_id IS NOT NULL AND approved_by_operator=true
-ORDER BY id`, taskID)
+SELECT p.company_id
+FROM tasks t JOIN projects p ON p.id=t.project_id
+WHERE t.id=$1 AND p.company_id IS NOT NULL`, taskID)
 }
 
 func (d *DB) TaskSources(taskID int64) ([]TaskSource, error) {

@@ -20,12 +20,19 @@ import (
 func TestTrafficHARExportMatchesCompanyView(t *testing.T) {
 	s, request := ingestServer(t)
 	stamp := strconv.FormatInt(time.Now().UnixNano(), 10)
+	projects := map[int64]int64{}
 	company := func(name string) int64 {
 		t.Helper()
 		id, _, err := s.m.pg.Companies().UpsertCompany("HAR "+name+" "+stamp, "")
 		if err != nil {
 			t.Fatal(err)
 		}
+		var pid int64
+		if err := s.m.pg.QueryRow(`INSERT INTO projects(company_id,name,slug,engagement_mode,engagement_stage)
+			VALUES ($1,$2,$3,'grey_box','testing') RETURNING id`, id, "HAR "+name+" "+stamp, "har-"+strings.ToLower(name)+"-"+stamp).Scan(&pid); err != nil {
+			t.Fatal(err)
+		}
+		projects[id] = pid
 		t.Cleanup(func() { _, _ = s.m.pg.Companies().DeleteCompanyWithAssets(id, true) })
 		return id
 	}
@@ -39,8 +46,8 @@ func TestTrafficHARExportMatchesCompanyView(t *testing.T) {
 		{"ip", "", "203.0.113.42", a},
 		{"root_domain", "other-har-" + stamp + ".example", "", b},
 	} {
-		if _, err := s.m.pg.Exec(`INSERT INTO assets(type, domain, ip, company_id)
-			VALUES ($1, NULLIF($2, ''), NULLIF($3, ''), $4)`, asset.kind, asset.domain, asset.ip, asset.company); err != nil {
+		if _, err := s.m.pg.Exec(`INSERT INTO assets(type, domain, ip, project_id)
+			VALUES ($1, NULLIF($2, ''), NULLIF($3, ''), $4)`, asset.kind, asset.domain, asset.ip, projects[asset.company]); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -172,13 +172,19 @@ func TestTaskArchiveDatabaseRoundTrip(t *testing.T) {
 		fmt.Sprintf("archive-company-%d", task.ID), fmt.Sprintf("archive-company-%d", task.ID)).Scan(&companyID); err != nil {
 		t.Fatal(err)
 	}
+	var projectID int64
+	if err := d.QueryRow(`INSERT INTO projects(company_id,name,slug,engagement_mode,engagement_stage)
+		VALUES ($1,$2,$3,'grey_box','testing') RETURNING id`,
+		companyID, fmt.Sprintf("archive-project-%d", task.ID), fmt.Sprintf("archive-project-%d", task.ID)).Scan(&projectID); err != nil {
+		t.Fatal(err)
+	}
 	if err := d.QueryRow(`INSERT INTO llm_profiles(name,format,model) VALUES($1,'openai','archive-model') RETURNING id`,
 		fmt.Sprintf("archive-chain-%d", task.ID)).Scan(&llmProfileID); err != nil {
 		t.Fatal(err)
 	}
 	exhaustedAt := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
 	chainCreatedAt := exhaustedAt.Add(-time.Hour)
-	if _, err := d.Exec(`UPDATE tasks SET company_id=$2,llm_profile_id=$3,active_llm_profile_id=$3 WHERE id=$1`, task.ID, companyID, llmProfileID); err != nil {
+	if _, err := d.Exec(`UPDATE tasks SET project_id=$2,llm_profile_id=$3,active_llm_profile_id=$3 WHERE id=$1`, task.ID, projectID, llmProfileID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := d.Exec(`INSERT INTO task_llm_profiles(task_id,profile_id,position,status,last_error,exhausted_at,created_at,updated_at)
@@ -356,8 +362,13 @@ VALUES ($1,repeat('a',64),'{"proposals":[{"text":"preserved note"}]}',ARRAY[9007
 	if err := d.QueryRow(`SELECT count(*) FROM llm_usage WHERE task_id=$1`, fmt.Sprint(task.ID)).Scan(&usage); err != nil {
 		t.Fatal(err)
 	}
-	if nodes != 0 || assets != 0 || usage != 0 {
-		t.Fatalf("hot compaction left nodes=%d assets=%d usage=%d", nodes, assets, usage)
+	if nodes != 0 || usage != 0 {
+		t.Fatalf("hot compaction left nodes=%d usage=%d", nodes, usage)
+	}
+	// The task's asset belongs to its project now, so archiving the task must
+	// not delete it.
+	if assets != 1 {
+		t.Fatalf("project-owned asset was removed by task archive: assets=%d", assets)
 	}
 	ready, err := d.GetTaskArchive(archive.ID)
 	if err != nil || ready == nil || ready.State != ArchiveReady || ready.Storage != "local" {
@@ -401,21 +412,13 @@ VALUES ($1,repeat('a',64),'{"proposals":[{"text":"preserved note"}]}',ARRAY[9007
 	}
 	snapshot.DataCounts["task_dreamer_activity"] = 1
 	snapshot.Tables["task_dreamer_activity"] = activityRows
-	warnings, err := d.RestoreTaskArchiveWithLLMRecords(
+	if _, err := d.RestoreTaskArchiveWithLLMRecords(
 		archive.ID, snapshot, int64((10 * time.Minute).Seconds()), bytes.NewReader(llmRecords.Bytes()),
-	)
-	if err != nil {
+	); err != nil {
 		t.Fatal(err)
 	}
-	warningFound := false
-	for _, warning := range warnings {
-		if strings.Contains(warning, fmt.Sprintf("task company %d has been deleted", companyID)) {
-			warningFound = true
-		}
-	}
-	if !warningFound {
-		t.Fatalf("missing deleted company warning: %v", warnings)
-	}
+	// A deleted company now clears projects.company_id instead of being stored on
+	// the task, so restoring the task needs no company warning.
 	live, err := d.GetTask(task.ID)
 	if err != nil || live == nil {
 		t.Fatalf("restored task = %+v, %v", live, err)
@@ -469,7 +472,7 @@ AND b.payload->'proposals'->0->>'text'='preserved note' AND b.record_ids[1]=9007
 	var restoredCompanyID *int64
 	var restoredStatus, restoredError string
 	var restoredExhaustedAt, restoredCreatedAt time.Time
-	if err := d.QueryRow(`SELECT company_id FROM tasks WHERE id=$1`, task.ID).Scan(&restoredCompanyID); err != nil {
+	if err := d.QueryRow(`SELECT p.company_id FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.id=$1`, task.ID).Scan(&restoredCompanyID); err != nil {
 		t.Fatal(err)
 	}
 	if restoredCompanyID != nil {

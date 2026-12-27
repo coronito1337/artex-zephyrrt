@@ -446,13 +446,12 @@ export const api = {
   createTask: (input: {
     name?: string;
     categoryId?: number;
-    projectId?: number;
+    projectId: number;
     description: string;
     goal: string;
     llmProfileIds?: number[];
     llmRotate?: boolean;
     sourceTaskIds?: string[];
-    companyIds?: number[];
     timeoutSeconds?: number;
     seedFirstIntent?: boolean;
     planHeartbeatSeconds?: number;
@@ -467,13 +466,12 @@ export const api = {
     post<Task>("/tasks", {
       name: input.name ?? "",
       category_id: input.categoryId ?? null,
-      project_id: input.projectId ?? null,
+      project_id: input.projectId,
       description: input.description,
       goal: input.goal,
       llm_profile_ids: input.llmProfileIds ?? [],
       llm_rotate: input.llmRotate ?? false,
       source_task_ids: input.sourceTaskIds ?? [],
-      company_ids: input.companyIds ?? [],
       timeout_seconds: input.timeoutSeconds ?? 0,
       seed_first_intent: input.seedFirstIntent ?? false,
       plan_heartbeat_seconds: input.planHeartbeatSeconds ?? 0, // 0 = the backend normalizes to the default 600 (10min)

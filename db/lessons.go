@@ -73,13 +73,12 @@ type sqlExecQuerier interface {
 // extraction failure inside a status or retest transaction.
 var lessonSyncTxTestHook func(ctx context.Context, tx *sql.Tx, taskID int64) error
 
-// taskCompanyIDsQ reads the operator-approved company scope of a task. Agent/
-// auto rows are coverage-only and must not widen lesson reads.
+// taskCompanyIDsQ reads the company that groups a task's project. The project
+// is the isolation boundary; the company is only its label for lesson scoping.
 func taskCompanyIDsQ(ctx context.Context, q sqlExecQuerier, taskID int64) ([]int64, error) {
 	rows, err := q.QueryContext(ctx, `
-SELECT company_id FROM task_scope
-WHERE task_id=$1 AND kind='company' AND company_id IS NOT NULL AND approved_by_operator=true
-ORDER BY id`, taskID)
+SELECT p.company_id FROM tasks t JOIN projects p ON p.id=t.project_id
+WHERE t.id=$1 AND p.company_id IS NOT NULL`, taskID)
 	if err != nil {
 		return nil, err
 	}

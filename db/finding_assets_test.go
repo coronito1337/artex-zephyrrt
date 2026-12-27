@@ -273,33 +273,48 @@ func TestFindingCompanyScopeFilter(t *testing.T) {
 	companyB := newCompany("scope test co b")
 	companyE := newCompany("scope test co empty")
 
-	newTask := func(name string, company int64) int64 {
+	newProject := func(companyID *int64) int64 {
 		t.Helper()
-		tk, err := d.CreateTask(name, "goal", nil, 0, 0)
+		var id int64
+		slug := fmt.Sprintf("scope-project-%d-%d", stamp, time.Now().UnixNano()%1e6)
+		if err := d.QueryRow(`INSERT INTO projects(company_id,name,slug,engagement_mode,engagement_stage)
+			VALUES ($1,$2,$3,'grey_box','testing') RETURNING id`,
+			companyID, slug, slug).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			d.Exec(`DELETE FROM assets WHERE project_id = $1`, id) //nolint:errcheck
+			d.Exec(`DELETE FROM projects WHERE id = $1`, id)        //nolint:errcheck
+		})
+		return id
+	}
+	projectA := newProject(&companyA)
+	projectB := newProject(&companyB)
+	projectE := newProject(&companyE)
+	projectNone := newProject(nil)
+
+	newTask := func(name string, projectID int64) int64 {
+		t.Helper()
+		tk, err := d.CreateTaskWithOptions(name, "goal", TaskCreateOptions{ProjectID: &projectID})
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { d.DeleteFindingsByTask(tk.ID); d.DeleteTask(tk.ID) }) //nolint:errcheck
-		if company > 0 {
-			if _, err := d.Exec(`INSERT INTO task_scope(task_id, kind, company_id, source) VALUES ($1, 'company', $2, 'manual')`, tk.ID, company); err != nil {
-				t.Fatal(err)
-			}
-		}
 		return tk.ID
 	}
-	taskA := newTask("company scope a", companyA)
-	taskB := newTask("company scope b", companyB)
-	taskE := newTask("company scope empty", companyE)
-	taskNone := newTask("company scope none", 0)
+	taskA := newTask("company scope a", projectA)
+	taskB := newTask("company scope b", projectB)
+	taskE := newTask("company scope empty", projectE)
+	taskNone := newTask("company scope none", projectNone)
 
 	rootA := fmt.Sprintf("company-scope-a-%d.example", stamp)
 	rootB := fmt.Sprintf("company-scope-b-%d.example", stamp)
 	rootGone := fmt.Sprintf("company-scope-gone-%d.example", stamp)
 	t.Cleanup(func() { cleanupTreeFixtures(d, 0, rootA, rootB, rootGone) })
-	assetA := seedTreeAsset(t, d, "root_domain", map[string]any{"domain": rootA, "root_domain": rootA, "company_id": companyA})
-	assetB := seedTreeAsset(t, d, "root_domain", map[string]any{"domain": rootB, "root_domain": rootB, "company_id": companyB})
-	// An asset of company A that is deleted: the finding left on it has no live asset.
-	gone := seedTreeAsset(t, d, "root_domain", map[string]any{"domain": rootGone, "root_domain": rootGone, "company_id": companyA})
+	assetA := seedTreeAsset(t, d, "root_domain", map[string]any{"domain": rootA, "root_domain": rootA, "project_id": projectA})
+	assetB := seedTreeAsset(t, d, "root_domain", map[string]any{"domain": rootB, "root_domain": rootB, "project_id": projectB})
+	// An asset of project A that is deleted: the finding left on it has no live asset.
+	gone := seedTreeAsset(t, d, "root_domain", map[string]any{"domain": rootGone, "root_domain": rootGone, "project_id": projectA})
 
 	add := func(task int64, name string, assets []int64) {
 		t.Helper()

@@ -356,12 +356,18 @@ func TestDeleteCompanyWithAssetsDeletesBoth(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanupCompany(d, id)
+	var projectID int64
+	if err := d.QueryRow(`INSERT INTO projects(company_id,name,slug,engagement_mode,engagement_stage)
+		VALUES ($1,$2,$3,'grey_box','testing') RETURNING id`, id, fmt.Sprintf("Delete Assets Project %d", stamp), fmt.Sprintf("del-assets-%d", stamp)).Scan(&projectID); err != nil {
+		t.Fatal(err)
+	}
+	defer cleanupExec(t, d, `DELETE FROM projects WHERE id=$1`, projectID)
 	var assetID int64
 	domain := fmt.Sprintf("delete-assets-%d.example", stamp)
 	if err := d.QueryRow(`
-INSERT INTO assets(type, domain, root_domain, company_id, company_source)
-VALUES ('root_domain', $1, $1, $2, 'explicit')
-RETURNING id`, domain, id).Scan(&assetID); err != nil {
+INSERT INTO assets(type, domain, root_domain, project_id)
+VALUES ('root_domain', $1, $1, $2)
+RETURNING id`, domain, projectID).Scan(&assetID); err != nil {
 		t.Fatal(err)
 	}
 	defer d.Exec(`DELETE FROM assets WHERE id = $1`, assetID) //nolint:errcheck
@@ -386,48 +392,6 @@ RETURNING id`, domain, id).Scan(&assetID); err != nil {
 	}
 	if assetsRemaining != 0 {
 		t.Fatalf("asset %d survived company deletion", assetID)
-	}
-}
-
-func TestRecomputeAttribution(t *testing.T) {
-	d, err := Open(testDSN(t))
-	if err != nil {
-		SkipPGUnavailable(t, err)
-	}
-	defer d.Close()
-	cs := d.Companies()
-	as := d.Assets()
-
-	id, _, err := cs.UpsertCompany("AttributeTestCorp", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanupCompany(d, id)
-	defer d.Exec(`DELETE FROM assets WHERE root_domain = 'attr-test.com'`)
-
-	// insert asset before adding scope
-	assetID, err := as.UpsertRootDomain(UpsertRootDomainReq{Domain: "attr-test.com"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Exec(`DELETE FROM assets WHERE id = $1`, assetID)
-
-	// asset should not be attributed yet
-	var companyID *int64
-	d.QueryRow(`SELECT company_id FROM assets WHERE id = $1`, assetID).Scan(&companyID)
-	if companyID != nil {
-		t.Error("expected no company before scope added")
-	}
-
-	// add scope and recompute
-	cs.AddScope(id, []string{"attr-test.com"}, "test", true)
-	if err := cs.RecomputeAttribution(); err != nil {
-		t.Fatal(err)
-	}
-
-	d.QueryRow(`SELECT company_id FROM assets WHERE id = $1`, assetID).Scan(&companyID)
-	if companyID == nil || *companyID != id {
-		t.Errorf("RecomputeAttribution: expected company %d, got %v", id, companyID)
 	}
 }
 

@@ -490,8 +490,17 @@ func normalizedScopeRule(r *ProjectScopeRule) error {
 	if r.Effect != "allow" && r.Effect != "deny" {
 		return errors.New("scope effect must be allow or deny")
 	}
+	r.Origin = strings.ToLower(strings.TrimSpace(r.Origin))
 	if r.Origin == "" {
 		r.Origin = "operator"
+	}
+	if r.Origin != "operator" && r.Origin != "discovered" && r.Origin != "imported" {
+		return fmt.Errorf("unsupported scope origin %q", r.Origin)
+	}
+	// An operator-authored rule is approved by definition; imported and
+	// discovered rules carry whatever approval state the caller recorded.
+	if r.Origin == "operator" {
+		r.ApprovedByOperator = true
 	}
 	if r.Raw == "" {
 		r.Raw = strings.TrimSpace(firstNonEmpty([]string{r.Domain, r.Net, r.Value}))
@@ -610,7 +619,7 @@ func (d *DB) ProjectScopeMatchesDeny(ctx context.Context, projectID int64, r *Pr
 		return false, err
 	}
 	for _, existing := range rules {
-		if existing.Effect != "deny" {
+		if existing.Effect != "deny" || !existing.ApprovedByOperator {
 			continue
 		}
 		if scopeRuleCovers(existing, r) {
@@ -745,7 +754,7 @@ func (d *DB) CheckProjectIP(ctx context.Context, projectID int64, ipStr string) 
 	}
 	allowed := false
 	for _, r := range rules {
-		if r.Kind != "ip" && r.Kind != "cidr" {
+		if !r.ApprovedByOperator || (r.Kind != "ip" && r.Kind != "cidr") {
 			continue
 		}
 		p, err := netip.ParsePrefix(r.Net)

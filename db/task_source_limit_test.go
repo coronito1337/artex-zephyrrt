@@ -33,15 +33,3 @@ func TestNormalizeTaskCompanyIDs(t *testing.T) {
 		t.Fatalf("invalid company id error=%v", err)
 	}
 }
-
-func TestCreateTaskRejectsTooManyCompaniesBeforeOpeningTransaction(t *testing.T) {
-	companyIDs := make([]int64, MaxTaskCompanyCount+1)
-	for i := range companyIDs {
-		companyIDs[i] = int64(i + 1)
-	}
-
-	_, err := (&DB{}).CreateTaskWithOptions("child", "goal", TaskCreateOptions{CompanyIDs: companyIDs})
-	if !errors.Is(err, ErrTaskCompanyIDsInvalid) {
-		t.Fatalf("expected company-count validation error, got %v", err)
-	}
-}

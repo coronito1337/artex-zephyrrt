@@ -68,6 +68,10 @@ type Task struct {
 	LLMFailoverReason string  `json:"llm_failover_reason,omitempty"`
 	SourceTaskIDs     []int64 `json:"source_task_ids,omitempty"`
 	CompanyIDs        []int64 `json:"company_ids,omitempty"`
+	ProjectID         int64   `json:"project_id"`
+	ProjectName       string  `json:"project_name,omitempty"`
+	CompanyID         *int64  `json:"company_id,omitempty"`
+	CompanyName       string  `json:"company_name,omitempty"`
 	Status            string  `json:"status"` // persisted lifecycle status (done/failed/timeout are terminal; empty/other is derived from runtime state)
 	// Task-level timeout (see docs/task-timeout-and-settle-design.md). DeadlineAt/FirstRunAt are unix seconds, 0 = unset/not yet run.
 	TimeoutSeconds       int                    `json:"timeout_seconds"`
@@ -1394,6 +1398,10 @@ func taskFromPG(pt *pgdb.Task, store *pgdb.ExplorationStore, ic *intercept.Inter
 		LLMFailoverState: pt.LLMFailoverState, LLMFailoverReason: pt.LLMFailoverReason,
 		SourceTaskIDs:  append([]int64(nil), pt.SourceTaskIDs...),
 		CompanyIDs:     append([]int64(nil), pt.CompanyIDs...),
+		ProjectID:      pt.ProjectID,
+		ProjectName:    pt.ProjectName,
+		CompanyID:      pt.CompanyID,
+		CompanyName:    pt.CompanyName,
 		TimeoutSeconds: pt.TimeoutSeconds, PlanHeartbeatSeconds: pt.PlanHeartbeatSeconds,
 		PlanQuietMode:       pt.PlanQuietMode,
 		CoverageEnabled:     pt.CoverageEnabled,
@@ -1738,27 +1746,21 @@ func (m *Manager) DeleteCompanyWithAssets(id int64, deleteAssets bool) (int64, e
 	return assetsDeleted, nil
 }
 
-// refreshTaskCompanies copies a task's committed company scope rows onto its live
-// handle, which GET /api/tasks?company= filters on. It reads every company row,
-// approved or not, as ListTasks does at startup: the list is a label for the
-// operator, not an authorization, and an agent-linked company stays listed. Call it
-// after the scope edit commits; companyMu orders it with company deletion.
+// refreshTaskCompanies copies the company that groups the task's project onto
+// its live handle, which GET /api/tasks?company= filters on. The project (not
+// the company) is the isolation boundary; the list is a label for the operator.
 func (m *Manager) refreshTaskCompanies(task *Task) error {
-	id, err := strconv.ParseInt(task.ID, 10, 64)
-	if err != nil {
-		return err
+	if task.ProjectID <= 0 {
+		task.updateLifecycle(func(state *taskLifecycleState) { state.CompanyIDs = nil })
+		return nil
 	}
-	m.lockCompany()
-	defer m.unlockCompany()
-	rows, err := m.Assets().ListTaskScope(id)
-	if err != nil {
+	var companyID sql.NullInt64
+	if err := m.pg.QueryRow(`SELECT company_id FROM projects WHERE id=$1`, task.ProjectID).Scan(&companyID); err != nil {
 		return err
 	}
 	var companyIDs []int64
-	for _, row := range rows {
-		if row.Kind == "company" && row.CompanyID != nil {
-			companyIDs = append(companyIDs, *row.CompanyID)
-		}
+	if companyID.Valid {
+		companyIDs = []int64{companyID.Int64}
 	}
 	task.updateLifecycle(func(state *taskLifecycleState) {
 		state.CompanyIDs = companyIDs

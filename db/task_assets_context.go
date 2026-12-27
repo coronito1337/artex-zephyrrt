@@ -16,6 +16,11 @@ context_tasks AS (
   WHERE relation.task_id=$1
 )`
 
+// taskProjectFilter bounds an asset read to the current task's project. The
+// project is the isolation boundary: a task never sees another project's
+// assets, even when the same IP/host exists there. $1 is the task id.
+const taskProjectFilter = `a.project_id = (SELECT project_id FROM tasks WHERE id=$1)`
+
 // context_domain_rows is the domain-bearing scope active in the current task
 // context (current task plus direct source tasks). Shared-IP matching uses it
 // only to corroborate that a named host already belongs to declared scope;
@@ -48,10 +53,11 @@ const (
 )
 
 // ipScopeAssetBelongsToContext keeps an ip/cidr scope match from pulling
-// unrelated global assets that merely share a CDN/edge IP with the task's
-// target. Assets that are IP-literal, associated with the task context, or
-// covered by a declared domain scope row in context_domain_rows still match;
-// named services from another target on the same shared IP do not.
+// unrelated assets that merely share a CDN/edge IP with the task's target.
+// Assets that are IP-literal, associated with the task context, or covered by a
+// declared domain scope row in context_domain_rows still match; named services
+// from another target on the same shared IP do not. The project filter is added
+// by every caller, so shared-IP ambiguity is already bounded to one project.
 const ipScopeAssetBelongsToContext = `(
   a.domain IS NULL OR try_inet(` + normAssetDomain + `) IS NOT NULL
   OR EXISTS (SELECT 1 FROM context_tasks ctx WHERE ctx.task_id = ANY(a.task_ids))
@@ -78,7 +84,8 @@ const ipScopeAssetBelongsToContext = `(
 // so PostgreSQL runs them only for matching addresses.
 const contextIPMatch = `FROM (
     SELECT * FROM assets
-    WHERE EXISTS (SELECT 1 FROM scope_rows WHERE kind IN ('ip','cidr'))
+    WHERE project_id = (SELECT project_id FROM tasks WHERE id=$1)
+      AND EXISTS (SELECT 1 FROM scope_rows WHERE kind IN ('ip','cidr'))
       AND ip IS NOT NULL
       AND try_inet(ip) <<= ANY(ARRAY(SELECT net::inet FROM scope_rows WHERE kind IN ('ip','cidr')))
     OFFSET 0
@@ -91,39 +98,42 @@ const contextICPMatch = `FROM scope_rows ts JOIN assets a ON (
        lower(regexp_replace(COALESCE(a.icp,''), '[[:space:]]+', '', 'g')) = ts.value
        OR lower(regexp_replace(COALESCE(a.app_icp,''), '[[:space:]]+', '', 'g')) = ts.value
   )
-  WHERE ts.kind='icp' AND EXISTS (SELECT 1 FROM scope_rows WHERE kind='icp')`
+  WHERE ts.kind='icp' AND EXISTS (SELECT 1 FROM scope_rows WHERE kind='icp')
+    AND ` + taskProjectFilter
 
 const contextCoverageCTE = directTaskContextCTE + `,
-task_companies AS (
-  SELECT DISTINCT ts.company_id
-  FROM task_scope ts
-  JOIN context_tasks ctx ON ctx.task_id=ts.task_id
-  WHERE ts.kind='company' AND ts.company_id IS NOT NULL AND ts.approved_by_operator=true
-),
 scope_rows AS (
-  SELECT ts.*
+  SELECT ts.task_id, ts.kind, ts.domain, ts.net, ts.value, ts.source
   FROM task_scope ts
   JOIN context_tasks ctx ON ctx.task_id=ts.task_id
   WHERE ` + declaredScopeFilter + `
+  UNION ALL
+  SELECT $1, ps.kind, ps.domain, ps.net, ps.value, 'operator'
+  FROM project_scope ps
+  WHERE ps.project_id = (SELECT project_id FROM tasks WHERE id=$1)
+    AND ps.effect='allow' AND ps.approved_by_operator
+    AND NOT EXISTS (
+      SELECT 1 FROM project_scope d
+      WHERE d.project_id=ps.project_id AND d.effect='deny' AND d.approved_by_operator
+        AND (
+          (d.kind='domain' AND ps.kind='domain'
+            AND (ps.domain = d.domain OR right(ps.domain, length(d.domain)+1) = '.' || d.domain))
+          OR (d.kind IN ('ip','cidr') AND ps.kind IN ('ip','cidr') AND ps.net <<= d.net)
+        )
+    )
 ),
 ` + contextDomainRowsDeclaredCTE + `,
 ` + coverageScopeMatches + `,
 target AS (
-  SELECT a.id, a.type, a.label
-  FROM scope_matches a
-  WHERE NOT EXISTS (SELECT 1 FROM task_companies)
-     OR a.company_id IS NULL
-     OR a.company_id IN (SELECT company_id FROM task_companies)
-	UNION
-	SELECT a.id, a.type,
-	       COALESCE(a.url, a.domain, a.ip, a.app_name, a.root_domain, '') AS label
-	FROM assets a
-	JOIN exploration_anchors ea ON ea.asset_id=a.id
-	JOIN exploration_nodes en ON en.id=ea.node_id AND en.kind='fact'
-	JOIN context_tasks ctx ON ctx.exploration_id=en.exploration_id
-	WHERE NOT EXISTS (SELECT 1 FROM task_companies)
-	   OR a.company_id IS NULL
-	   OR a.company_id IN (SELECT company_id FROM task_companies)
+  SELECT a.id, a.type, a.label FROM scope_matches a
+  UNION
+  SELECT a.id, a.type,
+         COALESCE(a.url, a.domain, a.ip, a.app_name, a.root_domain, '') AS label
+  FROM assets a
+  JOIN exploration_anchors ea ON ea.asset_id=a.id
+  JOIN exploration_nodes en ON en.id=ea.node_id AND en.kind='fact'
+  JOIN context_tasks ctx ON ctx.exploration_id=en.exploration_id
+  WHERE ` + taskProjectFilter + `
 ),
 tested AS (
   SELECT DISTINCT ea.asset_id
@@ -131,9 +141,7 @@ tested AS (
   JOIN exploration_nodes en ON en.id=ea.node_id AND en.kind='fact'
   JOIN assets a ON a.id=ea.asset_id
   JOIN context_tasks ctx ON ctx.exploration_id=en.exploration_id
-  WHERE NOT EXISTS (SELECT 1 FROM task_companies)
-     OR a.company_id IS NULL
-     OR a.company_id IN (SELECT company_id FROM task_companies)
+  WHERE ` + taskProjectFilter + `
 )`
 
 // scopeTargetCTE selects every asset that BELONGS to the current task's (and its
@@ -145,75 +153,71 @@ tested AS (
 // Unlike contextCoverageCTE it carries neither the fact-anchor union nor the
 // tested set — it is pure "in declared scope", independent of what has already
 // been touched. Used by the agent's list_assets so a query returns the task's
-// relevant assets, not the whole shared store.
+// relevant assets, not the whole store.
 //
-// When the task (or a direct source) is associated with one or more approved
-// companies, scope membership is additionally bounded to those companies:
-// assets are global and a reused IP:port may still be owned by another company
-// from an earlier run, so an ip/cidr/domain rule alone must never surface
-// another company's assets in this task's asset library.
+// Every match is bounded to the task's project, so a reused IP:port in another
+// project (even under the same company) can never surface here.
 const scopeTargetCTE = `
 context_tasks AS (
-  SELECT t.id AS task_id
+  SELECT t.id AS task_id, t.exploration_id
   FROM tasks t
   WHERE t.id=$1 AND t.deleted_at IS NULL
   UNION ALL
-  SELECT source.id
+  SELECT source.id, source.exploration_id
   FROM task_relations relation
   JOIN tasks source ON source.id=relation.source_task_id AND source.deleted_at IS NULL
   WHERE relation.task_id=$1
 ),
-task_companies AS (
-  SELECT DISTINCT ts.company_id
-  FROM task_scope ts
-  JOIN context_tasks ctx ON ctx.task_id=ts.task_id
-  WHERE ts.kind='company' AND ts.company_id IS NOT NULL AND ts.approved_by_operator=true
-),
 ` + contextDomainRowsApprovedCTE + `,
 scope_rows AS (
-  SELECT ts.*
+  SELECT ts.kind, ts.domain, ts.net, ts.value
   FROM task_scope ts
   JOIN context_tasks ctx ON ctx.task_id=ts.task_id
   WHERE ts.approved_by_operator=true
+  UNION ALL
+  SELECT ps.kind, ps.domain, ps.net, ps.value
+  FROM project_scope ps
+  WHERE ps.project_id = (SELECT project_id FROM tasks WHERE id=$1)
+    AND ps.effect='allow' AND ps.approved_by_operator
+    AND NOT EXISTS (
+      SELECT 1 FROM project_scope d
+      WHERE d.project_id=ps.project_id AND d.effect='deny' AND d.approved_by_operator
+        AND (
+          (d.kind='domain' AND ps.kind='domain'
+            AND (ps.domain = d.domain OR right(ps.domain, length(d.domain)+1) = '.' || d.domain))
+          OR (d.kind IN ('ip','cidr') AND ps.kind IN ('ip','cidr') AND ps.net <<= d.net)
+        )
+    )
 ),
 scope_matches AS (
-  SELECT a.id, a.company_id
-  FROM scope_rows ts JOIN assets a ON a.company_id = ts.company_id
-  WHERE ts.kind='company'
-  UNION
-  SELECT a.id, a.company_id
+  SELECT a.id
   FROM scope_rows ts JOIN assets a ON a.root_domain = ts.domain
-  WHERE ts.kind='root_domain'
+  WHERE ts.kind IN ('root_domain','domain') AND ` + taskProjectFilter + `
   UNION
-  SELECT a.id, a.company_id
+  SELECT a.id
   FROM scope_rows ts JOIN assets a ON a.domain = ts.domain
-  WHERE ts.kind='subdomain'
+  WHERE ts.kind='subdomain' AND ` + taskProjectFilter + `
   UNION
-  SELECT a.id, a.company_id
+  SELECT a.id
   FROM scope_rows ts JOIN assets a ON (ts.net >>= try_inet(a.ip) OR ts.net >>= try_inet(a.domain))
-  WHERE ts.kind IN ('ip','cidr') AND ` + ipScopeAssetBelongsToContext + `
+  WHERE ts.kind IN ('ip','cidr') AND ` + taskProjectFilter + ` AND ` + ipScopeAssetBelongsToContext + `
   UNION
-  SELECT a.id, a.company_id
+  SELECT a.id
   ` + contextICPMatch + `
 ),
 target AS (
-  SELECT a.id
-  FROM scope_matches a
-  WHERE NOT EXISTS (SELECT 1 FROM task_companies)
-     OR a.company_id IS NULL
-     OR a.company_id IN (SELECT company_id FROM task_companies)
+  SELECT a.id FROM scope_matches a
 )`
 
 // ListTaskScopeWithSources returns the current task's scope followed by the
 // scopes of its direct source tasks. TaskScope.TaskID preserves provenance.
 func (s *AssetStore) ListTaskScopeWithSources(taskID int64) ([]TaskScope, error) {
 	rows, err := s.db.Query(`WITH `+directTaskContextCTE+`
-SELECT ts.id, ts.task_id, ts.kind, COALESCE(ts.company_id,0), COALESCE(c.name,''), COALESCE(ts.domain,''),
+SELECT ts.id, ts.task_id, ts.kind, COALESCE(ts.domain,''),
        COALESCE(ts.net::text,''), COALESCE(ts.value,''), ts.source, COALESCE(ts.reason,''), COALESCE(ts.expanded,false),
        COALESCE(ts.approved_by_operator,false)
 FROM task_scope ts
 JOIN context_tasks ctx ON ctx.task_id=ts.task_id
-LEFT JOIN companies c ON c.id=ts.company_id
 ORDER BY CASE WHEN ts.task_id=$1 THEN 0 ELSE 1 END, ts.id`, taskID)
 	if err != nil {
 		return nil, err
@@ -222,12 +226,8 @@ ORDER BY CASE WHEN ts.task_id=$1 THEN 0 ELSE 1 END, ts.id`, taskID)
 	out := []TaskScope{}
 	for rows.Next() {
 		var scope TaskScope
-		var companyID int64
-		if err := rows.Scan(&scope.ID, &scope.TaskID, &scope.Kind, &companyID, &scope.CompanyName, &scope.Domain, &scope.Net, &scope.Value, &scope.Source, &scope.Reason, &scope.Expanded, &scope.ApprovedByOperator); err != nil {
+		if err := rows.Scan(&scope.ID, &scope.TaskID, &scope.Kind, &scope.Domain, &scope.Net, &scope.Value, &scope.Source, &scope.Reason, &scope.Expanded, &scope.ApprovedByOperator); err != nil {
 			return nil, err
-		}
-		if companyID > 0 {
-			scope.CompanyID = &companyID
 		}
 		out = append(out, scope)
 	}
@@ -282,56 +282,23 @@ ORDER BY target.id LIMIT $`+limitPosition+` OFFSET $`+offsetPosition, pageArgs..
 
 // HostsByTaskWithSources resolves exact HTTP host candidates from assets that
 // are attached to, anchored by, or in scope for the current task or a direct
-// source. Traffic remains global and is not copied. This read helper must not be
-// used for destructive task cleanup; HostsByTask intentionally retains that
-// narrower, task-owned behavior.
+// source, bounded to the task's project. This read helper must not be used for
+// destructive task cleanup; HostsByTask intentionally retains that narrower,
+// task-owned behavior.
 func (s *AssetStore) HostsByTaskWithSources(taskID int64) ([]string, error) {
-	return s.queryHosts(`WITH `+directTaskContextCTE+`,
-scope_rows AS (
-  SELECT ts.*
-  FROM task_scope ts
-  JOIN context_tasks ctx ON ctx.task_id=ts.task_id
-),
-`+contextDomainRowsDeclaredCTE+`,
-context_assets AS (
-  SELECT DISTINCT a.id
-  FROM assets a
-  WHERE EXISTS (SELECT 1 FROM context_tasks ctx WHERE ctx.task_id=ANY(a.task_ids))
-  UNION
-  SELECT ea.asset_id
-  FROM exploration_anchors ea
-  JOIN exploration_nodes en ON en.id=ea.node_id
-  JOIN context_tasks ctx ON ctx.exploration_id=en.exploration_id
-  UNION
-  SELECT a.id
-  FROM scope_rows ts JOIN assets a ON a.company_id = ts.company_id
-  WHERE ts.kind='company'
-  UNION
-  SELECT a.id
-  FROM scope_rows ts JOIN assets a ON a.root_domain = ts.domain
-  WHERE ts.kind='root_domain'
-  UNION
-  SELECT a.id
-  FROM scope_rows ts JOIN assets a ON a.domain = ts.domain
-  WHERE ts.kind='subdomain'
-  UNION
-  SELECT a.id
-  `+contextIPMatch+`
-  UNION
-  SELECT a.id
-  `+contextICPMatch+`
-)
+	return s.queryHosts(`WITH `+contextCoverageCTE+`
 SELECT COALESCE(a.domain,''), COALESCE(a.ip,''), COALESCE(a.url,'')
-FROM assets a JOIN context_assets ctx ON ctx.id=a.id
-WHERE NOT EXISTS (
-        SELECT 1 FROM task_scope tc
-        JOIN context_tasks tctx ON tctx.task_id=tc.task_id
-        WHERE tc.kind='company' AND tc.company_id IS NOT NULL AND tc.approved_by_operator=true
-      )
-   OR a.company_id IS NULL
-   OR a.company_id IN (
-        SELECT tc.company_id FROM task_scope tc
-        JOIN context_tasks tctx ON tctx.task_id=tc.task_id
-        WHERE tc.kind='company' AND tc.company_id IS NOT NULL AND tc.approved_by_operator=true
-      )`, taskID)
+FROM assets a
+WHERE a.project_id = (SELECT project_id FROM tasks WHERE id=$1)
+  AND (
+    a.id IN (SELECT id FROM target)
+    OR EXISTS (SELECT 1 FROM context_tasks ctx WHERE ctx.task_id=ANY(a.task_ids))
+    OR EXISTS (
+      SELECT 1
+      FROM exploration_anchors ea
+      JOIN exploration_nodes en ON en.id=ea.node_id
+      JOIN context_tasks ctx ON ctx.exploration_id=en.exploration_id
+      WHERE ea.asset_id=a.id
+    )
+  )`, taskID)
 }

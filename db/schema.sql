@@ -81,17 +81,39 @@ CREATE TABLE IF NOT EXISTS assets (
     last_seen       TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX IF NOT EXISTS uq_av2_root_domain  ON assets(domain) WHERE type = 'root_domain';
-CREATE UNIQUE INDEX IF NOT EXISTS uq_av2_ip           ON assets(ip)     WHERE type = 'ip';
-CREATE UNIQUE INDEX IF NOT EXISTS uq_av2_subdomain    ON assets(domain, COALESCE(record_type,'')) WHERE type = 'subdomain';
-CREATE UNIQUE INDEX IF NOT EXISTS uq_av2_app_bundle   ON assets(bundle_id) WHERE type = 'app' AND bundle_id IS NOT NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS uq_av2_app_name     ON assets(app_name)  WHERE type = 'app' AND bundle_id IS NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS uq_av2_service_http ON assets(url) WHERE type = 'service' AND service_type = 'http';
-CREATE UNIQUE INDEX IF NOT EXISTS uq_av2_service_other
-    ON assets(COALESCE(domain,''), COALESCE(ip,''), port, service_name) WHERE type = 'service' AND service_type = 'other';
-CREATE UNIQUE INDEX IF NOT EXISTS uq_av2_endpoint     ON assets(url, method) WHERE type = 'endpoint';
-CREATE INDEX IF NOT EXISTS idx_av2_company      ON assets(company_id)       WHERE company_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_av2_company_type ON assets(company_id, type) WHERE company_id IS NOT NULL;
+-- Legacy company-era asset indexes/columns. Only materialized while the
+-- database is pre-0055 (or brand new, where the old migrations still expect
+-- them). A post-55 restart must never recreate them: assets are project-owned.
+DO $$
+DECLARE
+    pre55 BOOLEAN;
+BEGIN
+    -- Physical state, not migration bookkeeping: a post-55 database whose
+    -- schema_migrations rows were deleted by an older test must still skip this.
+    pre55 := to_regclass('assets') IS NULL OR EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'assets' AND column_name = 'company_id'
+    );
+    IF NOT pre55 THEN
+        RETURN;
+    END IF;
+    EXECUTE $ddl$CREATE UNIQUE INDEX IF NOT EXISTS uq_av2_root_domain  ON assets(domain) WHERE type = 'root_domain'$ddl$;
+    EXECUTE $ddl$CREATE UNIQUE INDEX IF NOT EXISTS uq_av2_ip           ON assets(ip)     WHERE type = 'ip'$ddl$;
+    EXECUTE $ddl$CREATE UNIQUE INDEX IF NOT EXISTS uq_av2_subdomain    ON assets(domain, COALESCE(record_type,'')) WHERE type = 'subdomain'$ddl$;
+    EXECUTE $ddl$CREATE UNIQUE INDEX IF NOT EXISTS uq_av2_app_bundle   ON assets(bundle_id) WHERE type = 'app' AND bundle_id IS NOT NULL$ddl$;
+    EXECUTE $ddl$CREATE UNIQUE INDEX IF NOT EXISTS uq_av2_app_name     ON assets(app_name)  WHERE type = 'app' AND bundle_id IS NULL$ddl$;
+    EXECUTE $ddl$CREATE UNIQUE INDEX IF NOT EXISTS uq_av2_service_http ON assets(url) WHERE type = 'service' AND service_type = 'http'$ddl$;
+    EXECUTE $ddl$CREATE UNIQUE INDEX IF NOT EXISTS uq_av2_service_other ON assets(COALESCE(domain,''), COALESCE(ip,''), port, service_name) WHERE type = 'service' AND service_type = 'other'$ddl$;
+    EXECUTE $ddl$CREATE UNIQUE INDEX IF NOT EXISTS uq_av2_endpoint     ON assets(url, method) WHERE type = 'endpoint'$ddl$;
+    EXECUTE $ddl$CREATE INDEX IF NOT EXISTS idx_av2_company      ON assets(company_id)       WHERE company_id IS NOT NULL$ddl$;
+    EXECUTE $ddl$CREATE INDEX IF NOT EXISTS idx_av2_company_type ON assets(company_id, type) WHERE company_id IS NOT NULL$ddl$;
+    EXECUTE $ddl$ALTER TABLE assets ADD COLUMN IF NOT EXISTS company_source TEXT$ddl$;
+    EXECUTE $ddl$UPDATE assets SET company_source = 'explicit' WHERE company_source IS NULL$ddl$;
+    EXECUTE $ddl$ALTER TABLE assets ALTER COLUMN company_source SET DEFAULT 'explicit'$ddl$;
+    EXECUTE $ddl$ALTER TABLE assets ALTER COLUMN company_source SET NOT NULL$ddl$;
+    EXECUTE $ddl$ALTER TABLE assets DROP CONSTRAINT IF EXISTS assets_company_source_check$ddl$;
+    EXECUTE $ddl$ALTER TABLE assets ADD CONSTRAINT assets_company_source_check CHECK (company_source IN ('explicit','scope'))$ddl$;
+END $$;
 CREATE INDEX IF NOT EXISTS idx_av2_task_ids     ON assets USING GIN(task_ids);
 CREATE INDEX IF NOT EXISTS idx_av2_domain       ON assets(domain)      WHERE domain IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_av2_root_domain  ON assets(root_domain) WHERE root_domain IS NOT NULL;
@@ -100,17 +122,24 @@ CREATE INDEX IF NOT EXISTS idx_av2_technologies ON assets USING GIN(technologies
 CREATE INDEX IF NOT EXISTS idx_av2_open_ports   ON assets USING GIN(open_ports)    WHERE type = 'ip';
 CREATE INDEX IF NOT EXISTS idx_av2_last_seen    ON assets(last_seen DESC);
 CREATE INDEX IF NOT EXISTS idx_av2_type_seen    ON assets(type, last_seen DESC);
-ALTER TABLE assets ADD COLUMN IF NOT EXISTS company_source TEXT;
-UPDATE assets SET company_source = 'explicit' WHERE company_source IS NULL;
-ALTER TABLE assets ALTER COLUMN company_source SET DEFAULT 'explicit';
-ALTER TABLE assets ALTER COLUMN company_source SET NOT NULL;
-ALTER TABLE assets DROP CONSTRAINT IF EXISTS assets_company_source_check;
-ALTER TABLE assets ADD CONSTRAINT assets_company_source_check
-    CHECK (company_source IN ('explicit','scope'));
 DROP TRIGGER IF EXISTS trg_av2_upd ON assets;
 CREATE TRIGGER trg_av2_upd BEFORE UPDATE ON assets
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
+-- Legacy company scope. Only exists before 0055, when scope moves to projects.
+-- Post-55 restarts must not recreate it (the table would be empty but stale).
+DO $$
+DECLARE
+    pre55 BOOLEAN;
+BEGIN
+    -- Keep company_scope only while it exists (pre-55) or before project_scope
+    -- exists (fresh install). A post-55 database whose migration rows were
+    -- trimmed must not get an empty company_scope back.
+    pre55 := to_regclass('company_scope') IS NOT NULL OR to_regclass('project_scope') IS NULL;
+    IF NOT pre55 THEN
+        RETURN;
+    END IF;
+    EXECUTE $ddl$
 CREATE TABLE IF NOT EXISTS company_scope (
     id         BIGSERIAL PRIMARY KEY,
     company_id BIGINT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
@@ -120,8 +149,6 @@ CREATE TABLE IF NOT EXISTS company_scope (
     value      TEXT,
     raw        TEXT NOT NULL,
     reason     TEXT,
-    -- true only for operator-entered rules; only those reach task_scope_egress
-    -- (migration 0025 adds it on existing installations).
     approved_by_operator BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT uq_sv2_domain UNIQUE (company_id, domain),
@@ -131,23 +158,16 @@ CREATE TABLE IF NOT EXISTS company_scope (
         OR (kind IN ('ip','cidr') AND domain IS NULL AND net IS NOT NULL AND value IS NULL)
         OR (kind IN ('icp','keyword') AND domain IS NULL AND net IS NULL AND value IS NOT NULL)
     )
-);
--- Existing installations need the new text payload and expanded kind check.
-ALTER TABLE company_scope ADD COLUMN IF NOT EXISTS value TEXT;
-ALTER TABLE company_scope DROP CONSTRAINT IF EXISTS company_scope_kind_check;
-ALTER TABLE company_scope ADD CONSTRAINT company_scope_kind_check
-    CHECK (kind IN ('domain','ip','cidr','icp','keyword'));
-ALTER TABLE company_scope DROP CONSTRAINT IF EXISTS ck_company_scope_payload;
-ALTER TABLE company_scope ADD CONSTRAINT ck_company_scope_payload CHECK (
-    (kind = 'domain' AND domain IS NOT NULL AND net IS NULL AND value IS NULL)
-    OR (kind IN ('ip','cidr') AND domain IS NULL AND net IS NOT NULL AND value IS NULL)
-    OR (kind IN ('icp','keyword') AND domain IS NULL AND net IS NULL AND value IS NOT NULL)
-);
-CREATE INDEX IF NOT EXISTS idx_sv2_domain  ON company_scope(domain)   WHERE kind = 'domain';
-CREATE INDEX IF NOT EXISTS idx_sv2_net     ON company_scope USING GIST(net inet_ops) WHERE kind IN ('ip','cidr');
-CREATE UNIQUE INDEX IF NOT EXISTS uq_sv2_value ON company_scope(company_id, kind, value) WHERE kind IN ('icp','keyword');
-CREATE INDEX IF NOT EXISTS idx_sv2_icp ON company_scope(value) WHERE kind = 'icp';
-CREATE INDEX IF NOT EXISTS idx_sv2_company ON company_scope(company_id);
+)$ddl$;
+    EXECUTE $ddl$ALTER TABLE company_scope ADD COLUMN IF NOT EXISTS value TEXT$ddl$;
+    EXECUTE $ddl$ALTER TABLE company_scope DROP CONSTRAINT IF EXISTS company_scope_kind_check$ddl$;
+    EXECUTE $ddl$ALTER TABLE company_scope ADD CONSTRAINT company_scope_kind_check CHECK (kind IN ('domain','ip','cidr','icp','keyword'))$ddl$;
+    EXECUTE $ddl$CREATE INDEX IF NOT EXISTS idx_sv2_domain  ON company_scope(domain)   WHERE kind = 'domain'$ddl$;
+    EXECUTE $ddl$CREATE INDEX IF NOT EXISTS idx_sv2_net     ON company_scope USING GIST(net inet_ops) WHERE kind IN ('ip','cidr')$ddl$;
+    EXECUTE $ddl$CREATE UNIQUE INDEX IF NOT EXISTS uq_sv2_value ON company_scope(company_id, kind, value) WHERE kind IN ('icp','keyword')$ddl$;
+    EXECUTE $ddl$CREATE INDEX IF NOT EXISTS idx_sv2_icp ON company_scope(value) WHERE kind = 'icp'$ddl$;
+    EXECUTE $ddl$CREATE INDEX IF NOT EXISTS idx_sv2_company ON company_scope(company_id)$ddl$;
+END $$;
 
 -- =====================================================================
 -- B. Reasoning exploration layer
@@ -787,50 +807,46 @@ WHERE t.active_llm_profile_id IS NULL
 --   Agent-filled (source='agent'): add_task_scope adds company/root_domain/subdomain/ip.
 -- Coverage = among assets matching active rows (denominator), the share anchored by fact nodes (numerator).
 -- An auto row is active only under a declared (non-auto) domain or IP root of the same task (declaredScopeFilter in task_scope.go).
+-- Legacy task scope. Before 0055 task_scope carried a company grant and egress
+-- was frozen in task_scope_egress. Post-55 both are gone and must not return.
+DO $$
+DECLARE
+    pre55 BOOLEAN;
+BEGIN
+    pre55 := to_regclass('task_scope') IS NULL OR EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'task_scope' AND column_name = 'company_id'
+    );
+    IF NOT pre55 THEN
+        RETURN;
+    END IF;
+    EXECUTE $ddl$
 CREATE TABLE IF NOT EXISTS task_scope (
     id          BIGSERIAL PRIMARY KEY,
     task_id     BIGINT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     kind        TEXT NOT NULL CHECK (kind IN ('company','root_domain','subdomain','exact_host','ip','cidr','icp','keyword','app')),
-    company_id  BIGINT REFERENCES companies(id) ON DELETE CASCADE,  -- kind='company'
-    domain      TEXT,          -- root_domain / subdomain
-    net         CIDR,          -- ip / cidr
-    value       TEXT,          -- icp / keyword
+    company_id  BIGINT REFERENCES companies(id) ON DELETE CASCADE,
+    domain      TEXT,
+    net         CIDR,
+    value       TEXT,
     source      TEXT NOT NULL DEFAULT 'auto' CHECK (source IN ('auto','agent','manual','turbo')),
     reason      TEXT,
     expanded    BOOLEAN NOT NULL DEFAULT FALSE,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-ALTER TABLE task_scope ADD COLUMN IF NOT EXISTS expanded BOOLEAN NOT NULL DEFAULT FALSE;
-ALTER TABLE task_scope ADD COLUMN IF NOT EXISTS approved_by_operator BOOLEAN NOT NULL DEFAULT FALSE;
--- Old database upgrade: expand task scope to match the company scope's single-textbox recognition capability.
-ALTER TABLE task_scope ADD COLUMN IF NOT EXISTS value TEXT;
-ALTER TABLE task_scope DROP CONSTRAINT IF EXISTS task_scope_kind_check;
-ALTER TABLE task_scope ADD CONSTRAINT task_scope_kind_check
-    CHECK (kind IN ('company','root_domain','subdomain','exact_host','ip','cidr','icp','keyword','app'));
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint
-        WHERE conrelid='task_scope'::regclass
-          AND conname='task_scope_source_check'
-          AND pg_get_constraintdef(oid) LIKE '%''turbo''%'
-    ) THEN
-        ALTER TABLE task_scope DROP CONSTRAINT IF EXISTS task_scope_source_check;
-        ALTER TABLE task_scope ADD CONSTRAINT task_scope_source_check
-            CHECK (source IN ('auto','agent','manual','turbo'));
-    END IF;
-END $$;
--- Dedup: the same scope entry is stored only once per task (auto-fill bulk inserts rely on it for idempotence).
-DROP INDEX IF EXISTS uq_task_scope;
-CREATE UNIQUE INDEX IF NOT EXISTS uq_task_scope_v2 ON task_scope(
-    task_id, kind, COALESCE(domain,''), COALESCE(net::text,''), COALESCE(company_id,0), COALESCE(value,''));
-CREATE INDEX IF NOT EXISTS idx_ts_domain  ON task_scope(domain) WHERE kind IN ('root_domain','subdomain');
-CREATE INDEX IF NOT EXISTS idx_ts_net     ON task_scope USING GIST(net inet_ops) WHERE kind IN ('ip','cidr');
-CREATE INDEX IF NOT EXISTS idx_ts_company ON task_scope(company_id) WHERE kind = 'company';
-
--- Egress materialized from an operator-approved company grant. The sandbox
--- proxy reads this table, not live company inventory, so writes the planner can
--- make later (add_company_scope, attributed assets) cannot widen an approval.
+)$ddl$;
+    EXECUTE $ddl$ALTER TABLE task_scope ADD COLUMN IF NOT EXISTS expanded BOOLEAN NOT NULL DEFAULT FALSE$ddl$;
+    EXECUTE $ddl$ALTER TABLE task_scope ADD COLUMN IF NOT EXISTS approved_by_operator BOOLEAN NOT NULL DEFAULT FALSE$ddl$;
+    EXECUTE $ddl$ALTER TABLE task_scope ADD COLUMN IF NOT EXISTS value TEXT$ddl$;
+    EXECUTE $ddl$ALTER TABLE task_scope DROP CONSTRAINT IF EXISTS task_scope_kind_check$ddl$;
+    EXECUTE $ddl$ALTER TABLE task_scope ADD CONSTRAINT task_scope_kind_check CHECK (kind IN ('company','root_domain','subdomain','exact_host','ip','cidr','icp','keyword','app'))$ddl$;
+    EXECUTE $ddl$ALTER TABLE task_scope DROP CONSTRAINT IF EXISTS task_scope_source_check$ddl$;
+    EXECUTE $ddl$ALTER TABLE task_scope ADD CONSTRAINT task_scope_source_check CHECK (source IN ('auto','agent','manual','turbo'))$ddl$;
+    EXECUTE $ddl$DROP INDEX IF EXISTS uq_task_scope$ddl$;
+    EXECUTE $ddl$CREATE UNIQUE INDEX IF NOT EXISTS uq_task_scope_v2 ON task_scope(task_id, kind, COALESCE(domain,''), COALESCE(net::text,''), COALESCE(company_id,0), COALESCE(value,''))$ddl$;
+    EXECUTE $ddl$CREATE INDEX IF NOT EXISTS idx_ts_domain  ON task_scope(domain) WHERE kind IN ('root_domain','subdomain')$ddl$;
+    EXECUTE $ddl$CREATE INDEX IF NOT EXISTS idx_ts_net     ON task_scope USING GIST(net inet_ops) WHERE kind IN ('ip','cidr')$ddl$;
+    EXECUTE $ddl$CREATE INDEX IF NOT EXISTS idx_ts_company ON task_scope(company_id) WHERE kind = 'company'$ddl$;
+    EXECUTE $ddl$
 CREATE TABLE IF NOT EXISTS task_scope_egress (
     task_id    BIGINT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     kind       TEXT NOT NULL CHECK (kind IN ('domain','cidr')),
@@ -838,8 +854,9 @@ CREATE TABLE IF NOT EXISTS task_scope_egress (
     company_id BIGINT REFERENCES companies(id) ON DELETE CASCADE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (task_id, kind, value)
-);
-CREATE INDEX IF NOT EXISTS idx_task_scope_egress_company ON task_scope_egress(company_id);
+)$ddl$;
+    EXECUTE $ddl$CREATE INDEX IF NOT EXISTS idx_task_scope_egress_company ON task_scope_egress(company_id)$ddl$;
+END $$;
 
 -- =====================================================================
 -- E. Agents / prompt templates / variable catalog

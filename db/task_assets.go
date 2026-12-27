@@ -138,7 +138,7 @@ func (s *AssetStore) RegisterTaskAssetScopes(taskID int64, inputs []ScopeInput) 
 	if len(inputs) == 0 {
 		return mutation, fmt.Errorf("%w: scope is required", ErrTaskAssetInvalid)
 	}
-	if err := ValidateCompanyScopeInputBounds(inputs); err != nil {
+	if err := ValidateProjectScopeInputBounds(inputs); err != nil {
 		return mutation, fmt.Errorf("%w: %v", ErrTaskAssetInvalid, err)
 	}
 	parsed := make([]ParsedScope, 0, len(inputs))
@@ -158,18 +158,15 @@ func (s *AssetStore) RegisterTaskAssetScopes(taskID int64, inputs []ScopeInput) 
 		return mutation, err
 	}
 	defer tx.Rollback() //nolint:errcheck
-	if err := lockCompanyScopeMutation(tx); err != nil {
+	var projectID int64
+	if err := tx.QueryRow(`SELECT project_id FROM tasks WHERE id=$1 AND deleted_at IS NULL`, taskID).Scan(&projectID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return mutation, ErrTaskAssetTaskNotFound
+		}
 		return mutation, err
-	}
-	var taskExists bool
-	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM tasks WHERE id=$1 AND deleted_at IS NULL)`, taskID).Scan(&taskExists); err != nil {
-		return mutation, err
-	}
-	if !taskExists {
-		return mutation, ErrTaskAssetTaskNotFound
 	}
 
-	scoped := &AssetStore{db: s.db, company: s.company, tx: tx}
+	scoped := &AssetStore{db: s.db, tx: tx}
 	for _, rule := range parsed {
 		taskScope := TaskScope{
 			TaskID: taskID,
@@ -187,12 +184,12 @@ func (s *AssetStore) RegisterTaskAssetScopes(taskID int64, inputs []ScopeInput) 
 			taskScope.Kind = "root_domain"
 			taskScope.Domain = rule.Domain
 			var alreadyLinked bool
-			err := tx.QueryRow(`SELECT id, $2=ANY(task_ids) FROM assets WHERE type='root_domain' AND domain=$1`, rule.Domain, taskID).
+			err := tx.QueryRow(`SELECT id, $2=ANY(task_ids) FROM assets WHERE type='root_domain' AND domain=$1 AND project_id=$3`, rule.Domain, taskID, projectID).
 				Scan(&assetID, &alreadyLinked)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return mutation, err
 			}
-			assetID, err = scoped.UpsertRootDomain(UpsertRootDomainReq{Domain: rule.Domain, TaskID: taskID})
+			assetID, err = scoped.UpsertRootDomain(UpsertRootDomainReq{Domain: rule.Domain, TaskID: taskID, ProjectID: projectID})
 			if err != nil {
 				return mutation, err
 			}
@@ -210,12 +207,12 @@ func (s *AssetStore) RegisterTaskAssetScopes(taskID int64, inputs []ScopeInput) 
 			}
 			ipValue := ip.String()
 			var alreadyLinked bool
-			err := tx.QueryRow(`SELECT id, $2=ANY(task_ids) FROM assets WHERE type='ip' AND ip=$1`, ipValue, taskID).
+			err := tx.QueryRow(`SELECT id, $2=ANY(task_ids) FROM assets WHERE type='ip' AND ip=$1 AND project_id=$3`, ipValue, taskID, projectID).
 				Scan(&assetID, &alreadyLinked)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return mutation, err
 			}
-			assetID, err = scoped.UpsertIP(UpsertIPReq{IP: ipValue, TaskID: taskID})
+			assetID, err = scoped.UpsertIP(UpsertIPReq{IP: ipValue, TaskID: taskID, ProjectID: projectID})
 			if err != nil {
 				return mutation, err
 			}
@@ -277,17 +274,17 @@ func (s *AssetStore) AttachAssetsToTask(taskID int64, assetIDs []int64, sourceSu
 	}
 	defer tx.Rollback() //nolint:errcheck
 
-	var taskExists bool
-	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM tasks WHERE id=$1 AND deleted_at IS NULL)`, taskID).Scan(&taskExists); err != nil {
+	var projectID int64
+	if err := tx.QueryRow(`SELECT project_id FROM tasks WHERE id=$1 AND deleted_at IS NULL`, taskID).Scan(&projectID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return mutation, ErrTaskAssetTaskNotFound
+		}
 		return mutation, err
-	}
-	if !taskExists {
-		return mutation, ErrTaskAssetTaskNotFound
 	}
 	var found, existing int
 	if err := tx.QueryRow(`
 SELECT count(*), count(*) FILTER (WHERE $1=ANY(task_ids))
-FROM assets WHERE id=ANY($2::bigint[])`, taskID, assetIDs).Scan(&found, &existing); err != nil {
+FROM assets WHERE id=ANY($2::bigint[]) AND project_id=$3`, taskID, assetIDs, projectID).Scan(&found, &existing); err != nil {
 		return mutation, err
 	}
 	if found != len(assetIDs) {
@@ -300,15 +297,15 @@ FROM assets WHERE id=ANY($2::bigint[])`, taskID, assetIDs).Scan(&found, &existin
 	if _, err := tx.Exec(`
 UPDATE assets
 SET task_ids=CASE WHEN $1=ANY(task_ids) THEN task_ids ELSE array_append(task_ids,$1) END
-WHERE id=ANY($2::bigint[])`, taskID, assetIDs); err != nil {
+WHERE id=ANY($2::bigint[]) AND project_id=$3`, taskID, assetIDs, projectID); err != nil {
 		return mutation, err
 	}
 	if _, err := tx.Exec(`
 INSERT INTO task_asset_links(task_id, asset_id, source, source_summary)
-SELECT $1, id, 'manual', $3 FROM assets WHERE id=ANY($2::bigint[])
+SELECT $1, id, 'manual', $3 FROM assets WHERE id=ANY($2::bigint[]) AND project_id=$4
 ON CONFLICT (task_id, asset_id) DO UPDATE
 SET source='manual', source_summary=EXCLUDED.source_summary, source_node_id=NULL`,
-		taskID, assetIDs, sourceSummary); err != nil {
+		taskID, assetIDs, sourceSummary, projectID); err != nil {
 		return mutation, err
 	}
 	mutation.Existing = existing

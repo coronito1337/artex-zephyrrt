@@ -1,9 +1,11 @@
 package db
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMethodVectorAndSurface(t *testing.T) {
@@ -48,6 +50,10 @@ type methodFixture struct {
 
 func newMethodFixture(t *testing.T, domain string, methods ...string) *methodFixture {
 	t.Helper()
+	// Unique per run: project-owned assets survive task deletion, and the shared
+	// legacy project would otherwise let a previous run's endpoints mask today's
+	// "new method" epoch assertions.
+	domain = fmt.Sprintf("r%d.%s", time.Now().UnixNano(), domain)
 	d, err := Open(testDSN(t))
 	if err != nil {
 		SkipPGUnavailable(t, err)

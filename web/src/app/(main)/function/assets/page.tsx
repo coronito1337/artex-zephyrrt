@@ -97,7 +97,6 @@ function MethodBadge({ method }: { method: string }) {
 const PAGE_SIZES = [25, 50, 100, 200];
 
 const TABS: { key: string; label: string; icon: LucideIcon }[] = [
-  { key: "company", label: t("Companies"), icon: BuildingIcon },
   { key: "root_domain", label: t("Root domains"), icon: GlobeIcon },
   { key: "ip", label: "IP", icon: NetworkIcon },
   { key: "subdomain", label: t("Subdomains"), icon: GlobeIcon },
@@ -110,7 +109,7 @@ const TAB_KEYS = TABS.map((item) => item.key);
 export default function AssetsPage() {
   // The sidebar's company switcher narrows the data tabs to that company.
   const companyId = useActiveCompanyID();
-  const [urlTab, setUrlTab] = useQueryState("tab", "company", TAB_KEYS);
+  const [urlTab, setUrlTab] = useQueryState("tab", "root_domain", TAB_KEYS);
   const [state, dispatch] = React.useReducer(assetsPageReducer, urlTab, (initialTab) => ({
     ...initialAssetsPageState,
     filters: { ...initialAssetsPageState.filters, tab: initialTab },
@@ -300,7 +299,6 @@ export default function AssetsPage() {
           <Button variant="outline" size="sm" onClick={refresh} disabled={loading}>
             <RefreshCwIcon className={cn("size-4", loading && "animate-spin")} /> {t("Refresh")}
           </Button>
-          <CompanyDialog onSaved={refresh} />
         </div>
       </div>
 

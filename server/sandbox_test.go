@@ -259,12 +259,16 @@ func TestTaskSandboxRunInfoIncludesCompanyScope(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateCompanyWithScope: %v", err)
 	}
-	if _, err := pg.Exec(`INSERT INTO assets(type, domain, root_domain, ip, company_id, last_seen) VALUES ('subdomain', $1, $2, '203.0.113.42', $3, now())`, subDom, rootDom, compID); err != nil {
-		t.Fatalf("insert company asset: %v", err)
+	var projectID int64
+	if err := pg.QueryRow(`SELECT id FROM projects WHERE company_id=$1 ORDER BY id LIMIT 1`, compID).Scan(&projectID); err != nil {
+		t.Fatalf("project for company: %v", err)
+	}
+	if _, err := pg.Exec(`INSERT INTO assets(type, domain, root_domain, ip, project_id, last_seen) VALUES ('subdomain', $1, $2, '203.0.113.42', $3, now())`, subDom, rootDom, projectID); err != nil {
+		t.Fatalf("insert project asset: %v", err)
 	}
 
-	task, err := pg.CreateTaskWithOptions("company scoped sandbox task", "goal", db.TaskCreateOptions{
-		CompanyIDs: []int64{compID},
+	task, err := pg.CreateTaskWithOptions("project scoped sandbox task", "goal", db.TaskCreateOptions{
+		ProjectID: &projectID,
 	})
 	if err != nil {
 		t.Fatalf("CreateTaskWithOptions: %v", err)

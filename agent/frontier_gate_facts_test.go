@@ -2,9 +2,11 @@ package agent
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Autumn-27/artex/db"
 )
@@ -95,6 +97,16 @@ func gateTask(t *testing.T, domain string, n int) (*db.DB, *db.Task, *db.Explora
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.DeleteTask(task.ID) })
+	var projectID int64
+	if err := d.QueryRow(`INSERT INTO projects(name,slug,engagement_mode,engagement_stage)
+		VALUES ($1,$2,'grey_box','testing') RETURNING id`,
+		fmt.Sprintf("gate %d", time.Now().UnixNano()), fmt.Sprintf("gate-%d", time.Now().UnixNano())).Scan(&projectID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`UPDATE tasks SET project_id=$2 WHERE id=$1`, task.ID, projectID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = d.Exec(`DELETE FROM projects WHERE id=$1`, projectID) })
 	if _, err := d.Assets().AddOperatorScope(task.ID, "root_domain", domain, "test scope"); err != nil {
 		t.Fatal(err)
 	}

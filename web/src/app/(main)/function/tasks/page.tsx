@@ -3190,7 +3190,6 @@ function CreateTaskSheet({
     goal,
     selectedTemplateID,
     sourceTaskIDs,
-    companyIDs,
     llmProfileIDs,
     llmRotate,
     timeoutMin,
@@ -3204,7 +3203,26 @@ function CreateTaskSheet({
     turbo,
     credentials,
   } = form;
-  const { profiles, companies, projects } = state.options;
+  const { profiles, companies: _companies, projects } = state.options;
+  const activeCompanyID = useActiveCompanyID();
+  const visibleProjects = React.useMemo(
+    () =>
+      activeCompanyID === null
+        ? projects
+        : projects.filter((project) => project.company_id === activeCompanyID),
+    [projects, activeCompanyID],
+  );
+  // A task must belong to a project. When the active company narrows the list,
+  // default to that company's first project so the form cannot submit project-less.
+  React.useEffect(() => {
+    if (!open) return;
+    if (projectID !== undefined && visibleProjects.some((p) => p.id === projectID)) return;
+    if (visibleProjects.length > 0) {
+      dispatch({ type: "formFieldChanged", patch: { projectID: visibleProjects[0].id } });
+    } else if (projectID !== undefined) {
+      dispatch({ type: "formFieldChanged", patch: { projectID: undefined } });
+    }
+  }, [open, visibleProjects, projectID]);
   const { pending: creating } = state.requests.create;
   // Method 1, file upload: files are staged under drafts/<draftId>/uploads/ before the task is created, and their absolute paths are appended to the description.
   const { pending: uploading } = state.requests.upload;
@@ -3264,6 +3282,10 @@ function CreateTaskSheet({
       toast.error(t("Link up to {count} source tasks", { count: MAX_SOURCE_TASKS }));
       return;
     }
+    if (projectID === undefined) {
+      toast.error(t("Select a project: every task belongs to a project"));
+      return;
+    }
     dispatch({ type: "request/started", key: "create" });
     try {
       const timeoutSec = Math.max(0, Math.floor(Number(timeoutMin) || 0)) * 60;
@@ -3277,7 +3299,6 @@ function CreateTaskSheet({
         llmProfileIds: llmProfileIDs.map(Number),
         llmRotate,
         sourceTaskIds: sourceTaskIDs,
-        companyIds: companyIDs,
         timeoutSeconds: timeoutSec,
         seedFirstIntent,
         planHeartbeatSeconds: heartbeatSec,
@@ -3449,7 +3470,7 @@ function CreateTaskSheet({
               </FieldDescription>
             </Field>
             <Field>
-              <FieldLabel htmlFor="task-project">{t("Project / engagement (optional)")}</FieldLabel>
+              <FieldLabel htmlFor="task-project">{t("Project / engagement")}</FieldLabel>
               <NativeSelect
                 id="task-project"
                 value={projectID === undefined ? "" : String(projectID)}
@@ -3460,8 +3481,10 @@ function CreateTaskSheet({
                   })
                 }
               >
-                <NativeSelectOption value="">{t("No project")}</NativeSelectOption>
-                {projects.map((project) => (
+                {visibleProjects.length === 0 && (
+                  <NativeSelectOption value="">{t("No project available for this company")}</NativeSelectOption>
+                )}
+                {visibleProjects.map((project) => (
                   <NativeSelectOption key={project.id} value={String(project.id)}>
                     {project.name}
                   </NativeSelectOption>
@@ -3469,21 +3492,7 @@ function CreateTaskSheet({
               </NativeSelect>
               <FieldDescription>
                 {t(
-                  "Attach the task to a project so its findings, report and LLM spend are attributed to that engagement.",
-                )}
-              </FieldDescription>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="task-companies">{t("Linked company asset scope")}</FieldLabel>
-              <CompanyPicker
-                companies={companies}
-                value={companyIDs}
-                onValueChange={(ids) => dispatch({ type: "formFieldChanged", patch: { companyIDs: ids } })}
-                portalContainer={sheetContentRef}
-              />
-              <FieldDescription>
-                {t(
-                  'On task creation, the selected companies\' current assets are added to "Test assets", and their domains, IPs, CIDRs, ICPs, and company keywords are provided to the agent as scope context; no intents are generated automatically and execution goals are not forced to change.',
+                  "Every task belongs to a project. The project is the isolation boundary for assets, scope, credentials and findings.",
                 )}
               </FieldDescription>
             </Field>

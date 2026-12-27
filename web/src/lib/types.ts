@@ -40,7 +40,11 @@ export interface Task {
   llm_failover_reason?: string;
   source_task_ids?: string[]; // directly related tasks inherited as read-only context
   archive_blocked_by_task_id?: string; // live direct dependent that must be archived first
-  company_ids?: number[]; // associated company scopes; current company assets join the task at creation
+  company_ids?: number[]; // compatibility company view derived through the task's project
+  project_id?: number; // isolation boundary; every task belongs to one project
+  project_name?: string;
+  company_id?: number | null; // company grouping the project, when any
+  company_name?: string;
   coverage_enabled?: boolean; // asset coverage feature switch (fixed at creation, on by default); false = do not compute/show coverage
   task_mode?: TaskMode | string; // "goal" (default), "coverage" (Active-SLAM frontier mode) or "ctf" (isolated lab)
   coverage_profile?: string; // built-in coverage profile name when in coverage mode
@@ -240,7 +244,8 @@ export type NewAssetType = "root_domain" | "ip" | "subdomain" | "app" | "service
 export interface Asset {
   id: number;
   type: NewAssetType;
-  company_id?: number;
+  project_id?: number; // owning project (isolation boundary)
+  company_id?: number; // derived through the owning project
   task_ids: number[];
   domain?: string;
   root_domain?: string;

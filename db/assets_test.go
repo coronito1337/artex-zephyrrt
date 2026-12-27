@@ -699,16 +699,16 @@ func TestQueryByCompany(t *testing.T) {
 	defer cleanupCompany(d, companyID)
 
 	cs.AddScope(companyID, []string{"qbc-test.io"}, "test", true)
+	var projectID int64
+	if err := d.QueryRow(`SELECT id FROM projects WHERE company_id=$1 ORDER BY id LIMIT 1`, companyID).Scan(&projectID); err != nil {
+		t.Fatal(err)
+	}
 
-	id, err := av2.UpsertRootDomain(UpsertRootDomainReq{Domain: "qbc-test.io"})
+	id, err := av2.UpsertRootDomain(UpsertRootDomainReq{Domain: "qbc-test.io", ProjectID: projectID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer deleteAsset(d, id)
-
-	if err := cs.RecomputeAttribution(); err != nil {
-		t.Fatal(err)
-	}
 
 	assets, err := av2.QueryByCompany(companyID, "root_domain", 10, 0)
 	if err != nil {
@@ -756,6 +756,10 @@ func TestQueryByCompanyPaging(t *testing.T) {
 	if added, _, _, errs := cs.AddScope(companyID, []string{"qbc-paging.io"}, "test", true); added != 1 {
 		t.Fatalf("AddScope: added=%d, errors=%v", added, errs)
 	}
+	var projectID int64
+	if err := d.QueryRow(`SELECT id FROM projects WHERE company_id=$1 ORDER BY id LIMIT 1`, companyID).Scan(&projectID); err != nil {
+		t.Fatal(err)
+	}
 
 	// UpsertSubdomain also creates the root-domain asset as a side effect; clean it up too
 	defer d.Exec(`DELETE FROM assets WHERE root_domain = 'qbc-paging.io'`)
@@ -763,7 +767,8 @@ func TestQueryByCompanyPaging(t *testing.T) {
 	const n = 60
 	for i := range n {
 		if _, err := av2.UpsertSubdomain(UpsertSubdomainReq{
-			Domain: fmt.Sprintf("paging-%02d.qbc-paging.io", i),
+			Domain:    fmt.Sprintf("paging-%02d.qbc-paging.io", i),
+			ProjectID: projectID,
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -812,36 +817,6 @@ func TestCountsByType(t *testing.T) {
 	}
 	if counts["root_domain"] == 0 {
 		t.Error("CountsByType: root_domain count should be > 0")
-	}
-}
-
-// =====================================================================
-// Company attribution at insert time
-// =====================================================================
-
-func TestCompanyAttributionAtInsertTime(t *testing.T) {
-	d, av2, cs := testSetup(t)
-	defer d.Close()
-
-	companyID, _, err := cs.UpsertCompany("InsertAttrCorp", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanupCompany(d, companyID)
-
-	cs.AddScope(companyID, []string{"insertattr.com"}, "test", true)
-
-	// Now insert a root domain — should be auto-attributed
-	assetID, err := av2.UpsertRootDomain(UpsertRootDomainReq{Domain: "insertattr.com"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer deleteAsset(d, assetID)
-
-	var cid *int64
-	d.QueryRow(`SELECT company_id FROM assets WHERE id = $1`, assetID).Scan(&cid)
-	if cid == nil || *cid != companyID {
-		t.Errorf("attribution at insert time: want company %d, got %v", companyID, cid)
 	}
 }
 
@@ -1253,13 +1228,17 @@ func TestAssetPaginationUsesStableIDTieBreaker(t *testing.T) {
 	taskID := stamp
 	marker := fmt.Sprintf("stable-page-%d", stamp)
 	sharedSeen := time.Date(2026, time.August, 21, 9, 0, 0, 0, time.UTC)
+	projectID, err := ensureLegacyProject(d)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ids := make([]int64, 0, 5)
 	for i := range 5 {
 		var id int64
 		domain := fmt.Sprintf("%s-%d.invalid", marker, i)
-		if err := d.QueryRow(`INSERT INTO assets(type,domain,root_domain,task_ids,last_seen)
-			VALUES ('root_domain',$1,$1,ARRAY[$2]::bigint[],$3) RETURNING id`,
-			domain, taskID, sharedSeen).Scan(&id); err != nil {
+		if err := d.QueryRow(`INSERT INTO assets(type,domain,root_domain,task_ids,last_seen,project_id)
+			VALUES ('root_domain',$1,$1,ARRAY[$2]::bigint[],$3,$4) RETURNING id`,
+			domain, taskID, sharedSeen, projectID).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
 		ids = append(ids, id)
