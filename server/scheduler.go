@@ -164,9 +164,18 @@ func (sc *Scheduler) fireIntervals(triggers []*db.AgentTrigger) {
 		if !due {
 			continue
 		}
+		if tr.ProjectID == nil || *tr.ProjectID <= 0 {
+			log.Printf("[trigger] scheduled trigger %d has no project; skipping until an operator assigns one", tr.ID)
+			_ = sc.pg.TouchTriggerFire(tr.ID)
+			continue
+		}
 		_ = sc.pg.TouchTriggerFire(tr.ID)
 		ctx := "\n\n[This run was triggered by the schedule]" + now.Format(" 2006-01-02 15:04:05 MST")
-		sc.s.StartTriggeredRun(tr.AgentKey, fmt.Sprintf("Scheduled trigger · %s", now.Format("15:04")), tr.IntervalMessage+ctx, 0, false, "", "")
+		projectID := int64(0)
+		if tr.ProjectID != nil {
+			projectID = *tr.ProjectID
+		}
+		sc.s.StartTriggeredRunInProject(tr.AgentKey, fmt.Sprintf("Scheduled trigger · %s", now.Format("15:04")), tr.IntervalMessage+ctx, 0, false, "", "", projectID)
 	}
 }
 

@@ -1,5 +1,7 @@
 package notify
 
+import "fmt"
+
 // Snapshot is the contract for the notification_events.snapshot JSONB column.
 // The writer is the vulnerability persistence transaction in the db layer; the
 // readers are the delivery engine and filter matching in the server layer. The
@@ -13,10 +15,11 @@ package notify
 // low" content. As a bonus, fan-out and rendering do not need to JOIN the
 // findings/tasks/assets tables.
 type Snapshot struct {
-	// Event kind: finding_created / finding_status_changed
+	// Event kind: finding_created / finding_status_changed / task_issue
 	Kind      string  `json:"kind"`
 	FindingID int64   `json:"finding_id"`
 	TaskID    int64   `json:"task_id"`
+	ProjectID int64   `json:"project_id,omitempty"`
 	VulnClass string  `json:"vulnclass"`
 	Name      string  `json:"name"`
 	Severity  string  `json:"severity"`
@@ -25,15 +28,24 @@ type Snapshot struct {
 	// Non-empty only when kind=finding_status_changed.
 	FromStatus string `json:"from_status,omitempty"`
 	ToStatus   string `json:"to_status,omitempty"`
+	// Non-empty only when kind=task_issue.
+	TaskName    string `json:"task_name,omitempty"`
+	ProjectName string `json:"project_name,omitempty"`
+	IssueKind   string `json:"issue_kind,omitempty"` // failed | timeout | budget | paused_health
+	Reason      string `json:"reason,omitempty"`
 }
 
-// Item is a single vulnerability to be pushed, rendered by channels.
+// Item is a single vulnerability or task issue to be pushed, rendered by channels.
 type Item struct {
-	FindingID int64
-	Name      string
-	VulnClass string
-	Severity  string
-	Summary   string
+	Kind       string // finding_created / finding_status_changed / task_issue
+	TaskID     int64
+	Project    string
+	IssueLabel string
+	FindingID  int64
+	Name       string
+	VulnClass  string
+	Severity   string
+	Summary    string
 	// Assets holds the resolved display names of the assets (e.g. domain/IP).
 	// Filled by the server layer — this package never touches the database
 	// and has no way to look up names.
@@ -47,6 +59,9 @@ type Item struct {
 	ToStatus   string
 }
 
+// IsTaskIssue reports whether this item is a task-level issue.
+func (i Item) IsTaskIssue() bool { return i.Kind == EventTaskIssue }
+
 // IsStatusChange reports whether this item is a status-change event.
 func (i Item) IsStatusChange() bool { return i.FromStatus != "" || i.ToStatus != "" }
 
@@ -54,6 +69,15 @@ func (i Item) IsStatusChange() bool { return i.FromStatus != "" || i.ToStatus !=
 // fall back to the vulnerability class vulnclass, and use a placeholder when both
 // are empty — never emit an empty title.
 func (i Item) Title() string {
+	if i.IsTaskIssue() {
+		if i.TaskID > 0 && i.Name != "" {
+			return fmt.Sprintf("Task #%d · %s", i.TaskID, i.Name)
+		}
+		if i.Name != "" {
+			return i.Name
+		}
+		return fmt.Sprintf("Task #%d", i.TaskID)
+	}
 	if i.Name != "" {
 		return i.Name
 	}
@@ -65,6 +89,7 @@ func (i Item) Title() string {
 
 // Message is the complete content of one channel send.
 type Message struct {
+	Kind string // event kind when the whole message is one kind; empty for mixed digests
 	// Length is 1 for a single push; a whole batch for a digest push.
 	// An empty slice is illegal; callers must guarantee at least one item.
 	Items []Item

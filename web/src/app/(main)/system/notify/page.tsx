@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectItem } from "@/components/ui/select";
@@ -105,6 +106,8 @@ export default function NotifyPage() {
   const channels = channelsQuery.data ?? [];
   const channelsRead = useReadState(queryKeys.notifyChannels());
   const channelsFresh = channelsRead.fresh;
+  const projectsQuery = useQuery({ queryKey: queryKeys.projects(), queryFn: () => api.projects() });
+  const projects = projectsQuery.data ?? [];
 
   const reload = () => {
     void refreshQueries(queryClient, { queryKey: queryKeys.notifyMeta() });
@@ -177,14 +180,16 @@ export default function NotifyPage() {
     return out;
   }
 
-  function buildFilter(taskIDs: number[], assetIDs: number[]): NotificationFilter {
+  function buildFilter(taskIDs: number[], assetIDs: number[], projectIDs: number[]): NotificationFilter {
     return {
       min_severity: form.minSeverity || undefined,
       vulnclass_include: parseKeywords(form.includeText),
       vulnclass_exclude: parseKeywords(form.excludeText),
       task_ids: taskIDs,
       asset_ids: assetIDs,
+      project_ids: projectIDs,
       on_status_change: form.onStatusChange,
+      on_task_issues: form.onTaskIssues,
     };
   }
 
@@ -234,7 +239,7 @@ export default function NotifyPage() {
         mode: form.mode,
         enabled: form.enabled,
         config,
-        filter: buildFilter(taskIDs, assetIDs),
+        filter: buildFilter(taskIDs, assetIDs, form.projectIDs),
         rate_per_min: form.ratePerMin.trim() === "" ? undefined : Number(form.ratePerMin),
       },
     });
@@ -693,6 +698,44 @@ export default function NotifyPage() {
                     <p className="text-muted-foreground text-xs">
                       {t("Empty task/asset = no restriction; when filled, the finding must intersect them.")}
                     </p>
+                  </div>
+                  <div className="grid gap-2">
+                    <Label>{t("Projects")}</Label>
+                    <p className="text-muted-foreground text-xs">
+                      {t("Empty = all projects; when filled, findings and task issues must belong to one of them.")}
+                    </p>
+                    <div className="grid max-h-40 gap-1 overflow-auto rounded-md border p-2">
+                      {projects.map((project) => {
+                        const checked = form.projectIDs.includes(project.id);
+                        return (
+                          <label key={project.id} className="flex items-center gap-2 text-sm">
+                            <Checkbox
+                              checked={checked}
+                              onCheckedChange={(v) =>
+                                setF({
+                                  projectIDs: v === true
+                                    ? [...form.projectIDs, project.id]
+                                    : form.projectIDs.filter((id) => id !== project.id),
+                                })
+                              }
+                            />
+                            <span className="min-w-0 flex-1 truncate">{project.name}</span>
+                            <span className="text-muted-foreground font-mono text-xs">#{project.id}</span>
+                          </label>
+                        );
+                      })}
+                      {projects.length === 0 && (
+                        <span className="text-muted-foreground text-xs">{t("No projects yet")}</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 text-sm">
+                    <Switch
+                      checked={form.onTaskIssues}
+                      onCheckedChange={(v) => setF({ onTaskIssues: v })}
+                      aria-label={t("Include task issues")}
+                    />
+                    {t("Also push task issues: failed, timed out, budget exhausted, or paused for target health (Telegram only)")}
                   </div>
                   <div className="flex items-center gap-2 text-sm">
                     <Switch

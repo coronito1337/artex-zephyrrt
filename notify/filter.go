@@ -19,6 +19,12 @@ type Filter struct {
 	// the event to intersect with it.
 	TaskIDs  []int64 `json:"task_ids"`
 	AssetIDs []int64 `json:"asset_ids"`
+	// ProjectIDs: empty means every project; non-empty requires the event's
+	// project to be selected.
+	ProjectIDs []int64 `json:"project_ids"`
+	// OnTaskIssues enables task-level alerts (failed, timed out, budget
+	// exhausted, paused for target health) in addition to findings.
+	OnTaskIssues bool `json:"on_task_issues"`
 	// VulnClassInclude: empty means accept everything; non-empty requires
 	// vulnclass to hit any of the keywords.
 	// VulnClassExclude: hitting any keyword excludes the event (exclusion takes
@@ -89,6 +95,11 @@ func (f Filter) Validate() error {
 			return fmt.Errorf("invalid asset_ids entry %d; IDs must be positive integers", id)
 		}
 	}
+	for _, id := range f.ProjectIDs {
+		if id <= 0 {
+			return fmt.Errorf("invalid project_ids entry %d; IDs must be positive integers", id)
+		}
+	}
 	return nil
 }
 
@@ -99,6 +110,12 @@ func (f Filter) Validate() error {
 // anomaly is treated as "match". Order of checks: event kind → severity
 // threshold → task/asset scope → vulnerability class keywords.
 func Match(f Filter, s Snapshot) bool {
+	if len(f.ProjectIDs) > 0 && !slices.Contains(f.ProjectIDs, s.ProjectID) {
+		return false
+	}
+	if s.Kind == EventTaskIssue {
+		return f.OnTaskIssues
+	}
 	// Status-change events are only received by channels that explicitly opted
 	// in. Default is off, because the vast majority of users expect "push" to
 	// mean "a new vulnerability was found", not a running log of every status

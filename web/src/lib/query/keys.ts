@@ -2,6 +2,7 @@ import type { FindingQuery } from "@/lib/types";
 
 export const queryKeys = {
   agents: () => ["agents"] as const,
+  projects: () => ["projects"] as const,
   settings: () => ["settings"] as const,
   noiseStatus: () => ["noiseStatus"] as const,
   proxyPool: () => ["proxyPool"] as const,

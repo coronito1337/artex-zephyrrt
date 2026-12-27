@@ -358,6 +358,11 @@ WHERE NOT fanned_out ORDER BY id FOR UPDATE SKIP LOCKED LIMIT $1`, limit)
 	var toInsert []pending
 	for i, snap := range parsedSnaps {
 		for _, ch := range channels {
+			// Task issues are a Telegram-only alert stream; other channel kinds
+			// render finding content and are not extended for them.
+			if snap.Kind == notify.EventTaskIssue && ch.Kind != notify.KindTelegram {
+				continue
+			}
 			if !notify.Match(notify.ParseFilter(ch.Filter), snap) {
 				continue
 			}
@@ -1060,10 +1065,15 @@ FROM findings WHERE id=$1 FOR UPDATE`, id).
 	}
 	var assets []int64
 	_ = json.Unmarshal(assetIDs, &assets)
+	var projectID int64
+	if taskID.Valid {
+		_ = tx.QueryRowContext(ctx, `SELECT COALESCE(project_id,0) FROM tasks WHERE id=$1`, taskID.Int64).Scan(&projectID)
+	}
 	notified = RecordNotificationEventTx(ctx, tx, notify.EventFindingStatusChanged, id, notify.Snapshot{
 		Kind:       notify.EventFindingStatusChanged,
 		FindingID:  id,
 		TaskID:     taskID.Int64,
+		ProjectID:  projectID,
 		VulnClass:  vulnclass,
 		Name:       name,
 		Severity:   severity,

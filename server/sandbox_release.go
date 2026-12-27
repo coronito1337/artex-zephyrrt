@@ -207,6 +207,9 @@ func (m *Manager) lockTaskSandbox(taskID string) func() {
 func (s *Server) releaseFinishedTask(taskID string) {
 	agent.ClosePyExecSessions(taskID)
 	s.releaseFinishedTaskSandbox(taskID)
+	// Record the issue off the terminal-hook path: this callback runs under the
+	// task-state lock, and a slow notification write must not stall it.
+	go s.notifyTerminalTaskIssue(taskID)
 }
 
 // releaseFinishedTaskSandbox asynchronously removes the worker, egress proxy,

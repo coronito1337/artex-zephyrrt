@@ -578,6 +578,9 @@ func (s *Server) pauseTaskForTargetHealth(ev traffic.TargetHealthEvent) {
 		return nil
 	})
 	if err == nil {
+		if id, perr := strconv.ParseInt(ev.TaskID, 10, 64); perr == nil && id > 0 {
+			go s.notifyTaskIssue(id, "paused_health", fmt.Sprintf("target %s became unreachable (outage %d); the task is paused until it recovers", ev.Host, ev.Outage))
+		}
 		return
 	}
 	if errors.Is(err, errTargetHealthOutageStale) {

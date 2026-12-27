@@ -3155,5 +3155,17 @@
   "Could not assign the conversation: {error}": "Không thể gán cuộc trò chuyện: {error}",
   "Assign to project": "Gán vào dự án",
   "Filter conversations by project": "Lọc cuộc trò chuyện theo dự án",
-  "All projects": "Tất cả dự án"
+  "All projects": "Tất cả dự án",
+  "Project for scheduled runs": "Dự án cho các lần chạy theo lịch",
+  "Scheduled triggers need a project": "Trình kích hoạt theo lịch cần một dự án",
+  "Create a project before scheduling an agent.": "Tạo một dự án trước khi lên lịch cho tác nhân.",
+  "Project: {name}": "Dự án: {name}",
+  "Task, asset and project IDs must be whole numbers separated by commas or spaces": "ID tác vụ, tài sản và dự án phải là số nguyên cách nhau bằng dấu phẩy hoặc dấu cách",
+  "Restrict to project IDs": "Giới hạn theo ID dự án",
+  "Empty = all projects; when filled, findings and task issues must belong to one of them.": "Trống = tất cả dự án; khi điền, phát hiện và sự cố tác vụ phải thuộc một trong số đó.",
+  "Include task issues": "Bao gồm sự cố tác vụ",
+  "Also push task issues: failed, timed out, budget exhausted, or paused for target health (Telegram only)": "Cũng gửi sự cố tác vụ: thất bại, quá thời gian, hết ngân sách hoặc tạm dừng do sức khỏe mục tiêu (chỉ Telegram)",
+  "{count} projects": "{count} dự án",
+  "includes task issues": "bao gồm sự cố tác vụ",
+  "No projects yet": "Chưa có dự án"
 }

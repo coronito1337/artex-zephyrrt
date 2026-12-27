@@ -75,6 +75,53 @@ func TestConversationsRequireAndFilterProject(t *testing.T) {
 	}
 }
 
+func TestScheduledTriggerRequiresAndQueuesProject(t *testing.T) {
+	if msg := validateTrigger(&triggerReq{IntervalSec: 60, Enabled: true}); msg == "" {
+		t.Fatal("enabled scheduled trigger without a project was accepted")
+	}
+	if msg := validateTrigger(&triggerReq{IntervalSec: 60}); msg != "" {
+		t.Fatalf("disabled scheduled trigger without a project rejected: %s", msg)
+	}
+	if msg := validateTrigger(&triggerReq{IntervalSec: 60, Enabled: true, ProjectID: 1}); msg != "" {
+		t.Fatalf("scheduled trigger with a project rejected: %s", msg)
+	}
+	if msg := validateTrigger(&triggerReq{OnFinding: true}); msg != "" {
+		t.Fatalf("event trigger without a project rejected: %s", msg)
+	}
+
+	g := newGateServer(t)
+	pid := g.projectKey(t)
+	g.s.cfgMu.Lock()
+	g.s.chatAgent = agent.NewChatAgent(newScopeProbeProvider(), "test-model", g.m.dir, nil, 10000)
+	g.s.cfgMu.Unlock()
+
+	tr := &db.AgentTrigger{
+		ID: 424242, AgentKey: "sched-project", Enabled: true, IntervalSec: 60,
+		IntervalMessage: "inspect", ProjectID: &pid,
+	}
+	(&Scheduler{pg: g.m.pg, s: g.s}).fireIntervals([]*db.AgentTrigger{tr})
+	g.s.queueMu.Lock()
+	queue := append([]triggeredRun(nil), g.s.triggerQ["sched-project"]...)
+	g.s.queueMu.Unlock()
+	if len(queue) != 1 {
+		t.Fatalf("scheduled fire queue = %+v, want one item", queue)
+	}
+	if queue[0].taskID != 0 || queue[0].projectID != pid {
+		t.Fatalf("scheduled fire = task:%d project:%d, want task 0 project %d", queue[0].taskID, queue[0].projectID, pid)
+	}
+
+	// A legacy schedule without a project must not start an unassigned run.
+	(&Scheduler{pg: g.m.pg, s: g.s}).fireIntervals([]*db.AgentTrigger{{
+		ID: 424243, AgentKey: "sched-project", Enabled: true, IntervalSec: 60, IntervalMessage: "legacy",
+	}})
+	g.s.queueMu.Lock()
+	after := len(g.s.triggerQ["sched-project"])
+	g.s.queueMu.Unlock()
+	if after != 1 {
+		t.Fatalf("unassigned schedule queued a run: %d items", after)
+	}
+}
+
 func TestSpawnTaskUsesConversationProjectAndRefusesCrossProjectTasks(t *testing.T) {
 	g := newGateServer(t)
 	pid := g.projectKey(t)

@@ -134,6 +134,16 @@ docker compose logs artex | grep "Setup token"
   so cookies do not leak between chats or projects.
 - Deleting a project removes its conversations and their session files (tasks still block project
   deletion until they are deleted).
+- **Scheduled triggers pick a project.** An interval trigger runs its conversation inside the chosen
+  project; finding/goal/timeout/tool/task-create fires use the source task's project. Existing
+  interval triggers stay unassigned and skip firing until an operator picks a project, and deleting
+  a project unassigns its schedules instead of deleting them.
+- **Telegram task alerts.** A Telegram notification channel can now be limited to selected projects
+  and can push task issues as well as findings. With **Include task issues** on, it warns when a task
+  fails, times out, exhausts its run budget, or is paused because its target became unreachable.
+  The project filter applies to both findings and task issues (empty = all projects); the issue
+  stream is Telegram-only. Existing channels keep their current finding-only behavior until the
+  switch is enabled.
 
 ### OOB, Interactsh and reverse shells
 

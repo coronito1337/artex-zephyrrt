@@ -3155,5 +3155,17 @@
   "Could not assign the conversation: {error}": "无法分配会话：{error}",
   "Assign to project": "分配到项目",
   "Filter conversations by project": "按项目筛选会话",
-  "All projects": "所有项目"
+  "All projects": "所有项目",
+  "Project for scheduled runs": "定时运行的项目",
+  "Scheduled triggers need a project": "定时触发器需要项目",
+  "Create a project before scheduling an agent.": "在安排代理前先创建一个项目。",
+  "Project: {name}": "项目：{name}",
+  "Task, asset and project IDs must be whole numbers separated by commas or spaces": "任务、资产和项目 ID 必须是逗号或空格分隔的整数",
+  "Restrict to project IDs": "限制项目 ID",
+  "Empty = all projects; when filled, findings and task issues must belong to one of them.": "留空 = 所有项目；填写后，漏洞和任务问题必须属于其中之一。",
+  "Include task issues": "包含任务问题",
+  "Also push task issues: failed, timed out, budget exhausted, or paused for target health (Telegram only)": "同时推送任务问题：失败、超时、预算耗尽或因目标健康暂停（仅 Telegram）",
+  "{count} projects": "{count} 个项目",
+  "includes task issues": "包含任务问题",
+  "No projects yet": "还没有项目"
 }

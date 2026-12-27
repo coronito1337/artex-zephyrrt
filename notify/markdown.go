@@ -92,12 +92,18 @@ func markdownLabel(s string) string { return markdownText(s, 0) }
 // backslashes like `\(1\)`.
 func markdownTitle(m Message) string {
 	if m.Batch {
+		if m.Kind == EventTaskIssue {
+			return fmt.Sprintf("Task issue digest · %d total", len(m.Items))
+		}
 		return fmt.Sprintf("Vulnerability digest · %d total", len(m.Items))
 	}
 	if len(m.Items) == 0 {
 		return "Vulnerability notification"
 	}
 	it := m.Items[0]
+	if it.IsTaskIssue() {
+		return "Task issue · " + OneLine(it.Title(), 0)
+	}
 	return withSeverityEscaped("[%s] %s", it.Severity, OneLine(it.Title(), 0), func(s string) string {
 		return OneLine(s, 0)
 	})

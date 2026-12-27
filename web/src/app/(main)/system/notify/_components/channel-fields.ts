@@ -200,7 +200,9 @@ export type ChannelForm = {
   excludeText: string;
   taskIDsText: string;
   assetIDsText: string;
+  projectIDs: number[];
   onStatusChange: boolean;
+  onTaskIssues: boolean;
 };
 
 export const emptyForm = (kind: string): ChannelForm => ({
@@ -215,7 +217,9 @@ export const emptyForm = (kind: string): ChannelForm => ({
   excludeText: "",
   taskIDsText: "",
   assetIDsText: "",
+  projectIDs: [],
   onStatusChange: false,
+  onTaskIssues: true,
 });
 
 // Report only the line number because webhook headers can contain credentials.

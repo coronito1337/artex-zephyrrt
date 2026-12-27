@@ -3155,5 +3155,17 @@
   "Could not assign the conversation: {error}": "Tidak dapat menetapkan percakapan: {error}",
   "Assign to project": "Tetapkan ke proyek",
   "Filter conversations by project": "Filter percakapan menurut proyek",
-  "All projects": "Semua proyek"
+  "All projects": "Semua proyek",
+  "Project for scheduled runs": "Proyek untuk jadwal",
+  "Scheduled triggers need a project": "Pemicu terjadwal memerlukan proyek",
+  "Create a project before scheduling an agent.": "Buat proyek sebelum menjadwalkan agen.",
+  "Project: {name}": "Proyek: {name}",
+  "Task, asset and project IDs must be whole numbers separated by commas or spaces": "ID tugas, aset, dan proyek harus bilangan bulat yang dipisahkan koma atau spasi",
+  "Restrict to project IDs": "Batasi ke ID proyek",
+  "Empty = all projects; when filled, findings and task issues must belong to one of them.": "Kosong = semua proyek; jika diisi, temuan dan masalah tugas harus termasuk salah satunya.",
+  "Include task issues": "Sertakan masalah tugas",
+  "Also push task issues: failed, timed out, budget exhausted, or paused for target health (Telegram only)": "Juga kirim masalah tugas: gagal, waktu habis, anggaran habis, atau dijeda karena kesehatan target (hanya Telegram)",
+  "{count} projects": "{count} proyek",
+  "includes task issues": "termasuk masalah tugas",
+  "No projects yet": "Belum ada proyek"
 }

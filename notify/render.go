@@ -251,6 +251,16 @@ func itoa(n int) string {
 // digestLine renders one digest entry, flattened to one line so a newline in
 // an untrusted title or asset cannot forge another entry.
 func digestLine(it Item, idx int, lim Limits) string {
+	if it.IsTaskIssue() {
+		line := fmt.Sprintf("%d. %s", idx, it.Title())
+		if it.IssueLabel != "" {
+			line += " · " + it.IssueLabel
+		}
+		if it.Summary != "" {
+			line += " — " + it.Summary
+		}
+		return OneLine(line, 0)
+	}
 	if a := assetLine(it.Assets, lim.AssetsShown); a != "" {
 		return OneLine(fmt.Sprintf("%d. %s — %s", idx, withSeverity("%s · %s", it.Severity, it.Title()), a), 0)
 	}
@@ -261,6 +271,9 @@ func digestLine(it Item, idx int, lim Limits) string {
 // total; when the message holds fewer items, it says how many follow.
 func digestTitle(m Message, items []Item, total int) string {
 	title := fmt.Sprintf("Vulnerability digest · %d total", total)
+	if m.Kind == EventTaskIssue {
+		title = fmt.Sprintf("Task issue digest · %d total", total)
+	}
 	if extra := total - len(items); extra > 0 {
 		title += fmt.Sprintf(" (showing the first %d, %d more in the next message)", len(items), extra)
 	}

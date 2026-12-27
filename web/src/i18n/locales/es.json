@@ -3155,5 +3155,17 @@
   "Could not assign the conversation: {error}": "No se pudo asignar la conversación: {error}",
   "Assign to project": "Asignar al proyecto",
   "Filter conversations by project": "Filtrar conversaciones por proyecto",
-  "All projects": "Todos los proyectos"
+  "All projects": "Todos los proyectos",
+  "Project for scheduled runs": "Proyecto para ejecuciones programadas",
+  "Scheduled triggers need a project": "Los disparadores programados necesitan un proyecto",
+  "Create a project before scheduling an agent.": "Crea un proyecto antes de programar un agente.",
+  "Project: {name}": "Proyecto: {name}",
+  "Task, asset and project IDs must be whole numbers separated by commas or spaces": "Los ID de tarea, activo y proyecto deben ser números enteros separados por comas o espacios",
+  "Restrict to project IDs": "Restringir a ID de proyecto",
+  "Empty = all projects; when filled, findings and task issues must belong to one of them.": "Vacío = todos los proyectos; si se completa, los hallazgos y problemas de tarea deben pertenecer a uno de ellos.",
+  "Include task issues": "Incluir problemas de tarea",
+  "Also push task issues: failed, timed out, budget exhausted, or paused for target health (Telegram only)": "También enviar problemas de tarea: fallida, agotada por tiempo, presupuesto agotado o pausada por salud del objetivo (solo Telegram)",
+  "{count} projects": "{count} proyectos",
+  "includes task issues": "incluye problemas de tarea",
+  "No projects yet": "Aún no hay proyectos"
 }

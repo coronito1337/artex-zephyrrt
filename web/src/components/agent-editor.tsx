@@ -1030,6 +1030,8 @@ function AgentTriggersTab({
   const triggersFresh = triggersRead.fresh;
   const toolsQuery = useQuery({ queryKey: queryKeys.tools(), queryFn: api.tools });
   const tools = toolsQuery.data ?? [];
+  const projectsQuery = useQuery({ queryKey: queryKeys.projects(), queryFn: () => api.projects() });
+  const projects = projectsQuery.data ?? [];
   // post-trigger handling policy (per agent), saved on change.
   const policyKey = ["agentTriggerPolicy", agentKey];
   const policy = usePendingVariables<TriggerPolicy>(policyKey).reduce<Agent>((cur, patch) => ({ ...cur, ...patch }), {
@@ -1043,6 +1045,7 @@ function AgentTriggersTab({
   const {
     onInterval,
     intervalSec,
+    projectID,
     onFinding,
     onGoalMet,
     onTaskTimeout,
@@ -1109,7 +1112,12 @@ function AgentTriggersTab({
       toast.error(t("Tool-call triggers require at least one tool"));
       return;
     }
+    if (onInterval && !projectID) {
+      toast.error(t("Scheduled triggers need a project"));
+      return;
+    }
     const body = {
+      project_id: Number(projectID) || 0,
       interval_sec: n,
       on_finding: onFinding,
       on_goal_met: onGoalMet,
@@ -1131,6 +1139,7 @@ function AgentTriggersTab({
     try {
       await api.updateTrigger(trg.id, {
         enabled: !trg.enabled,
+        project_id: trg.project_id ?? 0,
         interval_sec: trg.interval_sec,
         on_finding: trg.on_finding,
         on_goal_met: trg.on_goal_met,
@@ -1290,6 +1299,29 @@ function AgentTriggersTab({
           </div>
           {onInterval && (
             <div className="grid gap-1.5">
+              <div className="grid gap-1">
+                <Label htmlFor="tr-project" className="text-xs">
+                  {t("Project for scheduled runs")}
+                </Label>
+                <Select
+                  value={projectID}
+                  onValueChange={(v) => dispatch({ type: "formFieldChanged", patch: { projectID: v } })}
+                >
+                  <SelectTrigger id="tr-project" size="sm" className="h-8 w-72">
+                    <SelectValue placeholder={t("Select a project…")} />
+                  </SelectTrigger>
+                  <SelectContent position="popper">
+                    {projects.map((project) => (
+                      <SelectItem key={project.id} value={String(project.id)}>
+                        {project.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {projects.length === 0 && (
+                  <p className="text-muted-foreground text-xs">{t("Create a project before scheduling an agent.")}</p>
+                )}
+              </div>
               <div className="flex items-center gap-2">
                 <Label htmlFor="tr-interval" className="text-xs">
                   {t("Every")}
@@ -1511,6 +1543,11 @@ function AgentTriggersTab({
                 )}
               </div>
               <div className="text-muted-foreground grid gap-0.5 text-xs">
+                {trg.interval_sec > 0 && (
+                  <div className="line-clamp-1">
+                    {t("Project: {name}", { name: trg.project_name || t("Unassigned") })}
+                  </div>
+                )}
                 {trg.interval_sec > 0 && trg.interval_message && (
                   <div className="line-clamp-1">{t("Schedule: {message}", { message: trg.interval_message })}</div>
                 )}

@@ -66,7 +66,9 @@ function formFromChannel(ch: NotificationChannel): ChannelForm {
     excludeText: (f.vulnclass_exclude ?? []).join("\n"),
     taskIDsText: (f.task_ids ?? []).join(","),
     assetIDsText: (f.asset_ids ?? []).join(","),
+    projectIDs: f.project_ids ?? [],
     onStatusChange: f.on_status_change ?? false,
+    onTaskIssues: f.on_task_issues ?? false,
   };
 }
 

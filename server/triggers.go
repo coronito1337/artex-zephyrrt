@@ -23,6 +23,7 @@ func (s *Server) pgListTriggers(w http.ResponseWriter, r *http.Request) {
 
 type triggerReq struct {
 	Enabled            bool     `json:"enabled"`
+	ProjectID          int64    `json:"project_id"`
 	IntervalSec        int      `json:"interval_sec"`
 	OnFinding          bool     `json:"on_finding"`
 	OnGoalMet          bool     `json:"on_goal_met"`
@@ -39,7 +40,8 @@ type triggerReq struct {
 }
 
 // validateTrigger enforces the shared trigger rules for create/update:
-// at least one condition, and on_tool_call requires a non-empty tool set.
+// at least one condition, on_tool_call requires a non-empty tool set, and a
+// scheduled trigger must name the project its interval runs in.
 func validateTrigger(req *triggerReq) string {
 	if req.IntervalSec == 0 && !req.OnFinding && !req.OnGoalMet && !req.OnTaskTimeout && !req.OnToolCall && !req.OnTaskCreate {
 		return "select at least one trigger condition (interval/finding/goal met/task timeout/tool call/task create)"
@@ -47,7 +49,32 @@ func validateTrigger(req *triggerReq) string {
 	if req.OnToolCall && len(req.ToolNames) == 0 {
 		return "tool-call trigger requires selecting at least one tool"
 	}
+	if req.IntervalSec > 0 && req.ProjectID <= 0 && req.Enabled {
+		return "a scheduled trigger requires a project"
+	}
 	return ""
+}
+
+func triggerProjectID(id int64) *int64 {
+	if id <= 0 {
+		return nil
+	}
+	return &id
+}
+
+func (s *Server) validateTriggerProject(w http.ResponseWriter, r *http.Request, projectID int64) bool {
+	if projectID <= 0 {
+		return true
+	}
+	pg := s.pg(w)
+	if pg == nil {
+		return false
+	}
+	if _, err := pg.GetProject(r.Context(), projectID); err != nil {
+		writePGErr(w, err, "project not found")
+		return false
+	}
+	return true
 }
 
 func (s *Server) pgCreateTrigger(w http.ResponseWriter, r *http.Request) {
@@ -71,8 +98,11 @@ func (s *Server) pgCreateTrigger(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, msg)
 		return
 	}
+	if !s.validateTriggerProject(w, r, req.ProjectID) {
+		return
+	}
 	tr, err := pg.CreateTrigger(&db.AgentTrigger{
-		AgentKey: a.Key, Enabled: req.Enabled, IntervalSec: req.IntervalSec,
+		AgentKey: a.Key, Enabled: req.Enabled, IntervalSec: req.IntervalSec, ProjectID: triggerProjectID(req.ProjectID),
 		OnFinding: req.OnFinding, OnGoalMet: req.OnGoalMet, OnTaskTimeout: req.OnTaskTimeout, OnToolCall: req.OnToolCall, OnTaskCreate: req.OnTaskCreate,
 		IntervalMessage: req.IntervalMessage, FindingMessage: req.FindingMessage,
 		GoalMessage: req.GoalMessage, TaskTimeoutMessage: req.TaskTimeoutMessage,
@@ -107,8 +137,11 @@ func (s *Server) pgUpdateTrigger(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, msg)
 		return
 	}
+	if !s.validateTriggerProject(w, r, req.ProjectID) {
+		return
+	}
 	if err := pg.UpdateTrigger(&db.AgentTrigger{
-		ID: id, Enabled: req.Enabled, IntervalSec: req.IntervalSec,
+		ID: id, Enabled: req.Enabled, IntervalSec: req.IntervalSec, ProjectID: triggerProjectID(req.ProjectID),
 		OnFinding: req.OnFinding, OnGoalMet: req.OnGoalMet, OnTaskTimeout: req.OnTaskTimeout, OnToolCall: req.OnToolCall, OnTaskCreate: req.OnTaskCreate,
 		IntervalMessage: req.IntervalMessage, FindingMessage: req.FindingMessage,
 		GoalMessage: req.GoalMessage, TaskTimeoutMessage: req.TaskTimeoutMessage,

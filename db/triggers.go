@@ -29,6 +29,10 @@ type AgentTrigger struct {
 	TaskCreateMessage  string     `json:"task_create_message"`
 	ToolNames          []string   `json:"tool_names"` // selected tool key list (stored as JSON text in the DB)
 	LastFire           *time.Time `json:"last_fire,omitempty"`
+	// ProjectID runs a scheduled (interval) trigger inside one project. Event
+	// triggers derive their project from the source task and may leave this nil.
+	ProjectID   *int64 `json:"project_id,omitempty"`
+	ProjectName string `json:"project_name,omitempty"`
 	// Per-condition activation stamps: when each event condition last became
 	// active on an enabled trigger. The scheduler only fires a condition for
 	// events at or after its stamp, so an event from just before activation
@@ -41,7 +45,8 @@ type AgentTrigger struct {
 	TaskCreateEnabledAt  *time.Time `json:"task_create_enabled_at,omitempty"`
 }
 
-const triggerCols = `id, agent_key, enabled, interval_sec, on_finding, on_goal_met, on_task_timeout, on_tool_call, on_task_create, interval_message, finding_message, goal_message, task_timeout_message, tool_call_message, task_create_message, tool_names, last_fire, finding_enabled_at, goal_enabled_at, task_timeout_enabled_at, tool_call_enabled_at, task_create_enabled_at`
+const triggerCols = `id, agent_key, enabled, interval_sec, on_finding, on_goal_met, on_task_timeout, on_tool_call, on_task_create, interval_message, finding_message, goal_message, task_timeout_message, tool_call_message, task_create_message, tool_names, last_fire, finding_enabled_at, goal_enabled_at, task_timeout_enabled_at, tool_call_enabled_at, task_create_enabled_at, project_id,
+COALESCE((SELECT p.name FROM projects p WHERE p.id = agent_triggers.project_id), '')`
 
 // marshalToolNames encodes the tool-key list as JSON text for the tool_names column.
 // A nil/empty list stores "" (not "null"/"[]") so the column default stays clean.
@@ -59,11 +64,16 @@ func marshalToolNames(names []string) string {
 func scanTrigger(sc interface{ Scan(...any) error }) (*AgentTrigger, error) {
 	var t AgentTrigger
 	var lf, findingAt, goalAt, timeoutAt, toolAt, taskCreateAt sql.NullTime
+	var projectID sql.NullInt64
 	var toolNames string
 	if err := sc.Scan(&t.ID, &t.AgentKey, &t.Enabled, &t.IntervalSec, &t.OnFinding, &t.OnGoalMet, &t.OnTaskTimeout, &t.OnToolCall, &t.OnTaskCreate,
 		&t.IntervalMessage, &t.FindingMessage, &t.GoalMessage, &t.TaskTimeoutMessage, &t.ToolCallMessage, &t.TaskCreateMessage, &toolNames, &lf,
-		&findingAt, &goalAt, &timeoutAt, &toolAt, &taskCreateAt); err != nil {
+		&findingAt, &goalAt, &timeoutAt, &toolAt, &taskCreateAt, &projectID, &t.ProjectName); err != nil {
 		return nil, err
+	}
+	if projectID.Valid {
+		id := projectID.Int64
+		t.ProjectID = &id
 	}
 	t.ToolNames = []string{}
 	if toolNames != "" {
@@ -98,15 +108,15 @@ func scanTrigger(sc interface{ Scan(...any) error }) (*AgentTrigger, error) {
 // row existed.
 func (d *DB) CreateTrigger(t *AgentTrigger) (*AgentTrigger, error) {
 	row := d.QueryRow(`
-INSERT INTO agent_triggers(agent_key, enabled, interval_sec, on_finding, on_goal_met, on_task_timeout, on_tool_call, on_task_create, interval_message, finding_message, goal_message, task_timeout_message, tool_call_message, task_create_message, tool_names, finding_enabled_at, goal_enabled_at, task_timeout_enabled_at, tool_call_enabled_at, task_create_enabled_at)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,
+INSERT INTO agent_triggers(agent_key, enabled, interval_sec, on_finding, on_goal_met, on_task_timeout, on_tool_call, on_task_create, interval_message, finding_message, goal_message, task_timeout_message, tool_call_message, task_create_message, tool_names, project_id, finding_enabled_at, goal_enabled_at, task_timeout_enabled_at, tool_call_enabled_at, task_create_enabled_at)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,
 CASE WHEN $2 AND $4 THEN clock_timestamp() END,
 CASE WHEN $2 AND $5 THEN clock_timestamp() END,
 CASE WHEN $2 AND $6 THEN clock_timestamp() END,
 CASE WHEN $2 AND $7 THEN clock_timestamp() END,
 CASE WHEN $2 AND $8 THEN clock_timestamp() END) RETURNING `+triggerCols,
 		t.AgentKey, t.Enabled, t.IntervalSec, t.OnFinding, t.OnGoalMet, t.OnTaskTimeout, t.OnToolCall, t.OnTaskCreate,
-		t.IntervalMessage, t.FindingMessage, t.GoalMessage, t.TaskTimeoutMessage, t.ToolCallMessage, t.TaskCreateMessage, marshalToolNames(t.ToolNames))
+		t.IntervalMessage, t.FindingMessage, t.GoalMessage, t.TaskTimeoutMessage, t.ToolCallMessage, t.TaskCreateMessage, marshalToolNames(t.ToolNames), t.ProjectID)
 	return scanTrigger(row)
 }
 
@@ -155,10 +165,11 @@ finding_enabled_at = CASE WHEN NOT $2 OR NOT $4 THEN NULL WHEN NOT enabled OR NO
 goal_enabled_at = CASE WHEN NOT $2 OR NOT $5 THEN NULL WHEN NOT enabled OR NOT on_goal_met THEN $16 ELSE goal_enabled_at END,
 task_timeout_enabled_at = CASE WHEN NOT $2 OR NOT $6 THEN NULL WHEN NOT enabled OR NOT on_task_timeout THEN $16 ELSE task_timeout_enabled_at END,
 tool_call_enabled_at = CASE WHEN NOT $2 OR NOT $7 THEN NULL WHEN NOT enabled OR NOT on_tool_call OR tool_names <> $15 THEN $16 ELSE tool_call_enabled_at END,
-task_create_enabled_at = CASE WHEN NOT $2 OR NOT $8 THEN NULL WHEN NOT enabled OR NOT on_task_create THEN $16 ELSE task_create_enabled_at END
+task_create_enabled_at = CASE WHEN NOT $2 OR NOT $8 THEN NULL WHEN NOT enabled OR NOT on_task_create THEN $16 ELSE task_create_enabled_at END,
+project_id = $17
 WHERE id=$1`,
 		t.ID, t.Enabled, t.IntervalSec, t.OnFinding, t.OnGoalMet, t.OnTaskTimeout, t.OnToolCall, t.OnTaskCreate,
-		t.IntervalMessage, t.FindingMessage, t.GoalMessage, t.TaskTimeoutMessage, t.ToolCallMessage, t.TaskCreateMessage, marshalToolNames(t.ToolNames), activatedAt); err != nil {
+		t.IntervalMessage, t.FindingMessage, t.GoalMessage, t.TaskTimeoutMessage, t.ToolCallMessage, t.TaskCreateMessage, marshalToolNames(t.ToolNames), activatedAt, t.ProjectID); err != nil {
 		return err
 	}
 	return tx.Commit()

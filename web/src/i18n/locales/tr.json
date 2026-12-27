@@ -3155,5 +3155,17 @@
   "Could not assign the conversation: {error}": "Konuşma atanamadı: {error}",
   "Assign to project": "Projeye ata",
   "Filter conversations by project": "Konuşmaları projeye göre filtrele",
-  "All projects": "Tüm projeler"
+  "All projects": "Tüm projeler",
+  "Project for scheduled runs": "Zamanlanmış çalıştırmalar için proje",
+  "Scheduled triggers need a project": "Zamanlanmış tetikleyiciler bir proje gerektirir",
+  "Create a project before scheduling an agent.": "Bir aracıyı zamanlamadan önce bir proje oluşturun.",
+  "Project: {name}": "Proje: {name}",
+  "Task, asset and project IDs must be whole numbers separated by commas or spaces": "Görev, varlık ve proje kimlikleri virgül veya boşlukla ayrılmış tam sayılar olmalıdır",
+  "Restrict to project IDs": "Proje kimlikleriyle sınırla",
+  "Empty = all projects; when filled, findings and task issues must belong to one of them.": "Boş = tüm projeler; doldurulursa bulgular ve görev sorunları bunlardan birine ait olmalıdır.",
+  "Include task issues": "Görev sorunlarını dahil et",
+  "Also push task issues: failed, timed out, budget exhausted, or paused for target health (Telegram only)": "Ayrıca görev sorunlarını gönder: başarısız, zaman aşımı, bütçe tükendi veya hedef sağlığı nedeniyle duraklatıldı (yalnızca Telegram)",
+  "{count} projects": "{count} proje",
+  "includes task issues": "görev sorunlarını içerir",
+  "No projects yet": "Henüz proje yok"
 }

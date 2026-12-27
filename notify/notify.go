@@ -40,6 +40,10 @@ const (
 const (
 	EventFindingCreated       = "finding_created"
 	EventFindingStatusChanged = "finding_status_changed"
+	// EventTaskIssue is a task-level problem (failed, timed out, budget
+	// exhausted, or paused because its target became unreachable). It is
+	// delivered to Telegram channels only and carries no finding.
+	EventTaskIssue = "task_issue"
 )
 
 // severityRank maps vulnerability severity to comparable ordinals. Unknown

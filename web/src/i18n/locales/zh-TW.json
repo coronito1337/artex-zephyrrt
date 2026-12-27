@@ -3155,5 +3155,17 @@
   "Could not assign the conversation: {error}": "無法指派對話：{error}",
   "Assign to project": "指派到專案",
   "Filter conversations by project": "依專案篩選對話",
-  "All projects": "所有專案"
+  "All projects": "所有專案",
+  "Project for scheduled runs": "排程執行的專案",
+  "Scheduled triggers need a project": "排程觸發器需要專案",
+  "Create a project before scheduling an agent.": "在排程代理前先建立一個專案。",
+  "Project: {name}": "專案：{name}",
+  "Task, asset and project IDs must be whole numbers separated by commas or spaces": "任務、資產和專案 ID 必須是逗號或空格分隔的整數",
+  "Restrict to project IDs": "限制專案 ID",
+  "Empty = all projects; when filled, findings and task issues must belong to one of them.": "留空 = 所有專案；填寫後，漏洞和任務問題必須屬於其中之一。",
+  "Include task issues": "包含任務問題",
+  "Also push task issues: failed, timed out, budget exhausted, or paused for target health (Telegram only)": "同時推送任務問題：失敗、逾時、預算耗盡或因目標健康暫停（僅 Telegram）",
+  "{count} projects": "{count} 個專案",
+  "includes task issues": "包含任務問題",
+  "No projects yet": "尚無專案"
 }

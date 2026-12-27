@@ -818,6 +818,8 @@ export interface AgentTrigger {
   id: number;
   agent_key: string;
   enabled: boolean;
+  project_id?: number | null;
+  project_name?: string;
   interval_sec: number; // scheduled: every N seconds (0 = not scheduled)
   on_finding: boolean; // fires when any task finds a finding
   on_goal_met: boolean; // fires when any task meets a goal
@@ -1437,6 +1439,8 @@ export interface NotificationFilter {
   min_severity?: string; // "" | low | medium | high | critical
   task_ids?: number[]; // empty = no limit; non-empty requires overlap with the vulnerability's task
   asset_ids?: number[]; // empty = no limit; non-empty requires overlap with the vulnerability's anchored assets
+  project_ids?: number[]; // empty = every project; non-empty requires the event's project
+  on_task_issues?: boolean; // also receive task failed/timed out/budget/paused-health alerts (Telegram only)
   vulnclass_include?: string[]; // empty = accept all; non-empty requires the vulnerability type to match any keyword (case-insensitive substring)
   vulnclass_exclude?: string[]; // matching any keyword excludes (exclusion wins over inclusion)
   on_status_change?: boolean; // whether to also receive vulnerability status change events

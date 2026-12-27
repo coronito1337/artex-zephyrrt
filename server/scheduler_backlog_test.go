@@ -61,7 +61,7 @@ func (c *fakeSchedConn) QueryContext(_ context.Context, query string, args []dri
 	switch {
 	case strings.Contains(query, "FROM agent_triggers"):
 		// Column count must match db.triggerCols so Scan accepts the rows.
-		return &fakeSchedRows{cols: make([]string, 22), data: c.store.triggers}, nil
+		return &fakeSchedRows{cols: make([]string, 24), data: c.store.triggers}, nil
 	case strings.Contains(query, "FROM scheduler_state"):
 		key, _ := args[0].Value.(string)
 		rows := &fakeSchedRows{cols: []string{"value"}}
@@ -185,6 +185,7 @@ func TestSchedulerTaskCreateExcludesPreActivationTask(t *testing.T) {
 			"", "", "", "", "", "created",
 			"", nil,
 			nil, nil, nil, nil, activatedAt,
+			nil, "",
 		}},
 		tasks: []fakeSchedTask{{id: 41, createdAt: activatedAt.Add(-time.Second)}},
 	}

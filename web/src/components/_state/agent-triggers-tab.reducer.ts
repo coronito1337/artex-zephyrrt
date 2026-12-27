@@ -4,6 +4,7 @@ import type { AgentTrigger } from "@/lib/types";
 export type TriggerForm = {
   onInterval: boolean;
   intervalSec: string;
+  projectID: string;
   onFinding: boolean;
   onGoalMet: boolean;
   onTaskTimeout: boolean;
@@ -40,6 +41,7 @@ export type AgentTriggersTabAction =
 export const emptyTriggerForm: TriggerForm = {
   onInterval: false,
   intervalSec: "60",
+  projectID: "",
   onFinding: false,
   onGoalMet: false,
   onTaskTimeout: false,
@@ -63,6 +65,7 @@ function formOf(trg: AgentTrigger): TriggerForm {
   return {
     onInterval: trg.interval_sec > 0,
     intervalSec: trg.interval_sec > 0 ? String(trg.interval_sec) : "60",
+    projectID: trg.project_id ? String(trg.project_id) : "",
     onFinding: trg.on_finding,
     onGoalMet: trg.on_goal_met,
     onTaskTimeout: trg.on_task_timeout,

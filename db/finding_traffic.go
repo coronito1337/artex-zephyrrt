@@ -602,10 +602,25 @@ VALUES(NULLIF($1,0),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`, in.TaskID, o
 	// message is lost forever.
 	// A failure here is isolated on a savepoint and does not affect the finding
 	// write (see the function comment), so the return value is ignored.
+	var projectID int64
+	if in.TaskID > 0 {
+		// The project lookup is optional enrichment. Older schema snapshots used by
+		// migration tests may not have tasks.project_id yet; isolate the read so a
+		// missing column cannot abort the finding transaction.
+		if _, err := tx.Exec(`SAVEPOINT finding_project`); err == nil {
+			if err := tx.QueryRow(`SELECT COALESCE(project_id,0) FROM tasks WHERE id=$1`, in.TaskID).Scan(&projectID); err != nil {
+				_, _ = tx.Exec(`ROLLBACK TO SAVEPOINT finding_project`)
+				projectID = 0
+			} else {
+				_, _ = tx.Exec(`RELEASE SAVEPOINT finding_project`)
+			}
+		}
+	}
 	RecordNotificationEventTx(ctx, tx, notify.EventFindingCreated, out.FindingID, notify.Snapshot{
 		Kind:      notify.EventFindingCreated,
 		FindingID: out.FindingID,
 		TaskID:    in.TaskID,
+		ProjectID: projectID,
 		VulnClass: in.VulnClass,
 		Name:      in.Name,
 		Severity:  in.Severity,

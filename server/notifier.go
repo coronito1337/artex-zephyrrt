@@ -464,7 +464,7 @@ func (n *Notifier) renderSingle(ctx context.Context, dl *db.NotificationDelivery
 	if err != nil {
 		return notify.Message{}, err
 	}
-	return notify.Message{Items: []notify.Item{item}, HomeURL: baseURL, Limits: &limits}, nil
+	return notify.Message{Kind: snap.Kind, Items: []notify.Item{item}, HomeURL: baseURL, Limits: &limits}, nil
 }
 
 // renderBatch renders a digest message. Snapshots are parsed one by one — a
@@ -481,6 +481,7 @@ func (n *Notifier) renderSingle(ctx context.Context, dl *db.NotificationDelivery
 func (n *Notifier) renderBatch(ctx context.Context, deliveries []*db.NotificationDelivery, baseURL string, windowMinutes int, limits notify.Limits) (notify.Message, []*db.NotificationDelivery, error) {
 	items := make([]notify.Item, 0, len(deliveries))
 	included := make([]*db.NotificationDelivery, 0, len(deliveries))
+	kind := ""
 	for _, dl := range deliveries {
 		snap, err := parseSnapshot(dl)
 		if err != nil {
@@ -489,6 +490,11 @@ func (n *Notifier) renderBatch(ctx context.Context, deliveries []*db.Notificatio
 			// failed, rather than sneaking it through among the "sent" ones).
 			log.Printf("[notify] skipping unparseable snapshot in digest batch delivery=%d: %v", dl.ID, err)
 			continue
+		}
+		if len(items) == 0 {
+			kind = snap.Kind
+		} else if snap.Kind != kind {
+			kind = "" // mixed finding/issue digest
 		}
 		item, err := n.itemFor(ctx, snap, baseURL)
 		if err != nil {
@@ -501,6 +507,7 @@ func (n *Notifier) renderBatch(ctx context.Context, deliveries []*db.Notificatio
 		return notify.Message{}, nil, fmt.Errorf("all %d deliveries in the digest batch failed to parse", len(deliveries))
 	}
 	return notify.Message{
+		Kind:          kind,
 		Items:         items,
 		Batch:         true,
 		WindowMinutes: windowMinutes,
@@ -512,6 +519,29 @@ func (n *Notifier) renderBatch(ctx context.Context, deliveries []*db.Notificatio
 // itemFor renders an event snapshot into a notification item, also resolving
 // asset names and the detail back-link.
 func (n *Notifier) itemFor(ctx context.Context, snap notify.Snapshot, baseURL string) (notify.Item, error) {
+	if snap.Kind == notify.EventTaskIssue {
+		label := taskIssueLabel(snap.IssueKind)
+		name := strings.TrimSpace(snap.TaskName)
+		if name == "" {
+			name = fmt.Sprintf("Task #%d", snap.TaskID)
+		}
+		reason := strings.TrimSpace(snap.Reason)
+		if snap.ProjectName != "" {
+			reason = "Project: " + snap.ProjectName + " · " + reason
+		}
+		item := notify.Item{
+			Kind:       notify.EventTaskIssue,
+			TaskID:     snap.TaskID,
+			Name:       name,
+			IssueLabel: label,
+			VulnClass:  label,
+			Summary:    reason,
+		}
+		if baseURL != "" && snap.TaskID > 0 {
+			item.DetailURL = fmt.Sprintf("%s/function/tasks/detail?id=%d", baseURL, snap.TaskID)
+		}
+		return item, nil
+	}
 	assets, err := n.pg.NotificationAssetNames(ctx, snap.AssetIDs)
 	if err != nil {
 		// Failing to resolve asset names must not block delivery: missing names is
@@ -535,6 +565,23 @@ func (n *Notifier) itemFor(ctx context.Context, snap notify.Snapshot, baseURL st
 		item.DetailURL = fmt.Sprintf("%s/function/findings/detail?id=%d", baseURL, snap.FindingID)
 	}
 	return item, nil
+}
+
+// taskIssueLabel renders the short label of a task-issue event in alert
+// messages.
+func taskIssueLabel(kind string) string {
+	switch kind {
+	case "failed":
+		return "Failed"
+	case "timeout":
+		return "Timed out"
+	case "budget":
+		return "Run budget exhausted"
+	case "paused_health":
+		return "Paused: target unreachable"
+	default:
+		return "Task issue"
+	}
 }
 
 // takeTokens takes **at most want** tokens from the channel's token bucket and

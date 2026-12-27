@@ -721,6 +721,12 @@ func (s *Server) readTriggerBehavior(agentKey string) triggerBehavior {
 // merging by task / all / none); parallel → run each fire in its own concurrent
 // conversation up to trigger_max_parallel. Distinct agents always run concurrently.
 func (s *Server) StartTriggeredRun(agentKey, title, message string, taskID int64, mergeable bool, taskDesc, taskGoal string) {
+	s.StartTriggeredRunInProject(agentKey, title, message, taskID, mergeable, taskDesc, taskGoal, 0)
+}
+
+// StartTriggeredRunInProject is StartTriggeredRun with a project for a taskless
+// (scheduled) fire. Task-triggered fires always use the source task's project.
+func (s *Server) StartTriggeredRunInProject(agentKey, title, message string, taskID int64, mergeable bool, taskDesc, taskGoal string, scheduledProjectID int64) {
 	if s.m.pg == nil || s.chatAgentRef() == nil {
 		return
 	}
@@ -733,8 +739,8 @@ func (s *Server) StartTriggeredRun(agentKey, title, message string, taskID int64
 	if t, ok := s.m.Task(strconv.FormatInt(taskID, 10)); ok && taskID > 0 {
 		gated = t.targetGate.Load()
 	}
-	// Task-triggered chats inherit the task's project. A taskless interval fire
-	// stays unassigned (legacy) and its project-scoped tools refuse to run.
+	// Task-triggered chats inherit the task's project. A scheduled fire uses the
+	// trigger's project; a legacy scheduled trigger without one stays unassigned.
 	projectID := int64(0)
 	if taskID > 0 {
 		pid, err := s.m.PG().TaskProjectID(context.Background(), taskID)
@@ -743,6 +749,8 @@ func (s *Server) StartTriggeredRun(agentKey, title, message string, taskID int64
 		} else {
 			projectID = pid
 		}
+	} else if scheduledProjectID > 0 {
+		projectID = scheduledProjectID
 	}
 	s.queueMu.Lock()
 	s.triggerCfg[agentKey] = cfg

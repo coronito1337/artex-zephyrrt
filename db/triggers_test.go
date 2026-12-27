@@ -1,6 +1,7 @@
 package db
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -204,5 +205,73 @@ func TestTriggerActivationStampAfterRowLockWait(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("task %d missing from NewTasksSince events %v", task.ID, events)
+	}
+}
+
+func TestTriggerProjectOwnership(t *testing.T) {
+	d, err := Open(testDSN(t))
+	if err != nil {
+		SkipPGUnavailable(t, err)
+	}
+	t.Cleanup(func() { d.Close() })
+	stamp := time.Now().UnixNano()
+	var projectID int64
+	if err := d.QueryRow(`INSERT INTO projects(name,slug,engagement_mode,engagement_stage)
+		VALUES ($1,$2,'grey_box','testing') RETURNING id`,
+		"trigger project", fmt.Sprintf("trigger-project-%d", stamp)).Scan(&projectID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = d.Exec(`DELETE FROM agent_triggers WHERE agent_key=$1`, "trigger-project-agent")
+		_, _ = d.Exec(`DELETE FROM projects WHERE id=$1`, projectID)
+	})
+
+	tr, err := d.CreateTrigger(&AgentTrigger{
+		AgentKey: "trigger-project-agent", Enabled: true, IntervalSec: 60,
+		IntervalMessage: "inspect", ProjectID: &projectID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr.ProjectID == nil || *tr.ProjectID != projectID || tr.ProjectName == "" {
+		t.Fatalf("scheduled trigger = %+v, want project %d", tr, projectID)
+	}
+	legacy, err := d.CreateTrigger(&AgentTrigger{
+		AgentKey: "trigger-project-agent", Enabled: true, IntervalSec: 60, IntervalMessage: "legacy",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacy.ProjectID != nil {
+		t.Fatalf("legacy schedule got a project: %+v", legacy)
+	}
+	if err := d.UpdateTrigger(&AgentTrigger{
+		ID: legacy.ID, Enabled: true, IntervalSec: 60, IntervalMessage: "legacy",
+		ProjectID: &projectID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	trs, err := d.ListTriggersFor("trigger-project-agent")
+	if err != nil || len(trs) != 2 {
+		t.Fatalf("triggers = %+v (%v)", trs, err)
+	}
+	for _, got := range trs {
+		if got.ProjectID == nil || *got.ProjectID != projectID || got.ProjectName == "" {
+			t.Fatalf("trigger after assignment = %+v", got)
+		}
+	}
+
+	// Deleting the project unassigns its schedules instead of deleting them.
+	if err := d.DeleteProject(t.Context(), projectID); err != nil {
+		t.Fatal(err)
+	}
+	trs, err = d.ListTriggersFor("trigger-project-agent")
+	if err != nil || len(trs) != 2 {
+		t.Fatalf("triggers after project delete = %+v (%v)", trs, err)
+	}
+	for _, got := range trs {
+		if got.ProjectID != nil {
+			t.Fatalf("trigger kept a deleted project: %+v", got)
+		}
 	}
 }
