@@ -63,6 +63,19 @@ export function CompanySwitcher() {
 
   const active = companyId === null ? null : (companies.find((c) => c.id === companyId) ?? null);
 
+  // After a reset or company deletion the persisted company id/name can be
+  // stale. Trust the loaded row: refresh the label, and fall back to "all" when
+  // the company no longer exists.
+  React.useEffect(() => {
+    if (companies.length === 0) return;
+    if (companyId === null) return;
+    if (!active) {
+      setCompany(null);
+      return;
+    }
+    if (active.name !== companyName) setCompany(active.id, active.name);
+  }, [active, companies.length, companyId, companyName, setCompany]);
+
   const select = (id: number | null, name = "") => {
     setCompany(id, name);
     setOpen(false);
@@ -92,7 +105,9 @@ export function CompanySwitcher() {
                 </div>
               )}
               <div className="grid flex-1 text-start leading-tight">
-                <span className="truncate font-medium text-[13px]">{companyName || t("All companies")}</span>
+                <span className="truncate font-medium text-[13px]">
+                  {active?.name ?? (companyId === null ? t("All companies") : companyName || t("All companies"))}
+                </span>
                 <span className="truncate text-muted-foreground text-[11px] group-data-[collapsible=icon]:hidden">
                   {companyId === null
                     ? t("Every target in view")
