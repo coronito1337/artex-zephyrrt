@@ -296,7 +296,7 @@ function ScopeTab({ pid }: { pid: number }) {
           <Field label="Kind">
             <NativeSelect value={kind} onChange={(e) => setKind(e.target.value)}>
               <NativeSelectOption value="domain">domain</NativeSelectOption>
-              <NativeSelectOption value="url">url (exact)</NativeSelectOption>
+              <NativeSelectOption value="url">url</NativeSelectOption>
               <NativeSelectOption value="ip">ip</NativeSelectOption>
               <NativeSelectOption value="cidr">cidr</NativeSelectOption>
               <NativeSelectOption value="keyword">keyword</NativeSelectOption>
@@ -591,7 +591,7 @@ function CandidatesTab({ pid }: { pid: number }) {
           <Field label="Kind">
             <NativeSelect value={kind} onChange={(e) => setKind(e.target.value)}>
               <NativeSelectOption value="domain">domain</NativeSelectOption>
-              <NativeSelectOption value="url">url (exact)</NativeSelectOption>
+              <NativeSelectOption value="url">url</NativeSelectOption>
               <NativeSelectOption value="ip">ip</NativeSelectOption>
               <NativeSelectOption value="cidr">cidr</NativeSelectOption>
             </NativeSelect>
