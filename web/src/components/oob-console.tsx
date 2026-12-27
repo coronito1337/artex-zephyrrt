@@ -13,15 +13,7 @@ type ControlFrame = { type?: string; state?: string };
 // ConsoleOverlay is the guarded xterm-style viewer/typing surface for a live OOB
 // shell session. It only renders the WebSocket stream; the attach ticket and all
 // scope/RoE/window checks happen server-side before the ws_url is issued.
-export function OOBConsoleOverlay({
-  wsUrl,
-  title,
-  onClose,
-}: {
-  wsUrl: string;
-  title: string;
-  onClose: () => void;
-}) {
+export function OOBConsoleOverlay({ wsUrl, title, onClose }: { wsUrl: string; title: string; onClose: () => void }) {
   const [out, setOut] = React.useState("");
   const [status, setStatus] = React.useState("connecting");
   const [line, setLine] = React.useState("");

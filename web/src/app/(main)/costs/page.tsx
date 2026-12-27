@@ -311,7 +311,7 @@ export default function CostsPage() {
     <div className="flex flex-1 flex-col gap-4 pb-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Costs</h1>
+          <h1 className="text-base font-semibold tracking-tight">Costs</h1>
           <p className="max-w-3xl text-sm text-muted-foreground">
             LLM spend in USD from the live usage ledger, split by model, project, department and activity.
           </p>
@@ -336,45 +336,41 @@ export default function CostsPage() {
         </Card>
       )}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Card className="gap-1">
-          <CardHeader className="pb-0">
-            <div className="text-[10px] text-muted-foreground">Total spend</div>
-            <div className="text-2xl font-semibold tabular-nums">{summary ? fmtUSD(summary.total.cost_usd) : "—"}</div>
-          </CardHeader>
-          <CardContent className="text-[10px] text-muted-foreground">
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[10px] border border-border bg-border lg:grid-cols-4">
+        <div className="bg-card p-3">
+          <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Total spend</div>
+          <div className="mt-1 text-xl font-semibold tabular-nums">
+            {summary ? fmtUSD(summary.total.cost_usd) : "—"}
+          </div>
+          <div className="mt-0.5 text-[10px] text-muted-foreground">
             {loading ? "Loading…" : `${summary?.total.calls.toLocaleString() ?? 0} LLM calls`}
-          </CardContent>
-        </Card>
-        <Card className="gap-1">
-          <CardHeader className="pb-0">
-            <div className="text-[10px] text-muted-foreground">Tokens</div>
-            <div className="text-2xl font-semibold tabular-nums">
-              {summary ? formatTokens(summary.total.input_tokens + summary.total.output_tokens) : "—"}
-            </div>
-          </CardHeader>
-          <CardContent className="text-[10px] text-muted-foreground">
+          </div>
+        </div>
+        <div className="bg-card p-3">
+          <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Tokens</div>
+          <div className="mt-1 text-xl font-semibold tabular-nums">
+            {summary ? formatTokens(summary.total.input_tokens + summary.total.output_tokens) : "—"}
+          </div>
+          <div className="mt-0.5 text-[10px] text-muted-foreground">
             {summary ? `${formatTokens(summary.total.cache_read_tokens)} cache read` : ""}
-          </CardContent>
-        </Card>
-        <Card className="gap-1">
-          <CardHeader className="pb-0">
-            <div className="text-[10px] text-muted-foreground">Tasks with spend</div>
-            <div className="text-2xl font-semibold tabular-nums">{summary ? summary.total.tasks.toLocaleString() : "—"}</div>
-          </CardHeader>
-          <CardContent className="text-[10px] text-muted-foreground">
+          </div>
+        </div>
+        <div className="bg-card p-3">
+          <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Tasks with spend</div>
+          <div className="mt-1 text-xl font-semibold tabular-nums">
+            {summary ? summary.total.tasks.toLocaleString() : "—"}
+          </div>
+          <div className="mt-0.5 text-[10px] text-muted-foreground">
             {summary ? `${summary.by_project.length} project bucket(s)` : ""}
-          </CardContent>
-        </Card>
-        <Card className="gap-1">
-          <CardHeader className="pb-0">
-            <div className="text-[10px] text-muted-foreground">Average / call</div>
-            <div className="text-2xl font-semibold tabular-nums">
-              {summary && summary.total.calls > 0 ? fmtUSD(summary.total.cost_usd / summary.total.calls) : "—"}
-            </div>
-          </CardHeader>
-          <CardContent className="text-[10px] text-muted-foreground">USD · all priced profiles</CardContent>
-        </Card>
+          </div>
+        </div>
+        <div className="bg-card p-3">
+          <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Average / call</div>
+          <div className="mt-1 text-xl font-semibold tabular-nums">
+            {summary && summary.total.calls > 0 ? fmtUSD(summary.total.cost_usd / summary.total.calls) : "—"}
+          </div>
+          <div className="mt-0.5 text-[10px] text-muted-foreground">USD · all priced profiles</div>
+        </div>
       </div>
 
       <Card>
@@ -393,7 +389,14 @@ export default function CostsPage() {
             <ChartContainer config={costChartConfig} className="h-[220px] w-full">
               <BarChart data={chartData} margin={{ top: 4, right: 4, bottom: 0, left: 0 }} maxBarSize={42}>
                 <CartesianGrid vertical={false} />
-                <XAxis dataKey="date" tickLine={false} axisLine={false} tick={{ fontSize: 10 }} tickMargin={6} interval="preserveStartEnd" />
+                <XAxis
+                  dataKey="date"
+                  tickLine={false}
+                  axisLine={false}
+                  tick={{ fontSize: 10 }}
+                  tickMargin={6}
+                  interval="preserveStartEnd"
+                />
                 <YAxis
                   tickFormatter={(v) => `$${Number(v).toFixed(Number(v) < 1 ? 2 : 0)}`}
                   tickLine={false}
@@ -429,7 +432,10 @@ export default function CostsPage() {
         <BreakdownCard title="Spend by project" description="Project = engagement boundary.">
           <ProjectTable rows={summary?.by_project ?? []} />
         </BreakdownCard>
-        <BreakdownCard title="Spend by company" description="Company = department; attribution comes from the task's company link.">
+        <BreakdownCard
+          title="Spend by company"
+          description="Company = department; attribution comes from the task's company link."
+        >
           <CompanyTable rows={summary?.by_company ?? []} />
         </BreakdownCard>
         <BreakdownCard title="Spend by activity" description="Planner, worker, judge, compactor and other agent lanes.">

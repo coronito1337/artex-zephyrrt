@@ -4,7 +4,16 @@ import * as React from "react";
 
 import { useRouter } from "next/navigation";
 
-import { DownloadIcon, EyeIcon, FolderOpenIcon, Maximize2Icon, Minimize2Icon, PackageSearchIcon, RefreshCwIcon, SearchIcon } from "lucide-react";
+import {
+  DownloadIcon,
+  EyeIcon,
+  FolderOpenIcon,
+  Maximize2Icon,
+  Minimize2Icon,
+  PackageSearchIcon,
+  RefreshCwIcon,
+  SearchIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -113,7 +122,12 @@ export function LootView({
     try {
       const file = await api.workspaceRead(entry.path);
       if (file.binary) {
-        setPreview({ path: entry.path, name: entry.name, state: "none", reason: t("Binary file; download to inspect.") });
+        setPreview({
+          path: entry.path,
+          name: entry.name,
+          state: "none",
+          reason: t("Binary file; download to inspect."),
+        });
       } else if (file.too_large) {
         setPreview({
           path: entry.path,
@@ -232,9 +246,7 @@ export function LootView({
                     </td>
                   )}
                   <td className="p-1.5 text-right tabular-nums">{formatBytes(e.size)}</td>
-                  <td className="whitespace-nowrap p-1.5 text-muted-foreground">
-                    {formatShortDateTime(e.mtime)}
-                  </td>
+                  <td className="whitespace-nowrap p-1.5 text-muted-foreground">{formatShortDateTime(e.mtime)}</td>
                   <td className="flex flex-wrap gap-1 p-1.5">
                     <Button size="sm" variant="outline" onClick={() => void view(e)}>
                       <EyeIcon className="size-3.5" /> {t("View")}
@@ -299,9 +311,7 @@ export function LootView({
                 size="sm"
                 variant="outline"
                 onClick={() =>
-                  api
-                    .workspaceDownload(preview.path)
-                    .catch((e) => toast.error(String((e as Error)?.message ?? e)))
+                  api.workspaceDownload(preview.path).catch((e) => toast.error(String((e as Error)?.message ?? e)))
                 }
               >
                 <DownloadIcon className="size-4" /> {t("Download")}

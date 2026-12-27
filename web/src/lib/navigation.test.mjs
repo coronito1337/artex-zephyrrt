@@ -109,6 +109,6 @@ test("the user navigation uses logical alignment utilities", () => {
   );
   const physicalUtilities = navUser.match(/\b(?:ml|mr)-[^\s"']+|\btext-(?:left|right)\b/g) ?? [];
   assert.deepEqual(physicalUtilities, []);
-  assert.equal(navUser.match(/\bms-auto\b/g)?.length, 1);
+  assert.equal(navUser.match(/\bms-auto\b/g)?.length, 2);
   assert.equal(navUser.match(/\btext-start\b/g)?.length, 3);
 });

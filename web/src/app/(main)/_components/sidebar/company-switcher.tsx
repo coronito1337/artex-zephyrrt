@@ -77,23 +77,23 @@ export function CompanySwitcher() {
             <SidebarMenuButton
               size="lg"
               aria-label={t("Switch company")}
-              className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+              className="h-9 rounded-[8px] p-1.5 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:p-1"
             >
               {active ? (
-                <Avatar className="size-8 shrink-0 rounded-md">
+                <Avatar className="size-6 shrink-0 rounded-[6px]">
                   {active.logo ? <AvatarImage src={active.logo} alt={active.name} /> : null}
                   <AvatarFallback className="rounded-md text-xs">
                     {(active.name.trim()[0] ?? "?").toUpperCase()}
                   </AvatarFallback>
                 </Avatar>
               ) : (
-                <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-sidebar-accent">
+                <div className="flex size-6 shrink-0 items-center justify-center rounded-[6px] bg-sidebar-accent">
                   <LayersIcon className="size-4" />
                 </div>
               )}
               <div className="grid flex-1 text-start leading-tight">
-                <span className="truncate font-medium text-sm">{companyName || t("All companies")}</span>
-                <span className="truncate text-muted-foreground text-xs">
+                <span className="truncate font-medium text-[13px]">{companyName || t("All companies")}</span>
+                <span className="truncate text-muted-foreground text-[11px] group-data-[collapsible=icon]:hidden">
                   {companyId === null
                     ? t("Every target in view")
                     : active

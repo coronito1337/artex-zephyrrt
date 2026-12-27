@@ -739,7 +739,7 @@ export default function FindingsPage() {
     <div className="flex flex-1 flex-col gap-4 md:gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t("Findings")}</h1>
+          <h1 className="text-base font-semibold tracking-tight">{t("Findings")}</h1>
           <p className="text-muted-foreground text-sm">{t("Cross-task vulnerability overview")}</p>
         </div>
         <Tabs
@@ -758,19 +758,19 @@ export default function FindingsPage() {
         </Tabs>
       </div>
       <div className="flex flex-1 flex-col gap-4 md:gap-6">
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-8">
+        <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[10px] border border-border bg-border sm:grid-cols-4 lg:grid-cols-8">
           {statCards.map((stat) => {
             const StatIcon = stat.icon;
             return (
-              <Card key={stat.label} className="gap-1 py-4">
-                <CardHeader className="px-4">
-                  <CardDescription>{stat.label}</CardDescription>
-                  <CardTitle className={cn("flex items-center gap-2 text-2xl tabular-nums", stat.tone)}>
-                    <StatIcon className="size-5" aria-hidden="true" />
-                    {statsLoaded ? stat.value : "—"}
-                  </CardTitle>
-                </CardHeader>
-              </Card>
+              <div key={stat.label} className="flex flex-col gap-1 bg-card px-3 py-2.5">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                  {stat.label}
+                </span>
+                <span className={cn("flex items-center gap-1.5 text-lg font-semibold tabular-nums", stat.tone)}>
+                  <StatIcon className="size-4" aria-hidden="true" />
+                  {statsLoaded ? stat.value : "—"}
+                </span>
+              </div>
             );
           })}
         </div>

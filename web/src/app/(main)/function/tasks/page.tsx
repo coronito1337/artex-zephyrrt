@@ -3468,7 +3468,9 @@ function CreateTaskSheet({
                 ))}
               </NativeSelect>
               <FieldDescription>
-                {t("Attach the task to a project so its findings, report and LLM spend are attributed to that engagement.")}
+                {t(
+                  "Attach the task to a project so its findings, report and LLM spend are attributed to that engagement.",
+                )}
               </FieldDescription>
             </Field>
             <Field>

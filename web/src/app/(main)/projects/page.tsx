@@ -4,11 +4,11 @@ import * as React from "react";
 
 import { toast } from "sonner";
 
+import { LootView } from "@/components/loot-view";
+import { OOBConsoleOverlay } from "@/components/oob-console";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { LootView } from "@/components/loot-view";
-import { OOBConsoleOverlay } from "@/components/oob-console";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { apiFetch, errorMessage } from "@/lib/api-fetch";
@@ -203,7 +203,11 @@ function EngagementTab({ pid, onChanged }: { pid: number; onChanged: () => void 
             <Input type="number" value={retention} onChange={(e) => setRetention(e.target.value)} />
           </Field>
           <Field label="Authorization reference">
-            <Input value={authRef} onChange={(e) => setAuthRef(e.target.value)} placeholder="SOW / ticket / letter ref" />
+            <Input
+              value={authRef}
+              onChange={(e) => setAuthRef(e.target.value)}
+              placeholder="SOW / ticket / letter ref"
+            />
           </Field>
           <Field label="Window start (local time)">
             <Input type="datetime-local" value={windowStart} onChange={(e) => setWindowStart(e.target.value)} />
@@ -299,7 +303,11 @@ function ScopeTab({ pid }: { pid: number }) {
             </NativeSelect>
           </Field>
           <Field label="Value">
-            <Input value={raw} onChange={(e) => setRaw(e.target.value)} placeholder="example.com / 10.0.0.5 / 10.0.0.0/24" />
+            <Input
+              value={raw}
+              onChange={(e) => setRaw(e.target.value)}
+              placeholder="example.com / 10.0.0.5 / 10.0.0.0/24"
+            />
           </Field>
           <Field label="Reason">
             <Input value={reason} onChange={(e) => setReason(e.target.value)} />
@@ -395,7 +403,11 @@ function CandidatesTab({ pid }: { pid: number }) {
     try {
       await api(`/projects/${pid}/candidates/${cid}/${action}`, {
         method: "POST",
-        body: JSON.stringify({ note: note || undefined, exclude, reason: exclude ? note || "operator rejection" : undefined }),
+        body: JSON.stringify({
+          note: note || undefined,
+          exclude,
+          reason: exclude ? note || "operator rejection" : undefined,
+        }),
       });
       toast.success(`${action}d candidate`);
       await load();
@@ -456,7 +468,11 @@ function CandidatesTab({ pid }: { pid: number }) {
                     <td className="p-1 font-mono">{c.value}</td>
                     <td className="p-1">{c.source}</td>
                     <td className="p-1">
-                      <Badge variant={c.status === "approved" ? "default" : c.status === "rejected" ? "destructive" : "outline"}>
+                      <Badge
+                        variant={
+                          c.status === "approved" ? "default" : c.status === "rejected" ? "destructive" : "outline"
+                        }
+                      >
                         {c.status}
                       </Badge>
                     </td>
@@ -762,7 +778,11 @@ function OOBTab({ pid }: { pid: number }) {
             <Input value={probeLabel} onChange={(e) => setProbeLabel(e.target.value)} placeholder="ssrf-login" />
           </Field>
           <Field label="Payload class">
-            <Input value={probeClass} onChange={(e) => setProbeClass(e.target.value)} placeholder="http / dns / smtp / reverse_shell" />
+            <Input
+              value={probeClass}
+              onChange={(e) => setProbeClass(e.target.value)}
+              placeholder="http / dns / smtp / reverse_shell"
+            />
           </Field>
           <Field label="Target">
             <Input value={probeTarget} onChange={(e) => setProbeTarget(e.target.value)} />
@@ -868,7 +888,11 @@ function OOBTab({ pid }: { pid: number }) {
               value={filterProto}
               onChange={(e) => setFilterProto(e.target.value)}
             />
-            <Button size="sm" variant="outline" onClick={() => loadInteractions().catch((e) => toast.error(errText(e)))}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => loadInteractions().catch((e) => toast.error(errText(e)))}
+            >
               Refresh
             </Button>
           </div>
@@ -1186,7 +1210,7 @@ function SessionsTab({
                   return (
                     <tr key={String(p.id)} className="border-b align-top">
                       <td className="whitespace-nowrap p-1">
-                        {p.task_id ? taskLabel.get(Number(p.task_id)) ?? `#${p.task_id}` : "unattributed"}
+                        {p.task_id ? (taskLabel.get(Number(p.task_id)) ?? `#${p.task_id}`) : "unattributed"}
                       </td>
                       <td className="p-1 font-mono">{callbacks.length ? callbacks.join(", ") : host || "—"}</td>
                       <td className="p-1">
@@ -1235,8 +1259,8 @@ function SessionsTab({
             </NativeSelect>
           </Field>
           <label className="flex items-center gap-1">
-            <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />
-            I confirm interactive attach is authorized (RoE / window / scope)
+            <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />I confirm
+            interactive attach is authorized (RoE / window / scope)
           </label>
           <label className="flex items-center gap-1">
             <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} />
@@ -1281,7 +1305,11 @@ function SessionsTab({
                       {shortId(s.id)} {s.pinned && <Badge variant="default">pinned</Badge>}
                     </td>
                     <td className="p-1 whitespace-nowrap">
-                      {s.task_id ? taskLabel.get(Number(s.task_id)) ?? `#${s.task_id}` : <span className="text-muted-foreground">unattributed</span>}
+                      {s.task_id ? (
+                        (taskLabel.get(Number(s.task_id)) ?? `#${s.task_id}`)
+                      ) : (
+                        <span className="text-muted-foreground">unattributed</span>
+                      )}
                     </td>
                     <td className="p-1">
                       <Badge variant={s.state === "live" || s.state === "detached" ? "default" : "outline"}>
@@ -1389,8 +1417,8 @@ function SessionsTab({
                 {claimId === q.id && (
                   <div className="mt-2 flex flex-col gap-2 border-t pt-2">
                     <p className="text-muted-foreground">
-                      Claiming binds this session to the task that owns a probe in this project. Pick the task/probe that
-                      will do the connection back; quarantine sessions are invisible to all projects until claimed.
+                      Claiming binds this session to the task that owns a probe in this project. Pick the task/probe
+                      that will do the connection back; quarantine sessions are invisible to all projects until claimed.
                     </p>
                     <div className="flex flex-wrap items-end gap-2">
                       <Field label="Task / probe">
@@ -1678,7 +1706,7 @@ export default function ProjectsPage() {
   return (
     <div className="flex flex-1 flex-col gap-3">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">Projects</h1>
+        <h1 className="text-base font-semibold tracking-tight">Projects</h1>
         <p className="text-muted-foreground text-sm">
           Projects are the isolation boundary. Scope, OOB data, findings and credentials are never shared between
           projects.
@@ -1762,8 +1790,10 @@ export default function ProjectsPage() {
                       setSelectedId(p.id);
                       setTab("overview");
                     }}
-                    className={`flex items-center gap-2 rounded border px-2 py-1.5 text-left text-xs ${
-                      selectedId === p.id ? "border-primary bg-primary/10" : "hover:bg-muted/50"
+                    className={`flex items-center gap-2 rounded-[8px] border px-2 py-1.5 text-left text-xs transition-colors ${
+                      selectedId === p.id
+                        ? "border-[var(--zephyr-ice)]/40 bg-accent"
+                        : "border-transparent hover:bg-accent/60"
                     }`}
                   >
                     <span className="flex-1">
@@ -1820,12 +1850,7 @@ export default function ProjectsPage() {
 
               <div className="flex flex-wrap gap-1">
                 {tabs.map(([key, label]) => (
-                  <Button
-                    key={key}
-                    size="sm"
-                    variant={tab === key ? "default" : "outline"}
-                    onClick={() => setTab(key)}
-                  >
+                  <Button key={key} size="sm" variant={tab === key ? "default" : "outline"} onClick={() => setTab(key)}>
                     {label}
                   </Button>
                 ))}
@@ -1847,7 +1872,8 @@ export default function ProjectsPage() {
                       <ul className="list-disc pl-4 text-xs">
                         {(detail?.endpoints ?? []).map((ep: Json) => (
                           <li key={ep.id}>
-                            <span className="font-mono">{ep.domain}</span> ({ep.status}, node {ep.node_name || ep.node_id})
+                            <span className="font-mono">{ep.domain}</span> ({ep.status}, node{" "}
+                            {ep.node_name || ep.node_id})
                           </li>
                         ))}
                       </ul>
@@ -1862,7 +1888,9 @@ export default function ProjectsPage() {
                   </Panel>
                 </div>
               )}
-              {tab === "engagement" && <EngagementTab pid={project.id} onChanged={() => refreshSelected().catch(() => undefined)} />}
+              {tab === "engagement" && (
+                <EngagementTab pid={project.id} onChanged={() => refreshSelected().catch(() => undefined)} />
+              )}
               {tab === "scope" && <ScopeTab pid={project.id} />}
               {tab === "discovery" && <CandidatesTab pid={project.id} />}
               {tab === "oob" && <OOBTab pid={project.id} />}

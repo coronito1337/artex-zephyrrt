@@ -5,36 +5,62 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 
-test("a malformed font cookie does not discard other preferences at boot", () => {
+function runBoot(cookie = "") {
   const attributes = new Map();
+  const classes = new Set();
   const documentElement = {
-    classList: { toggle: () => undefined },
+    classList: {
+      toggle: (name, value) => (value ? classes.add(name) : classes.delete(name)),
+    },
     style: {},
     setAttribute: (name, value) => attributes.set(name, value),
   };
   runInNewContext(ThemeBootScript().props.dangerouslySetInnerHTML.__html, {
-    document: { documentElement, cookie: "theme_mode=dark; font=%; content_layout=%63entered" },
+    document: { documentElement, cookie },
+    console,
   });
+  return { attributes, classes, documentElement };
+}
+
+test("boot defaults to dark when no theme is saved", () => {
+  const { attributes, classes, documentElement } = runBoot("");
+  assert.equal(PREFERENCE_DEFAULTS.theme_mode, "dark");
   assert.equal(attributes.get("data-theme-mode"), "dark");
-  assert.equal(attributes.get("data-font"), PREFERENCE_DEFAULTS.font);
-  assert.equal(attributes.get("data-content-layout"), "centered");
+  assert.equal(classes.has("dark"), true);
   assert.equal(documentElement.style.colorScheme, "dark");
 });
 
-test("missing and retired presets restore the initial preference in the DOM and the store", () => {
+test("a saved light theme boots light and legacy layout/font cookies are ignored", () => {
+  const { attributes, classes, documentElement } = runBoot("theme_mode=light; font=%; content_layout=centered");
+  assert.equal(attributes.get("data-theme-mode"), "light");
+  assert.equal(classes.has("dark"), false);
+  assert.equal(documentElement.style.colorScheme, "light");
+  assert.equal(attributes.has("data-font"), false);
+  assert.equal(attributes.has("data-content-layout"), false);
+});
+
+test("unknown saved themes fall back to dark", () => {
+  for (const cookie of ["theme_mode=system", "theme_mode=neon", "theme_mode="]) {
+    const { attributes, classes } = runBoot(cookie);
+    assert.equal(attributes.get("data-theme-mode"), "dark");
+    assert.equal(classes.has("dark"), true);
+  }
+});
+
+test("retired and missing preferences restore the fallback in the DOM", () => {
   for (const raw of [null, "", "retired"]) {
-    const attributes = new Map([["data-theme-preset", raw]]);
+    const attributes = new Map([["data-theme-mode", raw]]);
     const root = {
       getAttribute: (name) => attributes.get(name) ?? null,
       setAttribute: (name, value) => attributes.set(name, value),
     };
-    const preset = readPreferenceAttribute(root, "data-theme-preset", ["default", "neon"], "neon");
-    assert.equal(preset, "neon");
-    assert.equal(attributes.get("data-theme-preset"), preset);
+    const mode = readPreferenceAttribute(root, "data-theme-mode", ["dark", "light"], "dark");
+    assert.equal(mode, "dark");
+    assert.equal(attributes.get("data-theme-mode"), "dark");
   }
 });
 
 test("valid persisted choices take precedence without rewriting the DOM", () => {
-  const root = { getAttribute: () => "system", setAttribute: () => assert.fail("unexpected write") };
-  assert.equal(readPreferenceAttribute(root, "data-theme-mode", ["light", "dark", "system"], "light"), "system");
+  const root = { getAttribute: () => "light", setAttribute: () => assert.fail("unexpected write") };
+  assert.equal(readPreferenceAttribute(root, "data-theme-mode", ["dark", "light"], "dark"), "light");
 });

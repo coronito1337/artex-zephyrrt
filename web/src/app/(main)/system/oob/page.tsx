@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-
 import { apiFetch, errorMessage } from "@/lib/api-fetch";
 
 type Json = Record<string, any>;
@@ -473,8 +472,8 @@ export default function OOBNodesPage() {
             </div>
           ) : (
             <p className="text-muted-foreground text-xs">
-              Uses each project&apos;s OOB node and an enabled interactive TCP/TLS listener; sessions are attributed to the
-              task automatically.
+              Uses each project&apos;s OOB node and an enabled interactive TCP/TLS listener; sessions are attributed to
+              the task automatically.
             </p>
           )}
 
@@ -483,8 +482,8 @@ export default function OOBNodesPage() {
               {savingDefaults ? "Saving…" : "Save defaults"}
             </Button>
             <span className="text-xs text-muted-foreground">
-              Interactsh carries HTTP/DNS OOB callbacks only. Raw TCP/TLS reverse shells need a node listener or a custom
-              endpoint.
+              Interactsh carries HTTP/DNS OOB callbacks only. Raw TCP/TLS reverse shells need a node listener or a
+              custom endpoint.
             </span>
           </div>
         </CardContent>
@@ -504,11 +503,17 @@ export default function OOBNodesPage() {
                 <Field label="Kind">
                   <NativeSelect value={kind} onChange={(e) => setKind(e.target.value)}>
                     <NativeSelectOption value="artex_node">artex_node</NativeSelectOption>
-                    <NativeSelectOption value="interactsh">interactsh (stored only — use the Interactsh defaults above)</NativeSelectOption>
+                    <NativeSelectOption value="interactsh">
+                      interactsh (stored only — use the Interactsh defaults above)
+                    </NativeSelectOption>
                   </NativeSelect>
                 </Field>
                 <Field label="Admin API URL">
-                  <Input value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} placeholder="http://127.0.0.1:8787" />
+                  <Input
+                    value={apiUrl}
+                    onChange={(e) => setApiUrl(e.target.value)}
+                    placeholder="http://127.0.0.1:8787"
+                  />
                 </Field>
                 <Field label="Base OOB domain">
                   <Input value={baseDomain} onChange={(e) => setBaseDomain(e.target.value)} placeholder="oob.local" />
@@ -588,9 +593,7 @@ export default function OOBNodesPage() {
         <div className="flex min-w-0 flex-col gap-3">
           <Card>
             <CardHeader className="py-3">
-              <CardTitle className="text-sm">
-                {selected ? `Node: ${selected.name} — listeners` : "Listeners"}
-              </CardTitle>
+              <CardTitle className="text-sm">{selected ? `Node: ${selected.name} — listeners` : "Listeners"}</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-2 text-sm">
               {!selected ? (
@@ -598,13 +601,19 @@ export default function OOBNodesPage() {
               ) : selected.kind !== "artex_node" ? (
                 <p className="text-xs text-muted-foreground">
                   Interactsh project nodes are stored for reference but not polled in this build. Use the default
-                  Interactsh settings above for OOB callbacks, or an artex_node for project endpoints and shell sessions.
+                  Interactsh settings above for OOB callbacks, or an artex_node for project endpoints and shell
+                  sessions.
                 </p>
               ) : (
                 <>
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <span className="text-muted-foreground">Terminate all sessions on port:</span>
-                    <Input className="h-7 w-24" value={termPort} onChange={(e) => setTermPort(e.target.value)} placeholder="any" />
+                    <Input
+                      className="h-7 w-24"
+                      value={termPort}
+                      onChange={(e) => setTermPort(e.target.value)}
+                      placeholder="any"
+                    />
                     <Button size="sm" variant="outline" onClick={() => terminateNodeSessions(selected.id)}>
                       Terminate
                     </Button>
@@ -711,7 +720,11 @@ export default function OOBNodesPage() {
                               {r.status ?? "-"} {r.status_detail ? `(${r.status_detail})` : ""}
                             </td>
                             <td className="p-1">
-                              <Button size="sm" variant="outline" onClick={() => setRows((p) => p.filter((_, i) => i !== idx))}>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setRows((p) => p.filter((_, i) => i !== idx))}
+                              >
                                 Remove
                               </Button>
                             </td>
@@ -721,8 +734,8 @@ export default function OOBNodesPage() {
                     </table>
                   </div>
                   <p className="text-muted-foreground text-xs">
-                    Interactive listeners must be TCP with mode raw_tcp or tls. Toggling interactive forces that constraint.
-                    Changes are pushed to the running node immediately and reported statuses are stored.
+                    Interactive listeners must be TCP with mode raw_tcp or tls. Toggling interactive forces that
+                    constraint. Changes are pushed to the running node immediately and reported statuses are stored.
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <Button size="sm" variant="outline" onClick={addRow}>

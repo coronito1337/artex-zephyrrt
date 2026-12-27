@@ -239,9 +239,7 @@ export function ReverseShellTab({ taskId }: { taskId: string }) {
             ? t(
                 "The probe is bound to this task, so a callback carrying the sentinel or SNI is attributed to it with no claim step.",
               )
-            : t(
-                "This is a custom external endpoint; ARTEX does not track sessions on a listener it does not host.",
-              )}
+            : t("This is a custom external endpoint; ARTEX does not track sessions on a listener it does not host.")}
         </p>
       </div>
 

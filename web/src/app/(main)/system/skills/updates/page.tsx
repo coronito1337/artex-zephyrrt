@@ -126,7 +126,10 @@ export default function SkillUpdatesPage() {
   }, []);
 
   const loadSources = React.useCallback(async () => {
-    const [s, c] = await Promise.all([api<Json>("/skills/refresh/sources"), api<Json>("/skills/refresh/sources/catalog")]);
+    const [s, c] = await Promise.all([
+      api<Json>("/skills/refresh/sources"),
+      api<Json>("/skills/refresh/sources/catalog"),
+    ]);
     setSources(s.sources ?? []);
     setCatalog(c.catalog ?? []);
   }, []);
@@ -376,7 +379,8 @@ export default function SkillUpdatesPage() {
 
   async function rollback(rev: number) {
     if (!revSkill || typeof window === "undefined") return;
-    if (!window.confirm(`Restore ${revSkill} to version ${rev}? The current file is saved as a new version first.`)) return;
+    if (!window.confirm(`Restore ${revSkill} to version ${rev}? The current file is saved as a new version first.`))
+      return;
     try {
       const result = await api<Json>(`/skills/${encodeURIComponent(revSkill)}/rollback`, {
         method: "POST",
@@ -409,7 +413,9 @@ export default function SkillUpdatesPage() {
             <div>
               <CardTitle className="text-sm">Automatic checks</CardTitle>
               <CardDescription>
-                {enabled ? "Sources are checked on a schedule." : "Automatic checks are off. You can still run a manual check."}
+                {enabled
+                  ? "Sources are checked on a schedule."
+                  : "Automatic checks are off. You can still run a manual check."}
               </CardDescription>
             </div>
             <Badge variant={enabled ? "default" : "outline"}>{enabled ? "On" : "Off"}</Badge>
@@ -561,7 +567,9 @@ export default function SkillUpdatesPage() {
         </CardHeader>
         <CardContent className="flex flex-col gap-2 text-sm">
           {proposals.length === 0 ? (
-            <p className="text-xs text-muted-foreground">Nothing waiting. Run a check when you want fresh suggestions.</p>
+            <p className="text-xs text-muted-foreground">
+              Nothing waiting. Run a check when you want fresh suggestions.
+            </p>
           ) : (
             proposals.map((p) => (
               <div key={p.id} className="rounded-md border p-3">
@@ -594,7 +602,11 @@ export default function SkillUpdatesPage() {
                         <Button size="sm" variant="outline" onClick={() => setSelectedProposal(null)}>
                           Close
                         </Button>
-                        <Button size="sm" onClick={() => approveProposal(Number(p.id))} disabled={!selectedProposal.base_valid}>
+                        <Button
+                          size="sm"
+                          onClick={() => approveProposal(Number(p.id))}
+                          disabled={!selectedProposal.base_valid}
+                        >
                           Approve
                         </Button>
                         <Button size="sm" variant="outline" onClick={() => rejectProposal(Number(p.id))}>
@@ -665,7 +677,10 @@ export default function SkillUpdatesPage() {
               </div>
               <div className="grid grid-cols-1 gap-2 md:grid-cols-4">
                 <Field label="Name">
-                  <Input value={String(sourceForm.name ?? "")} onChange={(e) => setSourceForm((f) => ({ ...f, name: e.target.value }))} />
+                  <Input
+                    value={String(sourceForm.name ?? "")}
+                    onChange={(e) => setSourceForm((f) => ({ ...f, name: e.target.value }))}
+                  />
                 </Field>
                 <Field label="URL">
                   <Input
@@ -675,7 +690,10 @@ export default function SkillUpdatesPage() {
                   />
                 </Field>
                 <Field label="Type">
-                  <NativeSelect value={String(sourceForm.kind ?? "rss")} onChange={(e) => setSourceForm((f) => ({ ...f, kind: e.target.value }))}>
+                  <NativeSelect
+                    value={String(sourceForm.kind ?? "rss")}
+                    onChange={(e) => setSourceForm((f) => ({ ...f, kind: e.target.value }))}
+                  >
                     {SOURCE_KINDS.map((k) => (
                       <NativeSelectOption key={k} value={k}>
                         {k}
@@ -684,7 +702,10 @@ export default function SkillUpdatesPage() {
                   </NativeSelect>
                 </Field>
                 <Field label="Trust">
-                  <NativeSelect value={String(sourceForm.trust ?? "community")} onChange={(e) => setSourceForm((f) => ({ ...f, trust: e.target.value }))}>
+                  <NativeSelect
+                    value={String(sourceForm.trust ?? "community")}
+                    onChange={(e) => setSourceForm((f) => ({ ...f, trust: e.target.value }))}
+                  >
                     {TRUST_TIERS.map((tier) => (
                       <NativeSelectOption key={tier} value={tier}>
                         {tier}
@@ -744,7 +765,9 @@ export default function SkillUpdatesPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <Switch
                       checked={Boolean(s.enabled)}
-                      onCheckedChange={() => patchSource(s.id, { enabled: !s.enabled }, s.enabled ? "Source disabled" : "Source enabled")}
+                      onCheckedChange={() =>
+                        patchSource(s.id, { enabled: !s.enabled }, s.enabled ? "Source disabled" : "Source enabled")
+                      }
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -754,7 +777,9 @@ export default function SkillUpdatesPage() {
                         {s.has_auth && <Badge variant="outline">auth</Badge>}
                       </div>
                       <div className="mt-0.5 break-all font-mono text-xs text-muted-foreground">{s.url}</div>
-                      {s.last_error && <div className="mt-1 text-xs text-red-600 dark:text-red-400">{s.last_error}</div>}
+                      {s.last_error && (
+                        <div className="mt-1 text-xs text-red-600 dark:text-red-400">{s.last_error}</div>
+                      )}
                       <div className="mt-1 text-xs text-muted-foreground">
                         Last checked: {fmtTime(s.last_polled_at)} · Next: {fmtTime(s.next_poll_at)}
                       </div>
@@ -775,7 +800,9 @@ export default function SkillUpdatesPage() {
                         <input
                           type="checkbox"
                           checked={Boolean(s.auto_apply)}
-                          onChange={(e) => patchSource(s.id, { auto_apply: e.target.checked }, "Source auto-apply updated")}
+                          onChange={(e) =>
+                            patchSource(s.id, { auto_apply: e.target.checked }, "Source auto-apply updated")
+                          }
                         />
                         Allow auto-apply in trusted mode
                       </label>
@@ -851,7 +878,9 @@ export default function SkillUpdatesPage() {
                         <td className="p-1">{run.items_new}</td>
                         <td className="p-1">{run.proposals_created}</td>
                         <td className="p-1">{run.proposals_auto_applied}</td>
-                        <td className="max-w-[18rem] break-words p-1 text-red-600 dark:text-red-400">{run.error || ""}</td>
+                        <td className="max-w-[18rem] break-words p-1 text-red-600 dark:text-red-400">
+                          {run.error || ""}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

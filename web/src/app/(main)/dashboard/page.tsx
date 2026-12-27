@@ -217,17 +217,18 @@ export default function DashboardPage() {
     let alive = true;
     const load = async () => {
       try {
-        const [traf, counts, agentList, mcpList, skillList, toolList, profileList, usage, costSummary] = await Promise.all([
-          api.traffic(0, 50),
-          api.assetCounts(),
-          api.agents(),
-          api.mcpServers(),
-          api.skills(),
-          api.tools(),
-          api.llmProfiles(),
-          api.usageStats(365),
-          api.costSummary(0),
-        ]);
+        const [traf, counts, agentList, mcpList, skillList, toolList, profileList, usage, costSummary] =
+          await Promise.all([
+            api.traffic(0, 50),
+            api.assetCounts(),
+            api.agents(),
+            api.mcpServers(),
+            api.skills(),
+            api.tools(),
+            api.llmProfiles(),
+            api.usageStats(365),
+            api.costSummary(0),
+          ]);
         if (!alive) return;
         dispatch({
           type: "systemLoaded",
@@ -467,27 +468,24 @@ export default function DashboardPage() {
       {/* ── Header ── */}
       <div>
         <div>
-          <h1 className="text-lg font-semibold tracking-tight">{t("Overview")}</h1>
+          <h1 className="text-base font-semibold tracking-tight">{t("Overview")}</h1>
           <p className="text-xs text-muted-foreground">{t("System-wide status · live refresh")}</p>
         </div>
       </div>
 
-      {/* ── Row 1: 6 stat cards ── */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        {/* Active tasks */}
-        <Card className="gap-1">
-          <CardHeader className="pb-0">
-            <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-              <TargetIcon className="size-3" /> {t("Active tasks")}
-            </div>
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-2xl font-semibold tabular-nums">{tasksByStatus.running ?? 0}</span>
-              <span className="text-xs text-muted-foreground">/ {tasks.length}</span>
-            </div>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-x-2.5 gap-y-0.5 text-[10px]">
+      {/* ── Row 1: flat KPI strip ── */}
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[10px] border border-border bg-border sm:grid-cols-3 lg:grid-cols-6">
+        <div className="bg-card p-3">
+          <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+            <TargetIcon className="size-3" /> {t("Active tasks")}
+          </div>
+          <div className="mt-1 flex items-baseline gap-1.5">
+            <span className="text-xl font-semibold tabular-nums">{tasksByStatus.running ?? 0}</span>
+            <span className="text-xs text-muted-foreground">/ {tasks.length}</span>
+          </div>
+          <div className="mt-0.5 flex flex-wrap gap-x-2 text-[10px] text-muted-foreground">
             {(tasksByStatus.running ?? 0) > 0 && (
-              <span className="text-blue-400">{t("Exploring {count}", { count: tasksByStatus.running })}</span>
+              <span className="text-sky-400">{t("Exploring {count}", { count: tasksByStatus.running })}</span>
             )}
             {(tasksByStatus.paused ?? 0) > 0 && (
               <span className="text-amber-400">{t("Paused {count}", { count: tasksByStatus.paused })}</span>
@@ -495,46 +493,37 @@ export default function DashboardPage() {
             {(tasksByStatus.done ?? 0) > 0 && (
               <span className="text-emerald-400">{t("Completed {count}", { count: tasksByStatus.done })}</span>
             )}
-            {tasks.length === 0 && <span className="text-muted-foreground">{t("No tasks")}</span>}
-          </CardContent>
-        </Card>
+            {tasks.length === 0 && <span>{t("No tasks")}</span>}
+          </div>
+        </div>
 
-        {/* Confirmed findings */}
-        <Card className="gap-1">
-          <CardHeader className="pb-0">
-            <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-              <BugIcon className="size-3" /> {t("Confirmed findings")}
-            </div>
-            <div className="text-2xl font-semibold tabular-nums">{findings.length}</div>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-2.5 text-[10px]">
-            <span className="text-rose-500">{t("Critical {count}", { count: findingsBySev.critical })}</span>
-            <span className="text-red-400">{t("High {count}", { count: findingsBySev.high })}</span>
-            <span className="text-amber-400">{t("Medium {count}", { count: findingsBySev.medium })}</span>
-            <span className="text-slate-400">{t("Low {count}", { count: findingsBySev.low })}</span>
-          </CardContent>
-        </Card>
+        <div className="bg-card p-3">
+          <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+            <BugIcon className="size-3" /> {t("Confirmed findings")}
+          </div>
+          <div className="mt-1 text-xl font-semibold tabular-nums">{findings.length}</div>
+          <div className="mt-0.5 flex flex-wrap gap-2 font-mono text-[10px]">
+            <span className="text-rose-500">C {findingsBySev.critical}</span>
+            <span className="text-red-400">H {findingsBySev.high}</span>
+            <span className="text-amber-400">M {findingsBySev.medium}</span>
+            <span className="text-slate-400">L {findingsBySev.low}</span>
+          </div>
+        </div>
 
-        {/* Asset nodes */}
-        <Card className="gap-1">
-          <CardHeader className="pb-0">
-            <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-              <NetworkIcon className="size-3" /> {t("Asset nodes")}
-            </div>
-            <div className="text-2xl font-semibold tabular-nums">{totalAssets}</div>
-          </CardHeader>
-          <CardContent className="text-[10px] text-muted-foreground">{t("Shared across tasks")}</CardContent>
-        </Card>
+        <div className="bg-card p-3">
+          <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+            <NetworkIcon className="size-3" /> {t("Asset nodes")}
+          </div>
+          <div className="mt-1 text-xl font-semibold tabular-nums">{totalAssets}</div>
+          <div className="mt-0.5 text-[10px] text-muted-foreground">{t("Shared across tasks")}</div>
+        </div>
 
-        {/* Traffic exchanges */}
-        <Card className="gap-1">
-          <CardHeader className="pb-0">
-            <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-              <ActivityIcon className="size-3" /> {t("Traffic exchanges")}
-            </div>
-            <div className="text-2xl font-semibold tabular-nums">{traffic.length}</div>
-          </CardHeader>
-          <CardContent className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+        <div className="bg-card p-3">
+          <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+            <ActivityIcon className="size-3" /> {t("Traffic exchanges")}
+          </div>
+          <div className="mt-1 text-xl font-semibold tabular-nums">{traffic.length}</div>
+          <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
             {settings?.traffic_capture ? (
               <>
                 <LiveDot />
@@ -542,47 +531,36 @@ export default function DashboardPage() {
               </>
             ) : (
               <Link href="/system/settings" className="text-amber-500 hover:underline">
-                {t("Capture is off · required for provable findings")}
+                {t("Capture is off")}
               </Link>
             )}
-          </CardContent>
-        </Card>
+          </div>
+        </div>
 
-        {/* LLM usage */}
-        <Card className="gap-1">
-          <CardHeader className="pb-0">
-            <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-              <ZapIcon className="size-3" /> {t("Token usage")}
-            </div>
-            <div className="text-2xl font-semibold tabular-nums">
-              {formatTokens(displayedTokens.input + displayedTokens.output) || "—"}
-            </div>
-          </CardHeader>
-          <CardContent className="text-[10px] text-muted-foreground">
-            {t("In {input} (incl. cache {cache}) · Out {output}", {
+        <div className="bg-card p-3">
+          <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+            <ZapIcon className="size-3" /> {t("Token usage")}
+          </div>
+          <div className="mt-1 text-xl font-semibold tabular-nums">
+            {formatTokens(displayedTokens.input + displayedTokens.output) || "—"}
+          </div>
+          <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
+            {t("In {input} · Out {output}", {
               input: formatTokens(displayedTokens.input),
-              cache: formatTokens(displayedTokens.cacheRead),
               output: formatTokens(displayedTokens.output),
             })}
-          </CardContent>
-        </Card>
+          </div>
+        </div>
 
-        {/* Pentest spend */}
-        <Link href="/costs" className="block">
-          <Card className="h-full gap-1 transition-colors hover:border-emerald-500/40">
-            <CardHeader className="pb-0">
-              <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                <CircleDollarSignIcon className="size-3" /> {t("Pentest spend")}
-              </div>
-              <div className="text-2xl font-semibold tabular-nums">
-                {costs ? fmtUSD(pentestCost.total) : "—"}
-              </div>
-            </CardHeader>
-            <CardContent className="text-[10px] text-muted-foreground">
-              {t("{projects} project(s)", { projects: pentestCost.projects })}
-              <ArrowUpRightIcon className="ms-1 inline size-2.5 align-[-1px]" />
-            </CardContent>
-          </Card>
+        <Link href="/costs" className="group bg-card p-3 transition-colors hover:bg-accent/40">
+          <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+            <CircleDollarSignIcon className="size-3" /> {t("Pentest spend")}
+          </div>
+          <div className="mt-1 text-xl font-semibold tabular-nums">{costs ? fmtUSD(pentestCost.total) : "—"}</div>
+          <div className="mt-0.5 text-[10px] text-muted-foreground">
+            {t("{projects} project(s)", { projects: pentestCost.projects })}
+            <ArrowUpRightIcon className="ms-1 inline size-2.5 align-[-1px]" />
+          </div>
         </Link>
       </div>
 

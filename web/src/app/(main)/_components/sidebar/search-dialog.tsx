@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 
 import { Search } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
 import {
   Command,
   CommandDialog,
@@ -18,60 +17,76 @@ import {
   CommandSeparator,
 } from "@/components/ui/command";
 import { t } from "@/i18n";
-import type { NavMainItem } from "@/navigation/sidebar/sidebar-items";
-import { sidebarItems } from "@/navigation/sidebar/sidebar-items";
+import {
+  dashboardHubTabs,
+  evidenceHubTabs,
+  settingsHubSections,
+  sidebarItems,
+} from "@/navigation/sidebar/sidebar-items";
 
 type SearchItem = {
   id: string;
   group: string;
   label: string;
   url: string;
-  icon?: NavMainItem["icon"];
+  icon?: (typeof sidebarItems)[number]["items"][number]["icon"];
   disabled?: boolean;
   newTab?: boolean;
 };
 
-const sidebarGroupLabels = new Set(sidebarItems.flatMap((group) => (group.label ? [group.label] : [])));
-
-function getSubItemGroup(groupLabel: string | undefined, itemTitle: string) {
-  return sidebarGroupLabels.has(itemTitle) ? (groupLabel ?? t("Other")) : itemTitle;
-}
-
-const searchItems: SearchItem[] = sidebarItems.flatMap((group) =>
-  group.items.flatMap((item) => {
-    if (item.subItems) {
-      return item.subItems.map((sub) => ({
-        id: sub.id,
-        group: getSubItemGroup(group.label, item.title),
-        label: sub.title,
-        url: sub.url,
-        icon: item.icon,
-        disabled: sub.disabled,
-        newTab: sub.newTab,
-      }));
-    }
-    return [
-      {
-        id: item.id,
-        group: group.label ?? t("Other"),
-        label: item.title,
-        url: item.url,
-        icon: item.icon,
-        disabled: item.disabled,
-        newTab: item.newTab,
-      },
-    ];
-  }),
+const primaryItems: SearchItem[] = sidebarItems.flatMap((group) =>
+  group.items
+    .filter((item) => !item.subItems)
+    .map((item) => ({
+      id: item.id,
+      group: t("Workspace"),
+      label: item.title,
+      url: "url" in item ? item.url : "#",
+      icon: item.icon,
+      disabled: item.disabled,
+      newTab: item.newTab,
+    })),
 );
 
-function getAvailableItems(items: SearchItem[]) {
-  return items.filter((item) => !item.disabled && !item.url.includes("coming-soon"));
-}
+const hubItems: SearchItem[] = [
+  ...dashboardHubTabs.map((tab) => ({
+    id: `dashboard-${tab.id}`,
+    group: t("Dashboard"),
+    label: tab.title,
+    url: tab.url,
+    icon: tab.icon,
+  })),
+  ...evidenceHubTabs.map((tab) => ({
+    id: `evidence-${tab.id}`,
+    group: t("Evidence"),
+    label: tab.title,
+    url: tab.url,
+  })),
+  ...settingsHubSections.flatMap((section) =>
+    section.items.map((item) => ({
+      id: `settings-${item.id}`,
+      group: section.title,
+      label: item.title,
+      url: item.url,
+    })),
+  ),
+];
 
-const recommendations = getAvailableItems(searchItems);
+// Primary destinations also appear inside hub groups; keep the workspace list short
+// and let the hubs own the detailed entries.
+const searchItems: SearchItem[] = [
+  ...primaryItems.filter((item) => item.id !== "dashboard" && item.id !== "evidence" && item.id !== "settings"),
+  ...hubItems,
+];
 
 function isSearchShortcut(e: KeyboardEvent) {
-  return e.key === "j" && (e.metaKey || e.ctrlKey) && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229;
+  return (
+    e.key.toLowerCase() === "k" &&
+    (e.metaKey || e.ctrlKey) &&
+    !e.defaultPrevented &&
+    !e.isComposing &&
+    e.keyCode !== 229
+  );
 }
 
 function groupBy(items: SearchItem[]) {
@@ -140,30 +155,31 @@ export function SearchDialog() {
 
   return (
     <>
-      <Button
+      <button
+        type="button"
         onClick={() => handleOpenChange(true)}
-        variant="link"
-        className="px-0! font-normal text-muted-foreground hover:no-underline"
+        className="flex h-8 w-9 items-center justify-center gap-2 rounded-[8px] border border-border bg-transparent px-0 text-[13px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:w-56 sm:justify-start sm:px-2.5"
+        aria-label={t("Search")}
       >
-        <Search data-icon="inline-start" />
-        {t("Search")}
-        <kbd className="inline-flex h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-medium text-[10px]">
-          <span className="text-xs">⌘</span>J
+        <Search className="size-3.5 shrink-0" />
+        <span className="hidden flex-1 text-start sm:inline">{t("Search")}…</span>
+        <kbd className="hidden h-5 select-none items-center rounded-[5px] border border-border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground sm:inline-flex">
+          ⌘K
         </kbd>
-      </Button>
+      </button>
       <CommandDialog open={open} onOpenChange={handleOpenChange}>
         <Command
           onKeyDown={(e) => {
-            // Handle the shortcut before cmdk uses Ctrl+J to move the selection.
+            // Handle the shortcut before cmdk uses it to move the selection.
             if (!isSearchShortcut(e.nativeEvent)) return;
             e.preventDefault();
             if (!e.repeat) handleOpenChange(false);
           }}
         >
-          <CommandInput placeholder={t("Search dashboards, users, and more…")} value={query} onValueChange={setQuery} />
+          <CommandInput placeholder={t("Search pages and settings…")} value={query} onValueChange={setQuery} />
           <CommandList>
             <CommandEmpty>{t("No results found.")}</CommandEmpty>
-            {query ? renderGroups(searchItems) : renderGroups(recommendations)}
+            {renderGroups(searchItems.filter((item) => !item.disabled))}
           </CommandList>
         </Command>
       </CommandDialog>

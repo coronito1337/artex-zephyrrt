@@ -1,29 +1,12 @@
 import {
   Activity,
-  Ban,
-  BellRing,
-  Bot,
-  Brain,
   Bug,
-  ClipboardList,
-  DollarSign,
   FolderOpen,
-  FolderSync,
-  Globe,
   LayoutDashboard,
   type LucideIcon,
   MessageSquare,
-  Network,
-  Plug,
-  Radio,
-  ScrollText,
-  Send,
   Settings2,
-  ShieldAlert,
-  Sparkles,
   Target,
-  Terminal,
-  Wrench,
 } from "lucide-react";
 
 import { t } from "@/i18n";
@@ -51,6 +34,8 @@ interface NavItemBase {
 
 export interface NavMainLinkItem extends NavItemBase {
   url: string;
+  /** Extra path prefixes that keep this item highlighted (hub pages). */
+  match?: readonly string[];
   subItems?: never;
 }
 
@@ -66,75 +51,110 @@ export interface NavGroup {
   items: NavMainItem[];
 }
 
+export interface HubTab {
+  id: string;
+  title: string;
+  url: string;
+  icon?: LucideIcon;
+}
+
+export interface HubSection {
+  id: string;
+  title: string;
+  items: HubTab[];
+}
+
+/** Dashboard hub: Overview + Costs share one shell. */
+export const dashboardHubPath = "/dashboard";
+
+export const dashboardHubTabs: HubTab[] = [
+  { id: "overview", title: t("Overview"), url: "/dashboard", icon: LayoutDashboard },
+  { id: "costs", title: t("Costs"), url: "/costs", icon: Activity },
+];
+
+/** Evidence hub: every collected-evidence view in one tab strip. */
+export const evidenceHubTabs: HubTab[] = [
+  { id: "assets", title: t("Assets"), url: "/function/assets" },
+  { id: "sync", title: t("Asset Sync"), url: "/function/sync" },
+  { id: "traffic", title: t("Traffic"), url: "/function/traffic" },
+  { id: "browser", title: t("Browser"), url: "/function/browser" },
+  { id: "commands", title: t("Tool Execution"), url: "/function/commands" },
+  { id: "llm-records", title: t("LLM Recording"), url: "/function/llm-records" },
+  { id: "workspace", title: t("Workspace"), url: "/function/workspace" },
+];
+
+/** Settings hub: grouped secondary navigation for every configuration page. */
+export const settingsHubSections: HubSection[] = [
+  {
+    id: "ai-tools",
+    title: t("AI & Tools"),
+    items: [
+      { id: "llm", title: t("LLM"), url: "/system/llm" },
+      { id: "agents", title: t("Agent"), url: "/system/agents" },
+      { id: "skills", title: t("Skill Library"), url: "/system/skills" },
+      { id: "skill-updates", title: t("Skill Updates"), url: "/system/skills/updates" },
+      { id: "tools", title: t("Tools"), url: "/system/tools" },
+      { id: "mcp", title: t("MCP"), url: "/system/mcp" },
+      { id: "oob", title: t("OOB Nodes"), url: "/system/oob" },
+    ],
+  },
+  {
+    id: "guardrails",
+    title: t("Guardrails"),
+    items: [
+      { id: "intercept", title: t("Interception Rules"), url: "/system/intercept" },
+      { id: "asset-intercept", title: t("Asset Interception"), url: "/system/intercept/assets" },
+      { id: "approvals", title: t("Approval Records"), url: "/system/intercept/approvals" },
+    ],
+  },
+  {
+    id: "system",
+    title: t("System"),
+    items: [
+      { id: "notify", title: t("Notifications"), url: "/system/notify" },
+      { id: "chat-bridge", title: t("Chat bot"), url: "/system/chat-bridge" },
+      { id: "logs", title: t("Logs"), url: "/system/logs" },
+      { id: "settings", title: t("System Settings"), url: "/system/settings" },
+    ],
+  },
+];
+
+/** Seven primary destinations. Evidence and Settings are hubs wrapping existing routes. */
 export const sidebarItems: NavGroup[] = [
   {
     id: 1,
-    label: t("Overview"),
     items: [
-      { id: "dashboard", title: t("Dashboard"), url: "/dashboard", icon: LayoutDashboard },
-      { id: "costs", title: t("Costs"), url: "/costs", icon: DollarSign },
       { id: "chat", title: t("Chat"), url: "/chat", icon: MessageSquare },
-    ],
-  },
-  {
-    id: 2,
-    label: t("Engagements"),
-    items: [
-      { id: "projects", title: t("Projects"), url: "/projects", icon: FolderOpen },
-      { id: "tasks", title: t("Tasks"), url: "/function/tasks", icon: Target },
-      { id: "findings", title: t("Findings"), url: "/function/findings", icon: Bug },
-      { id: "assets", title: t("Assets"), url: "/function/assets", icon: Network },
-      { id: "sync", title: t("Asset Sync"), url: "/function/sync", icon: FolderSync },
-      { id: "workspace", title: t("Workspace"), url: "/function/workspace", icon: FolderOpen },
-    ],
-  },
-  {
-    id: 3,
-    label: t("Evidence"),
-    items: [
-      { id: "traffic", title: t("Traffic"), url: "/function/traffic", icon: Activity },
-      { id: "browser", title: t("Browser"), url: "/function/browser", icon: Globe },
-      { id: "commands", title: t("Tool Execution"), url: "/function/commands", icon: Terminal },
-      { id: "llm-records", title: t("LLM Recording"), url: "/function/llm-records", icon: Radio },
-    ],
-  },
-  {
-    id: 4,
-    label: t("AI & Tools"),
-    items: [
-      { id: "llm", title: t("LLM"), url: "/system/llm", icon: Brain },
-      { id: "agents", title: t("Agent"), url: "/system/agents", icon: Bot },
       {
-        id: "skills",
-        title: t("Skill"),
-        icon: Sparkles,
-        subItems: [
-          { id: "skills-library", title: t("Library"), url: "/system/skills", icon: Sparkles },
-          { id: "skill-updates", title: t("Updates"), url: "/system/skills/updates", icon: Sparkles },
-        ],
+        id: "dashboard",
+        title: t("Dashboard"),
+        url: dashboardHubPath,
+        icon: LayoutDashboard,
+        match: ["/dashboard", "/costs"],
       },
-      { id: "oob", title: t("OOB Nodes"), url: "/system/oob", icon: Radio },
-      { id: "tools", title: t("Tools"), url: "/system/tools", icon: Wrench },
-      { id: "mcp", title: t("MCP"), url: "/system/mcp", icon: Plug },
-    ],
-  },
-  {
-    id: 5,
-    label: t("Guardrails"),
-    items: [
-      { id: "intercept", title: t("Interception Rules"), url: "/system/intercept", icon: ShieldAlert },
-      { id: "asset-intercept", title: t("Asset Interception"), url: "/system/intercept/assets", icon: Ban },
-      { id: "approvals", title: t("Approval Records"), url: "/system/intercept/approvals", icon: ClipboardList },
-    ],
-  },
-  {
-    id: 6,
-    label: t("Administration"),
-    items: [
-      { id: "notify", title: t("Notifications"), url: "/system/notify", icon: BellRing },
-      { id: "chat-bridge", title: t("Chat bot"), url: "/system/chat-bridge", icon: Send },
-      { id: "logs", title: t("Logs"), url: "/system/logs", icon: ScrollText },
-      { id: "settings", title: t("System Settings"), url: "/system/settings", icon: Settings2 },
+      { id: "projects", title: t("Projects"), url: "/projects", icon: FolderOpen },
+      { id: "tasks", title: t("Tasks"), url: "/function/tasks", icon: Target, match: ["/function/tasks"] },
+      {
+        id: "findings",
+        title: t("Findings"),
+        url: "/function/findings",
+        icon: Bug,
+        match: ["/function/findings"],
+      },
+      {
+        id: "evidence",
+        title: t("Evidence"),
+        url: evidenceHubTabs[0].url,
+        icon: Activity,
+        match: evidenceHubTabs.map((tab) => tab.url),
+      },
+      {
+        id: "settings",
+        title: t("Settings"),
+        url: settingsHubSections[0].items[0].url,
+        icon: Settings2,
+        match: ["/system"],
+      },
     ],
   },
 ];

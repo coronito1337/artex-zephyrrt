@@ -92,9 +92,9 @@ import type {
   NotificationMeta,
   OOBProbe,
   OOBShellSession,
+  ProjectSummary,
   PromptVar,
   PromptVersion,
-  ProjectSummary,
   ProxyPoolEntry,
   SessionTokenUsage,
   Settings,
@@ -690,8 +690,7 @@ export const api = {
     projectId: number,
     sessionId: string,
     opts: { confirm: boolean; reason?: string; force?: boolean },
-  ) =>
-    post<{ ws_url: string }>(`/projects/${projectId}/oob/sessions/${sessionId}/attach`, opts),
+  ) => post<{ ws_url: string }>(`/projects/${projectId}/oob/sessions/${sessionId}/attach`, opts),
   projectProbes: (id: string | number) =>
     get<{ probes: OOBProbe[] }>(`/projects/${id}/oob/probes`).then((r) => arr(r.probes)),
   // Enforced sandbox egress allowlist + recent proxy decisions of this task (degraded reads stay 200).
