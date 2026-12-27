@@ -30,6 +30,11 @@ OOB and reverse-shell control, a loot inventory and a USD cost view.
 - **Company → projects.** A company groups pentests; each project is one isolated engagement.
 - **Project-scoped everything.** URLs, IPs, domains, credentials, OOB data, findings and loot
   stay inside the project, never shared across projects under the same company.
+- **Onboarding from documents.** A new project can take a folder of engagement files, extract text
+  (including DOCX and PDF), and turn it into a paused task draft with pending scope/credential
+  proposals and project documentation.
+- **Chat, schedules and alerts by project.** Conversations, scheduled agent runs and Telegram
+  notifications can be bound to projects and only see that project's tasks and findings.
 - **OOB without a local node.** Interactsh is the default OOB provider; a self-hosted
   `artex-oob` node adds project endpoints and task-owned reverse shells.
 - **Reverse shells tied to the task.** The task that sends the stager owns the probe; sentinel
@@ -96,6 +101,21 @@ docker compose logs artex | grep "Setup token"
 - Project creation has a **Company (owner / department)** picker; unassigned projects remain
   visible only under **All companies**.
 
+### Project scope, credentials and documentation
+
+- **Scope** supports domains, exact URLs, IPs/CIDRs, ICP numbers and keywords, each as an allow or
+  deny rule. Deny always wins. Exact **URL scope** applies to the browser and other web/HTTP tools;
+  shell egress remains domain/IP/CIDR-based, and a URL rule never opens shell egress.
+- **Project credentials** are shared test accounts. Passwords are encrypted at rest with the
+  deployment secret box and shown masked in the API and UI; an agent reads them only inside the
+  project's sandbox boundary. Credentials proposed by project intake stay **pending** until an
+  operator approves them.
+- **Project documentation** is Markdown: authorization, engagement window, contacts, exclusions,
+  rules of engagement and open questions. Intake writes it from the documents; the Documentation tab
+  edits it directly.
+- **Deleting a project** requires its tasks to be deleted first (evidence is not removed implicitly);
+  its conversations, intake documents and chat session files are cleaned up with the project.
+
 ### Project intake
 
 - Creating a project can include an optional **folder** of engagement documents. The browser
@@ -134,6 +154,9 @@ docker compose logs artex | grep "Setup token"
   so cookies do not leak between chats or projects.
 - Deleting a project removes its conversations and their session files (tasks still block project
   deletion until they are deleted).
+
+### Scheduled triggers and Telegram alerts
+
 - **Scheduled triggers pick a project.** An interval trigger runs its conversation inside the chosen
   project; finding/goal/timeout/tool/task-create fires use the source task's project. Existing
   interval triggers stay unassigned and skip firing until an operator picks a project, and deleting
