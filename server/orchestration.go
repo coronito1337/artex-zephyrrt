@@ -386,6 +386,9 @@ func (s *Server) toolSpawnTask() actool.CoreTool {
 					projectID = &pid
 				}
 			}
+			if projectID == nil {
+				return actool.Errorf("spawn_task requires a calling task that belongs to a project"), nil
+			}
 			t, err := s.m.CreateTaskWithOptions(a.Description, a.Goal, db.TaskCreateOptions{
 				SourceTaskIDs:        sourceIDs,
 				ProjectID:            projectID,

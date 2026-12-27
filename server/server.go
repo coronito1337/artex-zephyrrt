@@ -2416,15 +2416,17 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "company_ids is no longer supported; create the task inside a project")
 		return
 	}
-	if req.ProjectID != nil && *req.ProjectID > 0 {
-		if _, err := s.m.pg.GetProject(r.Context(), *req.ProjectID); err != nil {
-			if errors.Is(err, db.ErrNotFound) {
-				writeErr(w, 400, "project not found")
-				return
-			}
-			writeErr(w, 500, err.Error())
+	if req.ProjectID == nil || *req.ProjectID <= 0 {
+		writeErr(w, 400, "project_id is required: every task belongs to a project")
+		return
+	}
+	if _, err := s.m.pg.GetProject(r.Context(), *req.ProjectID); err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			writeErr(w, 400, "project not found")
 			return
 		}
+		writeErr(w, 500, err.Error())
+		return
 	}
 	interceptRules, err := buildTaskInterceptRules(req.InterceptRules)
 	if err != nil {
