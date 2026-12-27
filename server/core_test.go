@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -63,8 +64,21 @@ func TestCoreTaskLifecyclePG(t *testing.T) {
 		return code, out
 	}
 
+	// Every task belongs to a project; create one for this smoke task.
+	slug := fmt.Sprintf("core-test-%d", time.Now().UnixNano())
+	var projectID int64
+	if err := m.pg.QueryRow(`INSERT INTO projects(name,slug,engagement_mode,engagement_stage)
+		VALUES ($1,$2,'grey_box','testing') RETURNING id`, slug, slug).Scan(&projectID); err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+	t.Cleanup(func() { _, _ = m.pg.Exec(`DELETE FROM projects WHERE id=$1`, projectID) })
+
 	// create a task → 201, returns PG task (string id + exploration_id)
-	code, out := doRetry("POST", "/api/tasks", map[string]string{"description": "smoke", "goal": "Probe the lab target at http://127.0.0.1:9/v1 for unauthenticated data exposure; record one record as evidence and stop."})
+	code, out := doRetry("POST", "/api/tasks", map[string]any{
+		"description": "smoke",
+		"goal":        "Probe the lab target at http://127.0.0.1:9/v1 for unauthenticated data exposure; record one record as evidence and stop.",
+		"project_id":  projectID,
+	})
 	if code != 201 {
 		t.Fatalf("create task: %d (%v)", code, out)
 	}

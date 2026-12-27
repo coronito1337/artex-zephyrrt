@@ -18,7 +18,7 @@ func projectCredentialDTO(c db.ProjectCredential) map[string]any {
 	}
 	return map[string]any{
 		"id": c.ID, "project_id": c.ProjectID, "domain": c.Domain, "username": c.Username,
-		"password": pass, "source": c.Source, "note": c.Note,
+		"password": pass, "source": c.Source, "status": c.Status, "note": c.Note,
 		"created_at": c.CreatedAt, "updated_at": c.UpdatedAt,
 	}
 }

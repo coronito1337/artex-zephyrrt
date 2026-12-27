@@ -199,6 +199,10 @@ type TaskCreateOptions struct {
 	Name                 string // optional task name; empty=unnamed
 	CategoryID           *int64
 	ProjectID            *int64
+	// CreatePaused creates the task row already paused. Used by project intake
+	// so the generated task never starts a planner/worker until an operator
+	// explicitly resumes it.
+	CreatePaused         bool
 	SourceTaskIDs        []int64
 	CompanyIDs           []int64
 	LLMProfileIDs        []int64
@@ -400,6 +404,15 @@ RETURNING id, status, paused, created_at`, insertArgs...).Scan(&t.ID, &t.Status,
 		return nil, err
 	}
 	t.Turbo = opts.Turbo
+	if opts.CreatePaused {
+		if _, err := tx.Exec(`UPDATE tasks SET paused=true, status='paused', queued=false, queued_at=NULL WHERE id=$1`, t.ID); err != nil {
+			return nil, err
+		}
+		t.Paused = true
+		t.Status = "paused"
+		t.Queued = false
+		t.QueuedAt = nil
+	}
 	if t.Turbo {
 		// A task created in Turbo mode records who asked for it, like a switch
 		// made later through the API.

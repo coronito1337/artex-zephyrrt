@@ -18,7 +18,8 @@ type ProjectCredential struct {
 	Domain    string    `json:"domain"`
 	Username  string    `json:"username"`
 	Password  string    `json:"password"`
-	Source    string    `json:"source"` // "user" | "agent"
+	Source    string    `json:"source"` // "user" | "agent" | "intake"
+	Status    string    `json:"status"` // "pending" | "approved"
 	Note      string    `json:"note,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -30,6 +31,7 @@ type ProjectCredentialInput struct {
 	Username string
 	Password string
 	Source   string
+	Status   string
 	Note     string
 }
 
@@ -40,8 +42,15 @@ func (in ProjectCredentialInput) normalize() (ProjectCredentialInput, error) {
 	in.Username = strings.TrimSpace(in.Username)
 	in.Password = strings.TrimSpace(in.Password)
 	in.Note = strings.TrimSpace(in.Note)
-	if in.Source != "agent" {
+	if in.Source != "agent" && in.Source != "intake" {
 		in.Source = "user"
+	}
+	if in.Status != "pending" && in.Status != "approved" {
+		if in.Source == "intake" {
+			in.Status = "pending"
+		} else {
+			in.Status = "approved"
+		}
 	}
 	if in.Domain == "" || in.Username == "" {
 		return in, ErrProjectCredentialInvalid
@@ -66,40 +75,80 @@ func (d *DB) UpsertProjectCredential(ctx context.Context, projectID int64, in Pr
 	}
 	var c ProjectCredential
 	err = d.QueryRowContext(ctx, `
-INSERT INTO project_credentials (project_id, domain, username, password, source, note)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO project_credentials (project_id, domain, username, password, source, status, note)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (project_id, lower(btrim(domain)), lower(btrim(username))) DO UPDATE
-SET password = EXCLUDED.password,
-    source = EXCLUDED.source,
-    note = CASE WHEN EXCLUDED.note = '' THEN project_credentials.note ELSE EXCLUDED.note END,
+SET password = CASE WHEN project_credentials.status = 'approved' THEN project_credentials.password ELSE EXCLUDED.password END,
+    source   = CASE WHEN project_credentials.status = 'approved' THEN project_credentials.source   ELSE EXCLUDED.source   END,
+    status   = CASE WHEN project_credentials.status = 'approved' THEN 'approved'                    ELSE EXCLUDED.status   END,
+    note     = CASE WHEN EXCLUDED.note = '' THEN project_credentials.note ELSE EXCLUDED.note END,
     updated_at = now()
-RETURNING id, project_id, domain, username, password, source, note, created_at, updated_at`,
-		projectID, in.Domain, in.Username, pass, in.Source, in.Note).
-		Scan(&c.ID, &c.ProjectID, &c.Domain, &c.Username, &c.Password, &c.Source, &c.Note, &c.CreatedAt, &c.UpdatedAt)
-	c.Password = in.Password
-	return c, err
+RETURNING id, project_id, domain, username, password, source, status, note, created_at, updated_at`,
+		projectID, in.Domain, in.Username, pass, in.Source, in.Status, in.Note).
+		Scan(&c.ID, &c.ProjectID, &c.Domain, &c.Username, &c.Password, &c.Source, &c.Status, &c.Note, &c.CreatedAt, &c.UpdatedAt)
+	if err != nil {
+		return ProjectCredential{}, err
+	}
+	// RETURNING carries the stored ciphertext, which is the old secret when an
+	// approved row was left untouched by this upsert.
+	if stored, derr := openSecret(colProjCredPass, c.Password); derr == nil {
+		c.Password = stored
+	}
+	return c, nil
 }
 
 func (d *DB) ProjectCredentials(ctx context.Context, projectID int64) ([]ProjectCredential, error) {
 	rows, err := d.QueryContext(ctx, `
-SELECT id, project_id, domain, username, password, source, note, created_at, updated_at
-FROM project_credentials WHERE project_id = $1 ORDER BY id`, projectID)
+SELECT id, project_id, domain, username, password, source, status, note, created_at, updated_at
+FROM project_credentials WHERE project_id = $1 AND status = 'approved' ORDER BY id`, projectID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	return scanProjectCredentials(rows)
+}
+
+// ProjectCredentialProposals lists credentials extracted from intake documents
+// that still need operator approval.
+func (d *DB) ProjectCredentialProposals(ctx context.Context, projectID int64) ([]ProjectCredential, error) {
+	rows, err := d.QueryContext(ctx, `
+SELECT id, project_id, domain, username, password, source, status, note, created_at, updated_at
+FROM project_credentials WHERE project_id = $1 AND status = 'pending' ORDER BY id`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanProjectCredentials(rows)
+}
+
+func scanProjectCredentials(rows *sql.Rows) ([]ProjectCredential, error) {
 	var out []ProjectCredential
 	for rows.Next() {
 		var c ProjectCredential
-		if err := rows.Scan(&c.ID, &c.ProjectID, &c.Domain, &c.Username, &c.Password, &c.Source, &c.Note, &c.CreatedAt, &c.UpdatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.ProjectID, &c.Domain, &c.Username, &c.Password, &c.Source, &c.Status, &c.Note, &c.CreatedAt, &c.UpdatedAt); err != nil {
 			return nil, err
 		}
-		if c.Password, err = openSecret(colProjCredPass, c.Password); err != nil {
+		pass, err := openSecret(colProjCredPass, c.Password)
+		if err != nil {
 			return nil, err
 		}
+		c.Password = pass
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// ApproveProjectCredential promotes one pending proposal to a live project
+// credential.
+func (d *DB) ApproveProjectCredential(ctx context.Context, projectID, id int64) error {
+	res, err := d.ExecContext(ctx, `UPDATE project_credentials SET status='approved', updated_at=now() WHERE id=$1 AND project_id=$2`, id, projectID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (d *DB) DeleteProjectCredential(ctx context.Context, projectID, id int64) error {

@@ -53,9 +53,40 @@ func newGateServerWithProxy(t *testing.T, proxyAddr string) *gateServer {
 	return &gateServer{s: s, m: m, token: token}
 }
 
+// projectKey creates a project for one task. Production requires a project on
+// every task; tests do not care which one. A project per call keeps subtests
+// independent: a cleanup at the end of one subtest cannot delete a project a
+// later subtest still uses.
+func (g *gateServer) projectKey(t *testing.T) int64 {
+	t.Helper()
+	slug := fmt.Sprintf("gate-test-%d", time.Now().UnixNano())
+	var id int64
+	if err := g.m.pg.QueryRow(`INSERT INTO projects(name,slug,engagement_mode,engagement_stage)
+		VALUES ($1,$2,'grey_box','testing') RETURNING id`, slug, slug).Scan(&id); err != nil {
+		t.Fatalf("create test project: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = g.m.pg.Exec(`DELETE FROM projects WHERE id=$1`, id)
+	})
+	return id
+}
+
 // do sends an authenticated request. httptest sets the peer to 192.0.2.1.
 func (g *gateServer) do(t *testing.T, method, path, body string) (int, map[string]any) {
 	t.Helper()
+	if method == "POST" && path == "/api/tasks" && strings.TrimSpace(body) != "" {
+		// Every task belongs to a project now; inject one unless the case
+		// under test names its own.
+		var obj map[string]any
+		if err := json.Unmarshal([]byte(body), &obj); err == nil {
+			if _, ok := obj["project_id"]; !ok {
+				obj["project_id"] = g.projectKey(t)
+				if b, err := json.Marshal(obj); err == nil {
+					body = string(b)
+				}
+			}
+		}
+	}
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+g.token)
 	rec := httptest.NewRecorder()
@@ -69,6 +100,10 @@ func (g *gateServer) do(t *testing.T, method, path, body string) (int, map[strin
 // approval rows when the test ends.
 func (g *gateServer) newTask(t *testing.T, opts db.TaskCreateOptions) *Task {
 	t.Helper()
+	if opts.ProjectID == nil {
+		pid := g.projectKey(t)
+		opts.ProjectID = &pid
+	}
 	created, err := g.m.CreateTaskWithOptions("target gate flag", "flag, pins and decisions", opts)
 	if err != nil {
 		t.Fatal(err)
@@ -340,10 +375,8 @@ func TestSpawnedTaskInheritsGateFromCaller(t *testing.T) {
 	}{
 		{"gated task", scoped(gated.targetScope(intercept.DefaultTargetWaitBound)), "", true, blockOnly},
 		{"gated task, parent_ref names a gate-off task", scoped(gated.targetScope(0)), open.ID, true, blockOnly},
-		{"gated conversation", scoped(gatedChat), "", true, nil},
 		{"gate-off task", scoped(open.targetScope(0)), "", false, nil},
 		{"gate-off task, parent_ref names a gated task", scoped(open.targetScope(0)), gated.ID, false, nil},
-		{"no scope, parent_ref names a gated task", context.Background(), gated.ID, false, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args := map[string]any{"description": "spawned child", "goal": gateTestGoal}
@@ -364,6 +397,31 @@ func TestSpawnedTaskInheritsGateFromCaller(t *testing.T) {
 				t.Fatalf("spawned task = %+v, want parent_ref %q", child, tc.parentRef)
 			}
 			g.checkSpawnedChild(t, childID, tc.gate, tc.rules)
+		})
+	}
+	// A conversation has no project, and parent_ref alone does not name one, so
+	// these callers cannot create a task any more.
+	for _, tc := range []struct {
+		name      string
+		ctx       context.Context
+		parentRef string
+	}{
+		{"gated conversation", scoped(gatedChat), ""},
+		{"no scope, parent_ref names a gated task", context.Background(), gated.ID},
+	} {
+		t.Run(tc.name+" is refused without a project", func(t *testing.T) {
+			args := map[string]any{"description": "spawned child", "goal": gateTestGoal}
+			if tc.parentRef != "" {
+				args["parent_ref"] = tc.parentRef
+			}
+			in, _ := json.Marshal(args)
+			res, err := g.s.toolSpawnTask().Call(tc.ctx, in, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(res.Flatten(), "belongs to a project") {
+				t.Fatalf("spawn_task result = %q, want a project requirement", res.Flatten())
+			}
 		})
 	}
 	// The callers are unchanged.
@@ -404,11 +462,10 @@ func (p *toolCallProvider) Complete(ctx context.Context, req llm.CompletionReque
 	return accumulateStreamForTest(ctx, p.Stream, req)
 }
 
-// spawn_task called by the model of an auto conversation, through the real
-// harness, tool binding and tool context: the child takes the conversation's
-// flag. The unit test above builds the caller's context by hand; this one shows
-// the conversation's scope reaches the tool.
-func TestSpawnTaskSeesCallerScopeThroughHarness(t *testing.T) {
+// spawn_task called by the model of an auto conversation: a conversation has no
+// project, and every task belongs to one, so the call is refused and no task
+// appears. (Task-bound callers still spawn; see TestSpawnedTaskInheritsGateFromCaller.)
+func TestConversationSpawnRefusedWithoutProject(t *testing.T) {
 	g := newGateServer(t)
 	for _, gate := range []bool{true, false} {
 		t.Run(fmt.Sprintf("conversation gate %v", gate), func(t *testing.T) {
@@ -425,17 +482,11 @@ func TestSpawnTaskSeesCallerScopeThroughHarness(t *testing.T) {
 			// The server context of this fixture is cancelled; the turn gets its own.
 			ctx, cancel := context.WithCancelCause(intercept.WithConvID(context.Background(), conv.ID))
 			g.s.runConversationTurn(ctx, cancel, conv, "spawn the child task", g.s.convBusyKey(conv.ID))
-			var childID string
 			for _, task := range g.m.List() {
 				if task.Description == desc {
-					childID = task.ID
+					t.Fatal("a conversation without a project created a task")
 				}
 			}
-			if childID == "" {
-				t.Fatal("the model's spawn_task call created no task")
-			}
-			g.cleanupTask(t, childID)
-			g.checkSpawnedChild(t, childID, gate, nil)
 		})
 	}
 }

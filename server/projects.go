@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -554,11 +555,21 @@ func (s *Server) pgDeleteProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor, _ := requestActor(r)
+	if n, err := pg.CountProjectTasks(r.Context(), id); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	} else if n > 0 {
+		writeErr(w, 409, fmt.Sprintf("project has %d task(s); delete them before deleting the project", n))
+		return
+	}
 	s.terminateProjectSessions(r.Context(), id, "project deleted", actor)
 	if err := pg.DeleteProject(r.Context(), id); err != nil {
 		writePGErr(w, err, "project not found")
 		return
 	}
+	// Uploaded intake documents are project data; do not leave them on disk
+	// after the project row (and its intake history) is gone.
+	_ = os.RemoveAll(s.projectIntakeRoot(id))
 	_ = pg.AddProjectAudit(r.Context(), nil, actor, "project.delete", fmt.Sprintf("project:%d", id), map[string]any{})
 	writeJSON(w, 200, map[string]any{"ok": true})
 }

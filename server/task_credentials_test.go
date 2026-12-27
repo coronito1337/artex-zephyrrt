@@ -29,6 +29,14 @@ func TestCancelledCredentialCreation(t *testing.T) {
 func TestTaskCredentialsFlow(t *testing.T) {
 	s, _, request := trafficEvidenceServer(t)
 
+	slug := fmt.Sprintf("cred-flow-%d", time.Now().UnixNano())
+	var projectID int64
+	if err := s.m.PG().QueryRow(`INSERT INTO projects(name,slug,engagement_mode,engagement_stage)
+		VALUES ($1,$2,'grey_box','testing') RETURNING id`, slug, slug).Scan(&projectID); err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+	t.Cleanup(func() { _, _ = s.m.PG().Exec(`DELETE FROM projects WHERE id=$1`, projectID) })
+
 	// Create a task carrying two credentials: one complete, one "agent generates".
 	var created struct {
 		ID string `json:"id"`
@@ -37,11 +45,12 @@ func TestTaskCredentialsFlow(t *testing.T) {
 	resp := request("POST", "/api/tasks", fmt.Sprintf(`{
 		"description": %q,
 		"goal": "Verify credential handling against the lab target at http://127.0.0.1:9/v1 and record the outcome.",
+		"project_id": %d,
 		"credentials": [
 			{"domain": "target.example.com", "username": "alias@test", "password": "s3cret!", "note": "program alias account"},
 			{"domain": "target.example.com", "username": "", "password": ""}
 		]
-	}`, description))
+	}`, description, projectID))
 	if resp.Code != http.StatusBadRequest {
 		t.Fatalf("an entry without a username must be rejected, got HTTP %d: %s", resp.Code, resp.Body.String())
 	}
@@ -55,14 +64,15 @@ func TestTaskCredentialsFlow(t *testing.T) {
 		t.Fatal("rejected credentials left a task or exploration behind")
 	}
 
-	resp = request("POST", "/api/tasks", `{
+	resp = request("POST", "/api/tasks", fmt.Sprintf(`{
 		"description": "credential flow test",
 		"goal": "Verify credential handling against the lab target at http://127.0.0.1:9/v1 and record the outcome.",
+		"project_id": %d,
 		"credentials": [
 			{"domain": "target.example.com", "username": "alias@test", "password": "s3cret!", "note": "program alias account"},
 			{"domain": "app.target.example.com", "username": "agent-account", "password": ""}
 		]
-	}`)
+	}`, projectID))
 	if resp.Code != http.StatusCreated {
 		t.Fatalf("create with credentials failed, HTTP %d: %s", resp.Code, resp.Body.String())
 	}

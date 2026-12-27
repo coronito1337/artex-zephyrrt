@@ -67,17 +67,17 @@ func TestParseAutoScopeLine(t *testing.T) {
 		wantErr    bool
 	}{
 		{name: "domain", input: "example.com", kind: "domain", normalized: "example.com"},
-		{name: "url", input: "https://sub.example.com/path", kind: "domain", normalized: "sub.example.com"},
-		{name: "url query", input: "https://example.com/path?source=x", kind: "domain", normalized: "example.com"},
-		{name: "url credentials", input: "https://user:pass@example.com/path", kind: "domain", normalized: "example.com"},
-		{name: "url ip", input: "http://203.0.113.10/path", kind: "ip", normalized: "203.0.113.10/32"},
+		{name: "url", input: "https://sub.example.com/path", kind: "url", normalized: "https://sub.example.com/path"},
+		{name: "url query", input: "https://example.com/path?source=x", kind: "url", normalized: "https://example.com/path?source=x"},
+		{name: "url credentials", input: "https://user:pass@example.com/path", kind: "url", normalized: "https://example.com/path"},
+		{name: "url ip", input: "http://203.0.113.10/path", kind: "url", normalized: "http://203.0.113.10/path"},
 		{name: "ipv4", input: "203.0.113.10", kind: "ip", normalized: "203.0.113.10/32"},
 		{name: "ipv6", input: "2001:db8::10", kind: "ip", normalized: "2001:db8::10/128"},
 		{name: "cidr", input: "198.51.100.0/24", kind: "cidr", normalized: "198.51.100.0/24"},
 		{name: "icp latin", input: "Bei Jing ICP filing 123", kind: "icp", normalized: "beijingicpfiling123"},
 		{name: "icp chinese", input: "Shanghai network filing 9988", kind: "icp", normalized: "shanghainetworkfiling9988"},
 		{name: "icp domain", input: "icp.example.com", kind: "domain", normalized: "icp.example.com"},
-		{name: "icp url query", input: "https://example.com/path?icp=1", kind: "domain", normalized: "example.com"},
+		{name: "icp url query", input: "https://example.com/path?icp=1", kind: "url", normalized: "https://example.com/path?icp=1"},
 		// ICP filing numbers contain no dot: descriptive text that has picked up a
 		// domain/version number goes to keyword, otherwise it would be stored as a
 		// dead ICP rule that never matches anything.
@@ -95,7 +95,7 @@ func TestParseAutoScopeLine(t *testing.T) {
 		{name: "bare suffix", input: "co.uk", wantErr: true},
 		{name: "empty domain label", input: "foo..example.com", wantErr: true},
 		{name: "wildcard domain", input: "*.example.com", kind: "domain", normalized: "example.com"},
-		{name: "wildcard url", input: "https://*.Example.com:8443/", kind: "domain", normalized: "example.com"},
+		{name: "wildcard url", input: "https://*.Example.com:8443/", kind: "url", normalized: "https://*.example.com:8443"},
 		{name: "wildcard idn", input: "*.bücher.de", kind: "domain", normalized: "xn--bcher-kva.de"},
 		{name: "wildcard subdomain", input: "*.api.example.com", wantErr: true},
 		{name: "wildcard suffix", input: "*.co.uk", wantErr: true},

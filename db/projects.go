@@ -452,6 +452,16 @@ func (d *DB) DeleteProject(ctx context.Context, id int64) error {
 	return nil
 }
 
+// CountProjectTasks counts the task rows of a project. Tasks reference their
+// project with ON DELETE RESTRICT, so a project can only be deleted after its
+// tasks are deleted; the API uses this to say so instead of surfacing a
+// foreign-key error.
+func (d *DB) CountProjectTasks(ctx context.Context, projectID int64) (int, error) {
+	var n int
+	err := d.QueryRowContext(ctx, `SELECT count(*) FROM tasks WHERE project_id=$1`, projectID).Scan(&n)
+	return n, err
+}
+
 // ---------- scope ----------
 
 const scopeCols = `id, project_id, kind, effect, origin, COALESCE(domain,''), COALESCE(net::text,''),

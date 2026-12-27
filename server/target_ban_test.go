@@ -143,15 +143,16 @@ func (c *banConn) QueryContext(_ context.Context, q string, args []driver.NamedV
 		}
 	case strings.Contains(q, "FROM assets WHERE id IN"):
 		for _, a := range args {
-			row := make([]driver.Value, 32)
+			row := make([]driver.Value, 33)
 			for i := range row {
 				row[i] = ""
 			}
-			row[0], row[2], row[8], row[23], row[24] = a.Value, nil, nil, nil, nil
-			for _, i := range []int{3, 10, 11, 13, 26, 27, 29} {
+			row[0], row[1], row[2] = a.Value, "url", int64(1)
+			row[3], row[9], row[24], row[25] = nil, nil, nil, nil
+			for _, i := range []int{4, 11, 12, 14, 27, 28, 30} {
 				row[i] = []byte("[]")
 			}
-			row[19], row[30] = c.d.assets[a.Value.(int64)], []byte("{}")
+			row[20], row[31], row[32] = c.d.assets[a.Value.(int64)], []byte("{}"), time.Now().Format(time.RFC3339)
 			out = append(out, row)
 		}
 	case strings.Contains(q, "SET paused=true"):
@@ -611,7 +612,6 @@ func TestBanHoldsPlanning(t *testing.T) {
 		t.Fatalf("triggers at the end of the ban = %v", got)
 	}
 }
-
 
 func TestBanPausesTheTask(t *testing.T) {
 	const day = 24 * 3600

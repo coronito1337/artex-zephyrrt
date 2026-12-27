@@ -96,6 +96,22 @@ docker compose logs artex | grep "Setup token"
 - Project creation has a **Company (owner / department)** picker; unassigned projects remain
   visible only under **All companies**.
 
+### Project intake
+
+- Creating a project can include an optional **folder** of engagement documents. The browser
+  uploads the folder; the server extracts text and translates it into a draft with the
+  configured main-agent model. Limits: 50 files, 25 MB each, 200 MB total; executables,
+  scripts and archives are rejected, and hidden files are skipped.
+- Text, Markdown, JSON/YAML, CSV, logs, XML/HTML, config files, **DOCX** and **PDF** are
+  extracted. Other types are marked skipped with a reason.
+- The generated task is created **paused** only after the draft is ready, and it never runs
+  or spends tokens on its own.
+- Detected URLs, domains, IPs, CIDRs, ICP numbers and keywords become **pending discovery
+  candidates**; detected test accounts become **pending project credentials**; authorization,
+  windows, contacts, exclusions and open questions go to project **Documentation**.
+- Nothing is authorized automatically. Approving a candidate creates scope, approving a
+  credential makes it usable, and the operator resumes the task.
+
 ### OOB, Interactsh and reverse shells
 
 - **System → OOB → Default OOB & reverse shell** controls both paths.

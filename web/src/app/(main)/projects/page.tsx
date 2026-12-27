@@ -12,6 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { apiFetch, errorMessage } from "@/lib/api-fetch";
+import { formatBytes } from "@/lib/format";
 import { useActiveCompanyID } from "@/stores/company/company-store";
 
 type Json = Record<string, any>;
@@ -365,6 +366,239 @@ function ScopeTab({ pid }: { pid: number }) {
           </div>
         )}
       </Panel>
+    </div>
+  );
+}
+
+// ---------- Intake tab ----------
+
+function IntakeTab({ pid, onOpenDiscovery }: { pid: number; onOpenDiscovery: () => void }) {
+  const [data, setData] = React.useState<Json | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const dataRef = React.useRef<Json | null>(null);
+  dataRef.current = data;
+
+  const load = React.useCallback(async () => {
+    const r = await api<Json>(`/projects/${pid}/intake`);
+    setData(r);
+  }, [pid]);
+
+  React.useEffect(() => {
+    load().catch((e) => toast.error(errText(e)));
+    // Keep polling only while the run is still moving; a ready or failed run
+    // does not change until the operator acts.
+    const timer = setInterval(() => {
+      const status = String((dataRef.current?.run as Json | null | undefined)?.status ?? "");
+      if (["uploading", "queued", "extracting", "translating"].includes(status)) {
+        load().catch(() => undefined);
+      }
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [load]);
+
+  const run = data?.run as Json | null | undefined;
+  const draft = (run?.draft ?? {}) as Json;
+  const files = (data?.files ?? []) as Json[];
+  const pending = (data?.pending_credentials ?? []) as Json[];
+  const active = ["uploading", "queued", "extracting", "translating"].includes(String(run?.status ?? ""));
+
+  async function retry() {
+    if (!run) return;
+    if (
+      !window.confirm(
+        "Regenerate the draft? The current paused intake task is deleted and replaced; generated scope candidates stay pending.",
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    try {
+      await api(`/projects/${pid}/intake/${run.id}/retry`, { method: "POST" });
+      await load();
+      toast.success("Intake retry queued");
+    } catch (e) {
+      toast.error(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function approve(id: number) {
+    try {
+      await api(`/projects/${pid}/credentials/${id}/approve`, { method: "POST" });
+      await load();
+      toast.success("Credential approved");
+    } catch (e) {
+      toast.error(errText(e));
+    }
+  }
+
+  async function removePending(id: number) {
+    if (!window.confirm("Reject this credential proposal?")) return;
+    try {
+      await api(`/projects/${pid}/credentials/${id}`, { method: "DELETE" });
+      await load();
+    } catch (e) {
+      toast.error(errText(e));
+    }
+  }
+
+  if (!run) {
+    return (
+      <Panel title="Project intake">
+        <p className="text-muted-foreground text-xs">
+          No intake folder has been uploaded. Create a new project with an intake folder, or use the API to upload one.
+        </p>
+      </Panel>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <Panel
+        title={`Intake run #${run.id}`}
+        right={
+          <div className="flex gap-1">
+            {(run.status === "failed" || run.status === "ready") && (
+              <Button size="sm" variant="outline" onClick={retry} disabled={busy}>
+                Retry intake
+              </Button>
+            )}
+            <Button size="sm" variant="outline" onClick={onOpenDiscovery}>
+              Review scope candidates
+            </Button>
+            {run.task_id ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => window.open(`/function/tasks/detail?id=${encodeURIComponent(String(run.task_id))}`, "_self")}
+              >
+                Open paused task
+              </Button>
+            ) : (
+              <Button size="sm" variant="outline" onClick={() => window.open("/function/tasks", "_self")}>
+                Open tasks
+              </Button>
+            )}
+          </div>
+        }
+      >
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <Badge variant={run.status === "failed" ? "destructive" : run.status === "ready" ? "default" : "outline"}>
+            {run.status}
+          </Badge>
+          <span>{run.task_id ? `task #${run.task_id}` : "no task yet"}</span>
+          <span>{run.file_count} files</span>
+          <span>{(Number(run.total_bytes ?? 0) / 1024 / 1024).toFixed(2)} MB</span>
+          {run.model ? <span>model: {run.model}</span> : null}
+          {active ? <span className="text-muted-foreground">working…</span> : null}
+        </div>
+        {run.error ? <p className="text-destructive text-xs">{run.error}</p> : null}
+        <p className="text-muted-foreground text-xs">
+          The paused task is created only once the draft is ready, and it never runs on its own. Scope suggestions stay
+          pending discovery candidates; extracted credentials stay pending until approved. Nothing is authorized
+          automatically.
+        </p>
+      </Panel>
+
+      <Panel title={`Files (${files.length})`}>
+        {files.length === 0 ? (
+          <p className="text-muted-foreground text-xs">No files.</p>
+        ) : (
+          <div className="overflow-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b text-muted-foreground">
+                  <th className="p-1">Path</th>
+                  <th className="p-1">Size</th>
+                  <th className="p-1">Status</th>
+                  <th className="p-1">Text</th>
+                  <th className="p-1">Detail</th>
+                </tr>
+              </thead>
+              <tbody>
+                {files.map((f) => (
+                  <tr key={String(f.id)} className="border-b">
+                    <td className="p-1 font-mono">{f.rel_path}</td>
+                    <td className="p-1">{formatBytes(Number(f.size ?? 0))}</td>
+                    <td className="p-1">{f.status}</td>
+                    <td className="p-1">{f.text_chars}</td>
+                    <td className="p-1 text-muted-foreground">{f.error}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+
+      <Panel title="Generated task draft">
+        {draft.task ? (
+          <div className="flex flex-col gap-1 text-xs">
+            <div>
+              <span className="text-muted-foreground">Name: </span>
+              {draft.task.name}
+            </div>
+            <div>
+              <span className="text-muted-foreground">Description: </span>
+              {draft.task.description}
+            </div>
+            <div>
+              <span className="text-muted-foreground">Goal: </span>
+              {draft.task.goal}
+            </div>
+            <div className="text-muted-foreground">
+              Scope suggestions: {(draft.scope ?? []).length} · credentials: {(draft.credentials ?? []).length}
+            </div>
+          </div>
+        ) : (
+          <p className="text-muted-foreground text-xs">No draft yet.</p>
+        )}
+      </Panel>
+
+      <Panel title={`Pending credentials (${pending.length})`}>
+        {pending.length === 0 ? (
+          <p className="text-muted-foreground text-xs">No pending credential proposals.</p>
+        ) : (
+          <div className="overflow-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b text-muted-foreground">
+                  <th className="p-1">Domain</th>
+                  <th className="p-1">Username</th>
+                  <th className="p-1">Password</th>
+                  <th className="p-1">Note</th>
+                  <th className="p-1" />
+                </tr>
+              </thead>
+              <tbody>
+                {pending.map((c) => (
+                  <tr key={String(c.id)} className="border-b">
+                    <td className="p-1 font-mono">{c.domain}</td>
+                    <td className="p-1">{c.username}</td>
+                    <td className="p-1 font-mono">{c.password}</td>
+                    <td className="p-1">{c.note}</td>
+                    <td className="flex gap-1 p-1">
+                      <Button size="sm" onClick={() => void approve(Number(c.id))}>
+                        Approve
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => void removePending(Number(c.id))}>
+                        Reject
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+
+      {draft.documentation ? (
+        <Panel title="Extracted documentation">
+          <pre className="max-h-72 overflow-auto whitespace-pre-wrap font-mono text-xs">{draft.documentation}</pre>
+        </Panel>
+      ) : null}
     </div>
   );
 }
@@ -1779,6 +2013,9 @@ export default function ProjectsPage() {
   const [pRoeShells, setPRoeShells] = React.useState("operator_confirm");
   const [newCompany, setNewCompany] = React.useState("");
   const [companyBusy, setCompanyBusy] = React.useState(false);
+  const [intakeFiles, setIntakeFiles] = React.useState<File[]>([]);
+  const [intakeBusy, setIntakeBusy] = React.useState(false);
+  const [intakeProgress, setIntakeProgress] = React.useState({ done: 0, total: 0 });
 
   async function reloadCompanies() {
     const rows = await api<Json>("/companies");
@@ -1859,6 +2096,53 @@ export default function ProjectsPage() {
     if (selectedId != null) await loadDetail(selectedId);
   }
 
+  async function uploadIntake(projectID: number) {
+    if (intakeFiles.length === 0) return;
+    const usable = intakeFiles.filter((f) => {
+      const rel = (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
+      return !rel.split("/").some((p) => p.startsWith(".") || p === "__MACOSX");
+    });
+    if (usable.length === 0) {
+      toast.error("the selected folder has no usable files");
+      return;
+    }
+    const total = usable.reduce((n, f) => n + f.size, 0);
+    setIntakeBusy(true);
+    setIntakeProgress({ done: 0, total: usable.length });
+    let runID = 0;
+    try {
+      const begin = await api<Json>(`/projects/${projectID}/intake`, {
+        method: "POST",
+        body: JSON.stringify({ file_count: usable.length, total_bytes: total }),
+      });
+      runID = Number(begin.run?.id);
+      if (!runID) throw new Error("intake run was not created");
+      for (const file of usable) {
+        const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+        const res = await apiFetch(
+          `/projects/${projectID}/intake/${runID}/files?path=${encodeURIComponent(rel)}`,
+          {
+            method: "PUT",
+            headers: { "Content-Type": file.type || "application/octet-stream" },
+            body: file,
+          },
+        );
+        if (!res.ok) throw new Error(await errorMessage(res, `HTTP ${res.status}`));
+        setIntakeProgress((p) => ({ ...p, done: p.done + 1 }));
+      }
+      await api(`/projects/${projectID}/intake/${runID}/complete`, { method: "POST" });
+      toast.success("Intake folder uploaded; the task is paused until you resume it");
+    } catch (e) {
+      if (runID) {
+        // Leave no half-uploaded run blocking the next attempt.
+        await api(`/projects/${projectID}/intake/${runID}/cancel`, { method: "POST" }).catch(() => undefined);
+      }
+      throw e;
+    } finally {
+      setIntakeBusy(false);
+    }
+  }
+
   async function createProject() {
     if (!pName.trim()) {
       toast.error("project name is required");
@@ -1877,13 +2161,22 @@ export default function ProjectsPage() {
     if (pEnd) body.window_end = new Date(pEnd).toISOString();
     try {
       const created = await api<Json>("/projects", { method: "POST", body: JSON.stringify(body) });
+      const hadIntake = intakeFiles.length > 0;
+      if (hadIntake) {
+        try {
+          await uploadIntake(created.id);
+        } catch (e) {
+          toast.error(`project created, but intake upload failed: ${errText(e)}`);
+        }
+      }
       toast.success(`project created: ${created.name}`);
       setPName("");
       setPSlug("");
+      setIntakeFiles([]);
       setShowCreate(false);
       await loadList();
       setSelectedId(created.id);
-      setTab("overview");
+      setTab(hadIntake ? "intake" : "overview");
     } catch (e) {
       toast.error(errText(e));
     }
@@ -1903,6 +2196,7 @@ export default function ProjectsPage() {
   const project: Json | null = detail?.project ?? null;
   const tabs: Array<[string, string]> = [
     ["overview", "Overview"],
+    ["intake", "Intake"],
     ["engagement", "Engagement & RoE"],
     ["scope", "Scope"],
     ["credentials", "Credentials"],
@@ -2022,9 +2316,35 @@ export default function ProjectsPage() {
                     </NativeSelect>
                   </Field>
                 </div>
+                <div className="rounded-md border border-dashed p-2">
+                  <Field label="Intake folder (optional)">
+                    <input
+                      ref={(el) => {
+                        // React has no typed webkitdirectory prop.
+                        if (el) {
+                          el.setAttribute("webkitdirectory", "");
+                          el.setAttribute("directory", "");
+                        }
+                      }}
+                      type="file"
+                      multiple
+                      className="block w-full text-xs file:mr-2 file:rounded file:border-0 file:bg-muted file:px-2 file:py-1 file:text-xs"
+                      onChange={(e) => setIntakeFiles(Array.from(e.target.files ?? []))}
+                    />
+                  </Field>
+                  <p className="mt-1 text-muted-foreground text-xs">
+                    {intakeFiles.length === 0
+                      ? "Select a folder of engagement documents. The server extracts text and creates a paused task draft; scope and credentials require operator approval."
+                      : `${intakeFiles.length} file(s), ${(intakeFiles.reduce((n, f) => n + f.size, 0) / 1024 / 1024).toFixed(2)} MB. The task will stay paused.`}
+                  </p>
+                </div>
                 <div>
-                  <Button size="sm" onClick={createProject}>
-                    Create project
+                  <Button size="sm" onClick={createProject} disabled={intakeBusy}>
+                    {intakeBusy
+                      ? intakeProgress.total > 0
+                        ? `Uploading ${intakeProgress.done}/${intakeProgress.total}…`
+                        : "Uploading intake…"
+                      : "Create project"}
                   </Button>
                 </div>
               </div>
@@ -2143,6 +2463,9 @@ export default function ProjectsPage() {
               )}
               {tab === "engagement" && (
                 <EngagementTab pid={project.id} onChanged={() => refreshSelected().catch(() => undefined)} />
+              )}
+              {tab === "intake" && (
+                <IntakeTab pid={project.id} onOpenDiscovery={() => setTab("discovery")} />
               )}
               {tab === "scope" && <ScopeTab pid={project.id} />}
               {tab === "credentials" && (

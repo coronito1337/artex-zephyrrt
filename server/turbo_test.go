@@ -420,13 +420,6 @@ func TestConversationTurboHTTPAndSpawnInheritance(t *testing.T) {
 	}{
 		{"turbo-on task", intercept.WithTargetScope(context.Background(), turboOnTask.targetScope(0)), true},
 		{"turbo-off task", intercept.WithTargetScope(context.Background(), turboOffTask.targetScope(0)), false},
-		{"turbo-on conversation", intercept.WithTargetScope(context.Background(), intercept.TargetScope{
-			ConversationID: convID, Turbo: func() bool { return g.m.pg.ConversationTurbo(convID) },
-		}), true},
-		{"turbo-off conversation", intercept.WithTargetScope(context.Background(), intercept.TargetScope{
-			ConversationID: convOffID, Turbo: func() bool { return g.m.pg.ConversationTurbo(convOffID) },
-		}), false},
-		{"no scope defaults true", context.Background(), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in, _ := json.Marshal(map[string]any{"description": "spawn " + tc.name, "goal": gateTestGoal})
@@ -444,5 +437,26 @@ func TestConversationTurboHTTPAndSpawnInheritance(t *testing.T) {
 				t.Fatalf("spawned task turbo=%v, want %v", child.targetScope(0).Turbo(), tc.want)
 			}
 		})
+	}
+
+	// A chat conversation has no project, and every task belongs to one, so a
+	// spawn from chat is refused instead of creating an unowned task.
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+	}{
+		{"conversation", intercept.WithTargetScope(context.Background(), intercept.TargetScope{
+			ConversationID: convID, Turbo: func() bool { return g.m.pg.ConversationTurbo(convID) },
+		})},
+		{"no scope", context.Background()},
+	} {
+		in, _ := json.Marshal(map[string]any{"description": "spawn from " + tc.name, "goal": gateTestGoal})
+		res, err := g.s.toolSpawnTask().Call(tc.ctx, in, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(res.Flatten(), "belongs to a project") {
+			t.Fatalf("spawn from %s = %q, want a project requirement", tc.name, res.Flatten())
+		}
 	}
 }
