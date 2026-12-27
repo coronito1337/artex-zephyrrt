@@ -3148,5 +3148,12 @@
   "Select a project: every task belongs to a project": "Chọn một dự án: mọi nhiệm vụ đều thuộc một dự án",
   "Project / engagement": "Dự án / hợp tác",
   "No project available for this company": "Không có dự án nào cho công ty này",
-  "Every task belongs to a project. The project is the isolation boundary for assets, scope, credentials and findings.": "Mọi nhiệm vụ đều thuộc một dự án. Dự án là ranh giới cô lập cho tài sản, phạm vi, thông tin xác thực và phát hiện."
+  "Every task belongs to a project. The project is the isolation boundary for assets, scope, credentials and findings.": "Mọi nhiệm vụ đều thuộc một dự án. Dự án là ranh giới cô lập cho tài sản, phạm vi, thông tin xác thực và phát hiện.",
+  "Select a project: every conversation belongs to a project": "Chọn một dự án: mỗi cuộc trò chuyện thuộc về một dự án",
+  "Select a project…": "Chọn một dự án…",
+  "Conversation assigned to project": "Đã gán cuộc trò chuyện vào dự án",
+  "Could not assign the conversation: {error}": "Không thể gán cuộc trò chuyện: {error}",
+  "Assign to project": "Gán vào dự án",
+  "Filter conversations by project": "Lọc cuộc trò chuyện theo dự án",
+  "All projects": "Tất cả dự án"
 }

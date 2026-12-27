@@ -112,6 +112,29 @@ docker compose logs artex | grep "Setup token"
 - Nothing is authorized automatically. Approving a candidate creates scope, approving a
   credential makes it usable, and the operator resumes the task.
 
+### Project chat
+
+- **Every chat conversation belongs to a project.** New conversations require one; a conversation
+  is opened from the project's **Chat** tab or from the global **Chat** page, which filters by project
+  and shows each conversation's project. Legacy conversations without a project stay readable in
+  **All projects** and can be assigned to a project once.
+- **Tools stay inside the project.** Auto's `list_tasks`, task graph, findings, worker traces,
+  hints and `spawn_task` see only the conversation's project; a task id from another project is
+  reported as not found. `spawn_task` creates its child task in the same project and inherits the
+  conversation's target gate and Turbo flag.
+- **Execution belongs to tasks.** Standalone chat, including a legacy unassigned conversation, has file
+  and orchestration tools but no Bash or direct WebFetch; use `spawn_task` for work that needs to run
+  commands or make HTTP requests.
+- **Browser navigation is project-scoped.** Browser MCP tools are offered only to project-bound
+  chats, and every navigation target is checked against the project's approved domain/CIDR/exact-URL
+  scope; deny rules win, and an empty scope allows nothing. With traffic capture on, a project-scoped
+  browser proxy enforces the host/CIDR scope on every connection (including click-throughs and
+  subresources), while exact URL paths are checked per navigation; with capture off the per-navigation
+  check still applies. Unassigned chats get no browser. Chat browser profiles stay per conversation,
+  so cookies do not leak between chats or projects.
+- Deleting a project removes its conversations and their session files (tasks still block project
+  deletion until they are deleted).
+
 ### OOB, Interactsh and reverse shells
 
 - **System → OOB → Default OOB & reverse shell** controls both paths.

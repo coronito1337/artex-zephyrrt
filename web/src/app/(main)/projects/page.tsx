@@ -370,6 +370,66 @@ function ScopeTab({ pid }: { pid: number }) {
   );
 }
 
+// ---------- Project chat ----------
+
+function ProjectChatTab({ pid }: { pid: number }) {
+  const [items, setItems] = React.useState<Json[]>([]);
+
+  const load = React.useCallback(async () => {
+    const r = await api<Json>(`/conversations?project_id=${pid}`);
+    setItems(Array.isArray(r.conversations) ? (r.conversations as Json[]) : []);
+  }, [pid]);
+
+  React.useEffect(() => {
+    load().catch((e) => toast.error(errText(e)));
+  }, [load]);
+
+  function openChat(conversationId?: number) {
+    const query = new URLSearchParams({ project: String(pid) });
+    if (conversationId) query.set("c", String(conversationId));
+    window.open(`/chat?${query.toString()}`, "_self");
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <Panel
+        title="Project chat"
+        right={
+          <Button size="sm" onClick={() => openChat()}>
+            Open project chat
+          </Button>
+        }
+      >
+        <p className="text-muted-foreground text-xs">
+          Conversations in this project share its isolation boundary. Their tools only see this project&apos;s tasks
+          and findings, browser navigation is limited to the project&apos;s approved scope, and shell/HTTP execution is
+          reserved for tasks.
+        </p>
+      </Panel>
+      <Panel title={`Recent conversations (${items.length})`}>
+        {items.length === 0 ? (
+          <p className="text-muted-foreground text-xs">No conversations in this project yet.</p>
+        ) : (
+          <div className="flex flex-col gap-1">
+            {items.map((c) => (
+              <button
+                key={String(c.id)}
+                type="button"
+                onClick={() => openChat(Number(c.id))}
+                className="hover:bg-accent/50 flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-start text-xs"
+              >
+                <span className="min-w-0 flex-1 truncate">{String(c.title || "New conversation")}</span>
+                <span className="text-muted-foreground shrink-0 font-mono">{String(c.agent_key)}</span>
+                {c.running ? <Badge variant="outline">running</Badge> : null}
+              </button>
+            ))}
+          </div>
+        )}
+      </Panel>
+    </div>
+  );
+}
+
 // ---------- Intake tab ----------
 
 function IntakeTab({ pid, onOpenDiscovery }: { pid: number; onOpenDiscovery: () => void }) {
@@ -2197,6 +2257,7 @@ export default function ProjectsPage() {
   const tabs: Array<[string, string]> = [
     ["overview", "Overview"],
     ["intake", "Intake"],
+    ["chat", "Chat"],
     ["engagement", "Engagement & RoE"],
     ["scope", "Scope"],
     ["credentials", "Credentials"],
@@ -2467,6 +2528,7 @@ export default function ProjectsPage() {
               {tab === "intake" && (
                 <IntakeTab pid={project.id} onOpenDiscovery={() => setTab("discovery")} />
               )}
+              {tab === "chat" && <ProjectChatTab pid={project.id} />}
               {tab === "scope" && <ScopeTab pid={project.id} />}
               {tab === "credentials" && (
                 <ProjectCredentialsTab pid={project.id} onChanged={() => refreshSelected().catch(() => undefined)} />

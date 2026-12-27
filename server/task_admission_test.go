@@ -787,7 +787,14 @@ func TestPauseTaskToolPersistsAndDequeuesTask(t *testing.T) {
 		db.SkipPGUnavailable(t, err)
 	}
 	defer m.Close()
-	task, err := m.CreateTask("orchestrated pause", "persist queued pause", nil, 0, 0)
+	var pid int64
+	slug := fmt.Sprintf("admission-pause-%d", time.Now().UnixNano())
+	if err := m.pg.QueryRow(`INSERT INTO projects(name,slug,engagement_mode,engagement_stage)
+		VALUES ($1,$2,'grey_box','testing') RETURNING id`, slug, slug).Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	defer m.pg.Exec(`DELETE FROM projects WHERE id=$1`, pid) //nolint:errcheck
+	task, err := m.CreateTaskWithOptions("orchestrated pause", "persist queued pause", db.TaskCreateOptions{ProjectID: &pid})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -802,7 +809,8 @@ func TestPauseTaskToolPersistsAndDequeuesTask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.toolPauseTask().Call(context.Background(), input, nil); err != nil {
+	ctx := agent.WithRunInfo(context.Background(), agent.RunInfo{TaskID: mustTaskID(t, task.ID)})
+	if _, err := s.toolPauseTask().Call(ctx, input, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !task.Paused || task.Queued || task.QueueMode != "bootstrap" || !s.engine.IsPaused(task.ID) {
@@ -823,7 +831,14 @@ func TestPauseTaskToolUsesOrchestratorCancellationCause(t *testing.T) {
 		db.SkipPGUnavailable(t, err)
 	}
 	defer m.Close()
-	task, err := m.CreateTask("orchestrated pause cause", "keep audit reason", nil, 0, 0)
+	var pid int64
+	slug := fmt.Sprintf("admission-cause-%d", time.Now().UnixNano())
+	if err := m.pg.QueryRow(`INSERT INTO projects(name,slug,engagement_mode,engagement_stage)
+		VALUES ($1,$2,'grey_box','testing') RETURNING id`, slug, slug).Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	defer m.pg.Exec(`DELETE FROM projects WHERE id=$1`, pid) //nolint:errcheck
+	task, err := m.CreateTaskWithOptions("orchestrated pause cause", "keep audit reason", db.TaskCreateOptions{ProjectID: &pid})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -835,7 +850,8 @@ func TestPauseTaskToolUsesOrchestratorCancellationCause(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.toolPauseTask().Call(context.Background(), input, nil); err != nil {
+	ctx := agent.WithRunInfo(context.Background(), agent.RunInfo{TaskID: mustTaskID(t, task.ID)})
+	if _, err := s.toolPauseTask().Call(ctx, input, nil); err != nil {
 		t.Fatal(err)
 	}
 	if code, _, _, ok := agent.AbortReason(execCtx); !ok || code != "paused_by_orchestrator" {

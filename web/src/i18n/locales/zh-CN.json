@@ -3148,5 +3148,12 @@
   "Select a project: every task belongs to a project": "请选择一个项目：每个任务都属于一个项目",
   "Project / engagement": "项目 / 合作",
   "No project available for this company": "此公司没有可用的项目",
-  "Every task belongs to a project. The project is the isolation boundary for assets, scope, credentials and findings.": "每个任务都属于一个项目。项目是资产、范围、凭据和发现的隔离边界。"
+  "Every task belongs to a project. The project is the isolation boundary for assets, scope, credentials and findings.": "每个任务都属于一个项目。项目是资产、范围、凭据和发现的隔离边界。",
+  "Select a project: every conversation belongs to a project": "选择一个项目：每个会话都属于一个项目",
+  "Select a project…": "选择项目…",
+  "Conversation assigned to project": "会话已分配到项目",
+  "Could not assign the conversation: {error}": "无法分配会话：{error}",
+  "Assign to project": "分配到项目",
+  "Filter conversations by project": "按项目筛选会话",
+  "All projects": "所有项目"
 }

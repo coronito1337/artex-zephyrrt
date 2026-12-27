@@ -380,14 +380,15 @@ func TestConversationTurboHTTPAndSpawnInheritance(t *testing.T) {
 	g := newGateServer(t)
 
 	// POST /api/conversations defaults turbo=true when omitted, honours explicit false.
-	code, body := g.do(t, "POST", "/api/conversations", `{"agent_key":"auto","title":"default turbo"}`)
+	pid := g.projectKey(t)
+	code, body := g.do(t, "POST", "/api/conversations", fmt.Sprintf(`{"agent_key":"auto","title":"default turbo","project_id":%d}`, pid))
 	if code != 200 || body["turbo"] != true {
 		t.Fatalf("POST conversation default: %d %v", code, body)
 	}
 	convID := int64(body["id"].(float64))
 	t.Cleanup(func() { _ = g.m.pg.DeleteConversation(convID) })
 
-	code, body = g.do(t, "POST", "/api/conversations", `{"agent_key":"auto","title":"turbo off","turbo":false}`)
+	code, body = g.do(t, "POST", "/api/conversations", fmt.Sprintf(`{"agent_key":"auto","title":"turbo off","turbo":false,"project_id":%d}`, pid))
 	if code != 200 || body["turbo"] != false {
 		t.Fatalf("POST conversation turbo=false: %d %v", code, body)
 	}

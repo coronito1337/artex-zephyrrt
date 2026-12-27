@@ -51,10 +51,10 @@ func browserResolveAllowedTarget(ctx context.Context, host string, gateways brow
 	return out, nil
 }
 
-// browserProxyForTask returns a browser proxy listener dedicated to one task,
-// or nil when traffic capture is off (the browser then keeps its normal proxy
-// configuration). It fails closed when the recording proxy is available but
-// the listener cannot be created.
+// browserProxyForTask returns a browser proxy listener dedicated to one task or
+// project chat, or nil when traffic capture is off (the browser then keeps its
+// normal proxy configuration). It fails closed when the recording proxy is
+// available but the listener cannot be created.
 func (s *Server) browserProxyForTask(taskID string) (*traffic.BrowserProxy, error) {
 	if s == nil || s.m == nil || s.m.traffic == nil || !s.m.TrafficEnabled() {
 		return nil, nil
@@ -62,6 +62,18 @@ func (s *Server) browserProxyForTask(taskID string) (*traffic.BrowserProxy, erro
 	taskID = strings.TrimSpace(taskID)
 	if taskID == "" || taskID == "0" {
 		return nil, nil
+	}
+	if projectID, ok := parseProjectBrowserTaskID(taskID); ok {
+		bp, err := traffic.StartBrowserProxy(traffic.BrowserProxyConfig{
+			Traffic:              s.m.traffic,
+			TaskID:               taskID,
+			Dial:                 s.m.browserProjectPinDial(projectID),
+			AllowUnauthenticated: true,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return bp, nil
 	}
 	bp, err := traffic.StartBrowserProxy(traffic.BrowserProxyConfig{
 		Traffic:     s.m.traffic,
@@ -76,6 +88,63 @@ func (s *Server) browserProxyForTask(taskID string) (*traffic.BrowserProxy, erro
 		return nil, err
 	}
 	return bp, nil
+}
+
+// parseProjectBrowserTaskID recognizes the synthetic traffic/proxy id of a
+// project-bound chat ("project-<id>"). Task ids are numeric, so no collision.
+func parseProjectBrowserTaskID(id string) (int64, bool) {
+	raw, ok := strings.CutPrefix(strings.TrimSpace(id), "project-")
+	if !ok || raw == "" {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || n <= 0 || strconv.FormatInt(n, 10) != raw {
+		return 0, false
+	}
+	return n, true
+}
+
+// browserProjectPinDial enforces a chat project's approved scope on every
+// connection the shared browser opens, including click-throughs and page
+// subresources. Exact URL paths are checked per navigation by
+// projectBrowserCheck; this layer sees only host:port for HTTPS.
+func (m *Manager) browserProjectPinDial(projectID int64) traffic.PinDial {
+	return func(ctx context.Context, network, target string, open traffic.DialFunc) (net.Conn, error) {
+		host, portStr, err := net.SplitHostPort(target)
+		if err != nil {
+			return nil, fmt.Errorf("browser egress denied: invalid target %q", target)
+		}
+		port, err := strconv.Atoi(portStr)
+		if err != nil || port < 1 || port > 65535 {
+			return nil, fmt.Errorf("browser egress denied: invalid port in %q", target)
+		}
+		if m == nil || m.pg == nil {
+			return nil, fmt.Errorf("browser egress denied: project store unavailable")
+		}
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		policy, err := projectBrowserPolicy(m.pg, projectID)
+		if err != nil {
+			return nil, fmt.Errorf("browser egress denied: %w", err)
+		}
+		pinned, err := policy.Check(ctx, host, port, "browser")
+		if err != nil {
+			return nil, fmt.Errorf("browser egress denied: %w", err)
+		}
+		pinned = pinned.Unmap().WithZone("")
+		if !pinned.IsValid() {
+			return nil, fmt.Errorf("browser egress denied: no validated address for %s", host)
+		}
+		gateways, err := m.browserGatewaySet(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("browser egress denied: cannot determine LLM gateway addresses: %w", err)
+		}
+		if browserHardDeniedHostName(pinned.String()) || gateways.matchesAddr(pinned) {
+			return nil, fmt.Errorf("browser egress denied: %s resolves to a local or platform address", host)
+		}
+		return open(ctx, network, net.JoinHostPort(pinned.String(), strconv.Itoa(port)))
+	}
 }
 
 func parseRetestTaskID(taskID string) (int64, bool) {

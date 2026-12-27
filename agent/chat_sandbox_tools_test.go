@@ -51,10 +51,11 @@ func TestChatWithholdsSandboxToolsWithoutSandboxContext(t *testing.T) {
 		mode     string
 		withInfo bool
 		withhold bool
+		note     bool
 	}{
-		{"required_standalone", sandbox.ModeRequired, false, true},
-		{"required_with_sandbox", sandbox.ModeRequired, true, false},
-		{"sandbox_off", sandbox.ModeOff, false, false},
+		{"required_standalone", sandbox.ModeRequired, false, true, true},
+		{"required_with_sandbox", sandbox.ModeRequired, true, false, false},
+		{"sandbox_off_standalone", sandbox.ModeOff, false, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			SetSandboxExecutor(&SandboxExecutor{Mode: tc.mode})
@@ -80,8 +81,11 @@ func TestChatWithholdsSandboxToolsWithoutSandboxContext(t *testing.T) {
 			if !p.tools["Read"] {
 				t.Error("confined file tools must stay available")
 			}
-			if got := strings.Contains(p.system, chatNoSandboxNote); got != tc.withhold {
-				t.Errorf("system prompt carries the no-sandbox note = %v, want %v", got, tc.withhold)
+			if got := strings.Contains(p.system, chatStandaloneNote); got != tc.note {
+				t.Errorf("system prompt carries the standalone-chat note = %v, want %v", got, tc.note)
+			}
+			if strings.Contains(p.system, chatNoSandboxNote) && tc.note {
+				t.Error("standalone chat received both the sandbox and the standalone note")
 			}
 		})
 	}

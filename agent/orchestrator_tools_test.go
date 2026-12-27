@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"iter"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -116,10 +117,11 @@ func TestOrchestratorAgentsExcludeExecutionTools(t *testing.T) {
 		}
 	})
 
-	t.Run("pentest solo chat keeps Bash and WebFetch", func(t *testing.T) {
+	t.Run("pentest solo chat with a sandbox keeps Bash and WebFetch", func(t *testing.T) {
 		prov := &captureToolNamesProvider{}
 		c := NewChatAgent(prov, "test-model", workDir, nil, 100000)
-		if _, err := c.Chat(t.Context(), "pentest", "conv-pentest-544", "hello", 1, 0, false, nil); err != nil {
+		ctx := WithSandboxRunInfo(t.Context(), SandboxRunInfo{TaskID: "42", TaskDir: filepath.Join(workDir, "tasks", "42")})
+		if _, err := c.Chat(ctx, "pentest", "conv-pentest-544", "hello", 1, 0, false, nil); err != nil {
 			t.Fatal(err)
 		}
 		got := prov.seen()
@@ -130,10 +132,11 @@ func TestOrchestratorAgentsExcludeExecutionTools(t *testing.T) {
 		}
 	})
 
-	t.Run("custom chat agent keeps Bash and WebFetch", func(t *testing.T) {
+	t.Run("custom chat agent with a sandbox keeps Bash and WebFetch", func(t *testing.T) {
 		prov := &captureToolNamesProvider{}
 		c := NewChatAgent(prov, "test-model", workDir, nil, 100000)
-		if _, err := c.Chat(t.Context(), "custom-helper", "conv-custom-544", "hello", 1, 0, false, nil); err != nil {
+		ctx := WithSandboxRunInfo(t.Context(), SandboxRunInfo{TaskID: "42", TaskDir: filepath.Join(workDir, "tasks", "42")})
+		if _, err := c.Chat(ctx, "custom-helper", "conv-custom-544", "hello", 1, 0, false, nil); err != nil {
 			t.Fatal(err)
 		}
 		got := prov.seen()

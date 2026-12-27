@@ -51,6 +51,15 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func(context.Context
 		// The run's identity for the shared browser's lease & profile isolation (sharedbrowser_guard.go).
 		browserRunInfo := agent.RunInfoFrom(ctx)
 		browserHolder, browserLabel := browserRunHolder(browserRunInfo, agentKey)
+		// A standalone chat has no task sandbox. Its project, when set, is the
+		// browser scope boundary; an unassigned chat gets no browser at all.
+		// Sandboxed retest conversations keep their task sandbox rules.
+		_, hasSandbox := agent.SandboxRunInfoFromContext(ctx)
+		chatRun := browserRunInfo.TaskID == 0 && browserRunInfo.SessionID != "" && !hasSandbox
+		projectID := int64(0)
+		if chatRun {
+			projectID = browserRunInfo.ProjectID
+		}
 		usedSharedBrowser := false
 		var browserRevokes []func()
 		a, err := pg.GetAgentByKey(agentKey)
@@ -119,6 +128,10 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func(context.Context
 				skillGated := gated[mcpGateKey(m.Name)]
 				if !directVisible && !skillGated {
 					continue // neither directly visible nor referenced by a visible skill
+				}
+				if isBrowserMCP(m) && chatRun && projectID <= 0 {
+					log.Printf("[browser] skipping %q for unassigned chat %s: browser use needs a project scope", m.Name, browserRunInfo.SessionID)
+					continue
 				}
 				// The browser stays out: it is prepared per run below, and a clean room
 				// reads the presence of its tools as a working browser.
@@ -214,6 +227,9 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func(context.Context
 					if shared {
 						desc += sharedBrowserToolNote
 						tool = &sharedBrowserTool{CoreTool: t, b: browser, holder: browserHolder, label: browserLabel}
+					}
+					if projectID > 0 && isBrowserMCP(m) {
+						tool = &projectBrowserTool{CoreTool: tool, check: projectBrowserCheck(pg, projectID)}
 					}
 					extra = append(extra, agent.DecorateTool(tool, desc, nil))
 					allNames = append(allNames, t.Name())

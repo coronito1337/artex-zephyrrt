@@ -21,6 +21,10 @@ type RunInfo struct {
 	ExplorationID int64  // exploration id; 0 when unknown
 	IntentID      int64  // worker's intent node; 0 for planner/mainagent/chat
 	SessionID     string // chat conversation id; empty for task runs
+	// ProjectID is the isolation boundary of a chat conversation. 0 for legacy
+	// unassigned conversations, which get no project-scoped tools. Task runs
+	// resolve their project from TaskID.
+	ProjectID int64
 }
 
 // explorationID reads a store's exploration id, tolerating a nil store (planner and

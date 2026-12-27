@@ -148,13 +148,13 @@ func runAgentKind(t *testing.T, kind string, f hookReachFixture, ctx context.Con
 	case "pentest":
 		c := NewChatAgent(prov, "test-model", t.TempDir(), nil, 0)
 		c.SetGuard(guard.New())
-		if _, err := c.Chat(ctx, "pentest", "conv-dial-pentest", "fetch it", 3, 0, false, nil); err != nil {
+		if _, err := c.Chat(WithSandboxRunInfo(ctx, SandboxRunInfo{TaskID: "42"}), "pentest", "conv-dial-pentest", "fetch it", 3, 0, false, nil); err != nil {
 			t.Fatal(err)
 		}
 	case "chat":
 		c := NewChatAgent(prov, "test-model", t.TempDir(), nil, 0)
 		c.SetGuard(guard.New())
-		if _, err := c.Chat(ctx, "assistant", "conv-dial-probe", "fetch it", 3, 0, false, nil); err != nil {
+		if _, err := c.Chat(WithSandboxRunInfo(ctx, SandboxRunInfo{TaskID: "42"}), "assistant", "conv-dial-probe", "fetch it", 3, 0, false, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

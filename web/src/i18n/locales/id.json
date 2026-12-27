@@ -3148,5 +3148,12 @@
   "Select a project: every task belongs to a project": "Pilih proyek: setiap tugas dimiliki oleh sebuah proyek",
   "Project / engagement": "Proyek / keterlibatan",
   "No project available for this company": "Tidak ada proyek untuk perusahaan ini",
-  "Every task belongs to a project. The project is the isolation boundary for assets, scope, credentials and findings.": "Setiap tugas dimiliki oleh sebuah proyek. Proyek adalah batas isolasi untuk aset, cakupan, kredensial, dan temuan."
+  "Every task belongs to a project. The project is the isolation boundary for assets, scope, credentials and findings.": "Setiap tugas dimiliki oleh sebuah proyek. Proyek adalah batas isolasi untuk aset, cakupan, kredensial, dan temuan.",
+  "Select a project: every conversation belongs to a project": "Pilih proyek: setiap percakapan milik satu proyek",
+  "Select a project…": "Pilih proyek…",
+  "Conversation assigned to project": "Percakapan ditetapkan ke proyek",
+  "Could not assign the conversation: {error}": "Tidak dapat menetapkan percakapan: {error}",
+  "Assign to project": "Tetapkan ke proyek",
+  "Filter conversations by project": "Filter percakapan menurut proyek",
+  "All projects": "Semua proyek"
 }

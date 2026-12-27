@@ -3148,5 +3148,12 @@
   "Select a project: every task belongs to a project": "請選擇一個專案：每個任務都屬於一個專案",
   "Project / engagement": "專案 / 合作",
   "No project available for this company": "此公司沒有可用的專案",
-  "Every task belongs to a project. The project is the isolation boundary for assets, scope, credentials and findings.": "每個任務都屬於一個專案。專案是資產、範圍、憑證與發現的隔離邊界。"
+  "Every task belongs to a project. The project is the isolation boundary for assets, scope, credentials and findings.": "每個任務都屬於一個專案。專案是資產、範圍、憑證與發現的隔離邊界。",
+  "Select a project: every conversation belongs to a project": "選擇一個專案：每個對話都屬於一個專案",
+  "Select a project…": "選擇專案…",
+  "Conversation assigned to project": "對話已指派到專案",
+  "Could not assign the conversation: {error}": "無法指派對話：{error}",
+  "Assign to project": "指派到專案",
+  "Filter conversations by project": "依專案篩選對話",
+  "All projects": "所有專案"
 }

@@ -165,6 +165,74 @@ func wrTool(name, desc string, schema map[string]any, run func(context.Context, 
 // delegateToTask resolves the `task_id` in the input, builds a ToolSet bound to
 // that task's store, strips task_id, and calls the chosen per-task tool — so the
 // cross-task read reuses the exact in-task logic against another task.
+// callerProjectID resolves the isolation boundary of the current run: the
+// project of a chat conversation, or the project of the calling task. 0 for a
+// legacy unassigned conversation or a taskless scheduled fire.
+func (s *Server) callerProjectID(ctx context.Context) int64 {
+	ri := agent.RunInfoFrom(ctx)
+	if ri.ProjectID > 0 {
+		return ri.ProjectID
+	}
+	if ri.TaskID > 0 {
+		if pid, err := s.m.PG().TaskProjectID(ctx, ri.TaskID); err == nil {
+			return pid
+		}
+	}
+	if scope, ok := intercept.TargetScopeFromContext(ctx); ok {
+		if id, err := strconv.ParseInt(scope.TaskID, 10, 64); err == nil && id > 0 {
+			if pid, perr := s.m.PG().TaskProjectID(ctx, id); perr == nil {
+				return pid
+			}
+		}
+	}
+	for _, id := range agent.SourceTasksFrom(ctx) {
+		if pid, err := s.m.PG().TaskProjectID(ctx, id); err == nil && pid > 0 {
+			return pid
+		}
+	}
+	return 0
+}
+
+// callerTaskIDs lists the task ids the current run may act for: the run's own
+// task, the target-scope task, or the source tasks that fired a chat. Used only
+// when the caller has no project (legacy project-less tasks).
+func (s *Server) callerTaskIDs(ctx context.Context) []int64 {
+	var out []int64
+	if id := agent.RunInfoFrom(ctx).TaskID; id > 0 {
+		out = append(out, id)
+	}
+	if scope, ok := intercept.TargetScopeFromContext(ctx); ok {
+		if id, err := strconv.ParseInt(scope.TaskID, 10, 64); err == nil && id > 0 {
+			out = append(out, id)
+		}
+	}
+	out = append(out, agent.SourceTasksFrom(ctx)...)
+	return out
+}
+
+// taskInCallerProject resolves a model-supplied task id inside the caller's
+// project. A task of another project is reported as not found, never read or
+// modified. A legacy project-less task may act only on itself.
+func (s *Server) taskInCallerProject(ctx context.Context, taskID string) (*Task, error) {
+	projectID := s.callerProjectID(ctx)
+	t, ok := s.m.Task(taskID)
+	if !ok {
+		return nil, fmt.Errorf("task not found: %s", taskID)
+	}
+	if projectID > 0 {
+		if t.ProjectID != projectID {
+			return nil, fmt.Errorf("task not found: %s", taskID)
+		}
+		return t, nil
+	}
+	for _, id := range s.callerTaskIDs(ctx) {
+		if strconv.FormatInt(id, 10) == taskID {
+			return t, nil
+		}
+	}
+	return nil, errors.New("this tool requires a task or conversation that belongs to a project")
+}
+
 func (s *Server) delegateToTask(ctx context.Context, in json.RawMessage, pick func(*agent.ToolSet) actool.CoreTool) (actool.Result, error) {
 	var head struct {
 		TaskID string `json:"task_id"`
@@ -173,9 +241,9 @@ func (s *Server) delegateToTask(ctx context.Context, in json.RawMessage, pick fu
 	if strings.TrimSpace(head.TaskID) == "" {
 		return actool.Errorf("task_id is required"), nil
 	}
-	t, ok := s.m.Task(head.TaskID)
-	if !ok {
-		return actool.Errorf("task not found: " + head.TaskID), nil
+	t, err := s.taskInCallerProject(ctx, head.TaskID)
+	if err != nil {
+		return actool.Errorf(err.Error()), nil
 	}
 	var m map[string]json.RawMessage
 	_ = json.Unmarshal(in, &m)
@@ -217,10 +285,19 @@ func (s *Server) buildDomainReg() map[string]actool.CoreTool {
 
 func (s *Server) toolListTasks() actool.CoreTool {
 	return roTool("list_tasks",
-		"List all tasks (id/description/goal/status/run duration/parent task/LLM profile). The orchestration agent uses it to keep the big picture, see which tasks have been stuck too long, and which LLM each task uses. Run duration: running = created→now, terminal = created→last activity (seconds). llm_profile: the profile name used by the task's planner/worker; (active profile) = follows the global active one.",
+		"List this project's tasks (id/description/goal/status/run duration/parent task/LLM profile). The orchestration agent uses it to keep the big picture, see which tasks have been stuck too long, and which LLM each task uses. Tasks of other projects are never listed. Run duration: running = created→now, terminal = created→last activity (seconds). llm_profile: the profile name used by the task's planner/worker; (active profile) = follows the global active one.",
 		objSchema(map[string]any{}),
-		func(context.Context, json.RawMessage) (actool.Result, error) {
+		func(ctx context.Context, _ json.RawMessage) (actool.Result, error) {
 			lastAct, _ := s.m.PG().LastActivityAll()
+			projectID := s.callerProjectID(ctx)
+			callerIDs := s.callerTaskIDs(ctx)
+			if projectID <= 0 && len(callerIDs) == 0 {
+				return actool.Errorf("list_tasks requires a task or conversation that belongs to a project"), nil
+			}
+			allowedIDs := make(map[int64]bool, len(callerIDs))
+			for _, id := range callerIDs {
+				allowedIDs[id] = true
+			}
 			// id -> name to resolve each task's pinned LLM profile.
 			profName := map[int64]string{}
 			if profs, err := s.m.pg.ListProfiles(); err == nil {
@@ -230,6 +307,13 @@ func (s *Server) toolListTasks() actool.CoreTool {
 			}
 			out := make([]map[string]any, 0)
 			for _, t := range s.m.List() {
+				if projectID > 0 {
+					if t.ProjectID != projectID {
+						continue
+					}
+				} else if id, err := strconv.ParseInt(t.ID, 10, 64); err != nil || !allowedIDs[id] {
+					continue
+				}
 				status := s.deriveTaskStatus(t)
 				end := lastAct[t.ExpID]
 				if live := s.engine.LastActivity(t.ID); live > end {
@@ -314,6 +398,10 @@ func (s *Server) toolSpawnTask() actool.CoreTool {
 			if a.TimeoutSeconds < 0 {
 				a.TimeoutSeconds = 0
 			}
+			projectID := s.callerProjectID(ctx)
+			if projectID <= 0 {
+				return actool.Errorf("spawn_task requires a task or conversation that belongs to a project"), nil
+			}
 			// Read-only source-task inheritance: count cap + each id valid/deduped/existing, the same validation rules as HTTP task creation.
 			if len(a.SourceTaskIDs) > db.MaxTaskSourceCount {
 				return actool.Errorf(fmt.Sprintf("at most %d source tasks may be selected", db.MaxTaskSourceCount)), nil
@@ -325,7 +413,8 @@ func (s *Server) toolSpawnTask() actool.CoreTool {
 				if err != nil || id <= 0 || seenSources[id] {
 					return actool.Errorf("invalid or duplicate source task id"), nil
 				}
-				if _, ok := s.m.Task(strconv.FormatInt(id, 10)); !ok {
+				st, ok := s.m.Task(strconv.FormatInt(id, 10))
+				if !ok || st.ProjectID != projectID {
 					return actool.Errorf(fmt.Sprintf("source task #%d not found", id)), nil
 				}
 				seenSources[id] = true
@@ -339,8 +428,10 @@ func (s *Server) toolSpawnTask() actool.CoreTool {
 				}
 				pin = &id
 			} else if a.ParentRef != "" {
-				if pt, ok := s.m.Task(a.ParentRef); ok {
+				if pt, ok := s.m.Task(a.ParentRef); ok && pt.ProjectID == projectID {
 					pin = pt.LLMProfileID
+				} else {
+					return actool.Errorf(fmt.Sprintf("parent task %s not found in this project", a.ParentRef)), nil
 				}
 			}
 			var llmIDs []int64
@@ -380,18 +471,10 @@ func (s *Server) toolSpawnTask() actool.CoreTool {
 					}
 				}
 			}
-			var projectID *int64
-			if callerID > 0 {
-				if pid, perr := s.m.PG().TaskProjectID(ctx, callerID); perr == nil && pid > 0 {
-					projectID = &pid
-				}
-			}
-			if projectID == nil {
-				return actool.Errorf("spawn_task requires a calling task that belongs to a project"), nil
-			}
+			var projectIDptr *int64 = &projectID
 			t, err := s.m.CreateTaskWithOptions(a.Description, a.Goal, db.TaskCreateOptions{
 				SourceTaskIDs:        sourceIDs,
-				ProjectID:            projectID,
+				ProjectID:            projectIDptr,
 				LLMProfileIDs:        llmIDs,
 				TimeoutSeconds:       a.TimeoutSeconds,
 				PlanHeartbeatSeconds: a.PlanHeartbeatSeconds,
@@ -420,14 +503,14 @@ func (s *Server) toolSpawnTask() actool.CoreTool {
 func (s *Server) toolPauseTask() actool.CoreTool {
 	return wrTool("pause_task", "Pause the given task by stopping its active planner and worker loops while preserving all graph progress and artifacts. Reversible via operator resume or adding a new goal with set_goals.",
 		objSchema(map[string]any{"task_id": strParam("the id of the task to pause")}, "task_id"),
-		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				TaskID string `json:"task_id"`
 			}
 			_ = json.Unmarshal(in, &a)
-			t, ok := s.m.Task(a.TaskID)
-			if !ok {
-				return actool.Errorf("task not found: " + a.TaskID), nil
+			t, err := s.taskInCallerProject(ctx, a.TaskID)
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
 			}
 			if _, err := s.applyTaskControlWithCause(t, "pause", agent.AbortPausedByOrchestrator); err != nil {
 				return actool.Errorf(err.Error()), nil

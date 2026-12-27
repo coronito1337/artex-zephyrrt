@@ -282,6 +282,10 @@ type triggeredRun struct {
 	// targetGate: the source task had the target gate on when the event fired; a
 	// merged run is gated if any of its fires is. Never carries pins.
 	targetGate bool
+	// projectID is the project of the source task. 0 for a taskless scheduled
+	// interval fire, which becomes a legacy unassigned conversation with no
+	// project-scoped tools.
+	projectID int64
 }
 
 func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDir string, opts ...Option) *Server {

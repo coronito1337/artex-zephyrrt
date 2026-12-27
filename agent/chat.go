@@ -120,18 +120,38 @@ func chatBaseTools(agentKey, workDir string) []actool.CoreTool {
 }
 
 // assembleChatTools builds the final tool list for a chat agent run. noSandbox
-// withholds Bash and WebFetch, which cannot run without a task sandbox.
+// withholds Bash and WebFetch, which cannot run without a task sandbox. A
+// project-bound chat also withholds them: standalone chat has no egress policy,
+// so execution belongs to a spawned task. Browser tools are still offered but
+// the server checks every navigation against the project's approved scope.
 func assembleChatTools(ctx context.Context, agentKey, workDir, proxyAddr, proxyCACert string, noSandbox bool) ([]actool.CoreTool, DeferredInfo, func()) {
 	base := chatBaseTools(agentKey, workDir)
-	if noSandbox {
+	standalone := isStandaloneChat(ctx)
+	if noSandbox || standalone {
 		base = slices.DeleteFunc(base, func(t actool.CoreTool) bool { return t.Name() == "Bash" })
 	}
 	tools, def, cleanup := AugmentTools(ctx, agentKey, base)
-	if !isOrchestrationChatAgent(agentKey) && agentKey != "reporter" && !noSandbox {
+	if !isOrchestrationChatAgent(agentKey) && agentKey != "reporter" && !noSandbox && !standalone {
 		tools = withWebFetch(ctx, tools, proxyAddr, proxyCACert) // WebFetch: routed through the recording proxy for tracing; loads the proxy CA to verify MITM-resigned HTTPS certificates; every redirect hop is gated
 	}
 	return tools, def, cleanup
 }
+
+// isStandaloneChat reports whether this is an ordinary chat turn (not a task and
+// not a sandboxed retest). Standalone chat has no task-scoped egress policy, so
+// it gets no shell or direct HTTP tools; execution belongs to a task.
+func isStandaloneChat(ctx context.Context) bool {
+	ri := RunInfoFrom(ctx)
+	if ri.SessionID == "" || ri.TaskID != 0 {
+		return false
+	}
+	if _, ok := SandboxRunInfoFromContext(ctx); ok {
+		return false
+	}
+	return true
+}
+
+const chatStandaloneNote = "\n**Standalone chat**: shell commands and direct HTTP fetches are not available here; use spawn_task when this agent has it, or ask the operator to run the work as a task. In a project, tools only see that project's tasks, browser navigation is limited to the project's approved scope, and unassigned conversations have no project tools or browser."
 
 const chatNoSandboxNote = "\n**Command execution unavailable**: ARTEX_SANDBOX=required and this standalone conversation has no sandbox, so Bash, WebFetch and custom command, script and HTTP tools are not offered here. Do not attempt shell commands or network requests; if the work needs them, tell the operator to run it as a task."
 
@@ -215,19 +235,24 @@ func (c *ChatAgent) Chat(ctx context.Context, agentKey, sessionID, message strin
 	// Execution chat agents start with DefaultTools + WebFetch; orchestration
 	// agents (auto) receive only the orchestration/domain tools wired by
 	// AugmentTools / ToolResolve.
-	ctx = WithRunInfo(ctx, RunInfo{SessionID: sessionID})
+	ri := RunInfoFrom(ctx)
+	ri.SessionID = sessionID
+	ctx = WithRunInfo(ctx, ri)
 	noSandbox := SandboxContextMissing(ctx)
 	tools, def, cleanup := assembleChatTools(ctx, agentKey, c.workDir, c.proxyAddr, c.proxyCACert, noSandbox)
 	defer cleanup()
 
 	var bashEnv []string
-	if !isOrchestrationChatAgent(agentKey) {
+	if !isOrchestrationChatAgent(agentKey) && !isStandaloneChat(ctx) {
 		bashEnv = proxyEnvForTaskID(c.proxyAddr, c.proxyCACert, recordingProxyTaskID(ctx, nil)) // Bash subcommands go through the proxy + trust the CA by default
 	}
 
 	systemPrompt := chatSystem(agentKey, c.workDir, sessionWorkDir)
-	if !isOrchestrationChatAgent(agentKey) && noSandbox {
+	if !isOrchestrationChatAgent(agentKey) && noSandbox && !isStandaloneChat(ctx) {
 		systemPrompt += chatNoSandboxNote
+	}
+	if !isOrchestrationChatAgent(agentKey) && isStandaloneChat(ctx) {
+		systemPrompt += chatStandaloneNote
 	}
 	if info, ok := SandboxRunInfoFromContext(ctx); ok && strings.HasPrefix(info.TaskID, "retest-") {
 		systemPrompt += "\n**Sandbox paths**: Bash runs in /workspace, which is the same directory as the file-tool working directory above. Prefer relative paths when sharing files between Bash and file tools; their absolute path prefixes differ."

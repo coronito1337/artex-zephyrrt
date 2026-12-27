@@ -173,6 +173,76 @@ func snapshotCompanyEgress(ex egressExecer, taskID int64, companyIDs []int64) er
 	return nil
 }
 
+// ProjectEgressGrants returns the egress entries a project's approved allow
+// rules grant, minus any entry covered by an approved deny rule. It is the
+// project-level view used by standalone chat browser calls, which have no task
+// row to add per-task grants to.
+func (d *DB) ProjectEgressGrants(projectID int64) ([]ScopeEgress, error) {
+	if projectID <= 0 {
+		return nil, nil
+	}
+	rules, err := d.queryScopePolicy(projectID)
+	if err != nil {
+		return nil, err
+	}
+	seenDom := map[string]bool{}
+	seenExact := map[string]bool{}
+	seenCIDR := map[string]bool{}
+	var out []ScopeEgress
+	add := func(kind, value string) {
+		if kind == "domain" || kind == "exact_host" {
+			value = strings.ToLower(strings.TrimSpace(value))
+			value = strings.TrimPrefix(value, "*.")
+			value = strings.TrimPrefix(value, ".")
+			value = strings.TrimSuffix(value, ".")
+		} else {
+			value = strings.TrimSpace(value)
+		}
+		if value == "" {
+			return
+		}
+		seen := seenCIDR
+		switch kind {
+		case "domain":
+			seen = seenDom
+		case "exact_host":
+			seen = seenExact
+		}
+		if !seen[value] {
+			seen[value] = true
+			out = append(out, ScopeEgress{Kind: kind, Value: value})
+		}
+	}
+	for _, r := range rules {
+		if r.effect != "allow" {
+			continue
+		}
+		switch r.kind {
+		case "domain":
+			add("domain", r.domain)
+		case "ip", "cidr":
+			add("cidr", r.net)
+		}
+	}
+	denies := make([]scopePolicyRule, 0, len(rules))
+	for _, r := range rules {
+		if r.effect == "deny" {
+			denies = append(denies, r)
+		}
+	}
+	if len(denies) == 0 {
+		return out, nil
+	}
+	filtered := out[:0]
+	for _, e := range out {
+		if scopeEgressDenied(e, denies) {
+			continue
+		}
+		filtered = append(filtered, e)
+	}
+	return filtered, nil
+}
+
 // ProjectURLRules returns the approved exact URL allow and deny rules of a
 // project. URL rules are enforced for web/HTTP targets; they never become
 // host/CIDR shell egress grants.

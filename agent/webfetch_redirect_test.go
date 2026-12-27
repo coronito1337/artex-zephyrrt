@@ -136,13 +136,13 @@ func TestWebFetchRedirectCheckWiredOnEveryAgentKind(t *testing.T) {
 			case "pentest":
 				c := NewChatAgent(prov, "test-model", t.TempDir(), nil, 0)
 				c.SetGuard(guard.New())
-				if _, err := c.Chat(ctx, "pentest", "conv-redirect-pentest", "fetch it", 3, 0, false, nil); err != nil {
+				if _, err := c.Chat(WithSandboxRunInfo(ctx, SandboxRunInfo{TaskID: "42"}), "pentest", "conv-redirect-pentest", "fetch it", 3, 0, false, nil); err != nil {
 					t.Fatal(err)
 				}
 			case "chat":
 				c := NewChatAgent(prov, "test-model", t.TempDir(), nil, 0)
 				c.SetGuard(guard.New())
-				if _, err := c.Chat(ctx, "assistant", "conv-redirect-probe", "fetch it", 3, 0, false, nil); err != nil {
+				if _, err := c.Chat(WithSandboxRunInfo(ctx, SandboxRunInfo{TaskID: "42"}), "assistant", "conv-redirect-probe", "fetch it", 3, 0, false, nil); err != nil {
 					t.Fatal(err)
 				}
 			}

@@ -3148,5 +3148,12 @@
   "Select a project: every task belongs to a project": "Bir proje seçin: her görev bir projeye aittir",
   "Project / engagement": "Proje / angajman",
   "No project available for this company": "Bu şirket için proje yok",
-  "Every task belongs to a project. The project is the isolation boundary for assets, scope, credentials and findings.": "Her görev bir projeye aittir. Proje; varlıklar, kapsam, kimlik bilgileri ve bulgular için yalıtım sınırıdır."
+  "Every task belongs to a project. The project is the isolation boundary for assets, scope, credentials and findings.": "Her görev bir projeye aittir. Proje; varlıklar, kapsam, kimlik bilgileri ve bulgular için yalıtım sınırıdır.",
+  "Select a project: every conversation belongs to a project": "Bir proje seçin: her konuşma bir projeye aittir",
+  "Select a project…": "Bir proje seçin…",
+  "Conversation assigned to project": "Konuşma projeye atandı",
+  "Could not assign the conversation: {error}": "Konuşma atanamadı: {error}",
+  "Assign to project": "Projeye ata",
+  "Filter conversations by project": "Konuşmaları projeye göre filtrele",
+  "All projects": "Tüm projeler"
 }

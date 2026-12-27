@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Autumn-27/artex/agent"
+	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/norma/llm"
 	actool "github.com/Autumn-27/norma/tool"
 )
@@ -131,7 +132,13 @@ func TestServerOrchestratorToolsAndCrossTaskGoals(t *testing.T) {
 	}
 
 	// 2. MainAgent tool surface
-	task, err := m.CreateTask("issue 544 test", "verify orchestration", nil, 0, 0)
+	var projectID int64
+	if err := pg.QueryRow(`INSERT INTO projects(name,slug,engagement_mode,engagement_stage)
+		VALUES ('orchestrator tools','orchestrator-tools','grey_box','testing') RETURNING id`).Scan(&projectID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = pg.Exec(`DELETE FROM projects WHERE id=$1`, projectID) })
+	task, err := m.CreateTaskWithOptions("issue 544 test", "verify orchestration", db.TaskCreateOptions{ProjectID: &projectID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,10 +160,12 @@ func TestServerOrchestratorToolsAndCrossTaskGoals(t *testing.T) {
 		}
 	}
 
-	// 3. Pentest solo chat keeps Bash, WebFetch, Skill, and shell_open
+	// 3. Pentest chat with a task-like sandbox keeps Bash, WebFetch, Skill, and
+	// shell_open. A standalone chat (no sandbox) withholds Bash/WebFetch.
 	pentestProv := &captureToolsLLM{}
 	pentestChat := agent.NewChatAgent(pentestProv, "test-model", m.dir, nil, 100000)
-	if _, err := pentestChat.Chat(ctx, "pentest", "conv-pentest-srv-544", "hello", 1, 0, false, nil); err != nil {
+	pentestCtx := agent.WithSandboxRunInfo(ctx, agent.SandboxRunInfo{TaskID: "42", TaskDir: filepath.Join(m.dir, "tasks", "42")})
+	if _, err := pentestChat.Chat(pentestCtx, "pentest", "conv-pentest-srv-544", "hello", 1, 0, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	pentestTools := pentestProv.set()
@@ -177,7 +186,8 @@ func TestServerOrchestratorToolsAndCrossTaskGoals(t *testing.T) {
 	if sg == nil {
 		t.Fatal("auto resolved tools missing set_goals")
 	}
-	res, err := sg.Call(ctx, json.RawMessage(`{"task_id":"`+task.ID+`","text":"Confirm auth bypass on /admin"}`), nil)
+	autoCtx := agent.WithRunInfo(ctx, agent.RunInfo{TaskID: mustTaskID(t, task.ID)})
+	res, err := sg.Call(autoCtx, json.RawMessage(`{"task_id":"`+task.ID+`","text":"Confirm auth bypass on /admin"}`), nil)
 	if err != nil || res.IsError {
 		t.Fatalf("auto set_goals failed: err=%v out=%s", err, res.Flatten())
 	}
@@ -190,7 +200,7 @@ func TestServerOrchestratorToolsAndCrossTaskGoals(t *testing.T) {
 	if sc == nil {
 		t.Fatal("auto resolved tools missing set_constraints")
 	}
-	res, err = sc.Call(ctx, json.RawMessage(`{"task_id":"`+task.ID+`","text":"passive recon only","type":"deny"}`), nil)
+	res, err = sc.Call(autoCtx, json.RawMessage(`{"task_id":"`+task.ID+`","text":"passive recon only","type":"deny"}`), nil)
 	if err != nil || res.IsError {
 		t.Fatalf("auto set_constraints failed: err=%v out=%s", err, res.Flatten())
 	}

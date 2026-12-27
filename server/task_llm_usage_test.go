@@ -362,7 +362,8 @@ func TestTaskLLMStreamUsageBeforeMaxTokensRefusesCutCall(t *testing.T) {
 			prov := taskLLMStreamAdapter{taskID: "cut-usage", hooks: singleProfileHooks(raw, agent.RetryConfig{})}
 			chat := agent.NewChatAgent(prov, "test-model", t.TempDir(), transcript.NewStore(t.TempDir()), 0)
 			var acts []db.Activity
-			if _, err := chat.Chat(t.Context(), "assistant", "conv-cut", "go", 5, 10*time.Second, false, func(a db.Activity) {
+			chatCtx := agent.WithSandboxRunInfo(t.Context(), agent.SandboxRunInfo{TaskID: "cut-usage", TaskDir: t.TempDir()})
+			if _, err := chat.Chat(chatCtx, "assistant", "conv-cut", "go", 5, 10*time.Second, false, func(a db.Activity) {
 				acts = append(acts, a)
 			}); err != nil {
 				t.Fatal(err)

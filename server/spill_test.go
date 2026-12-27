@@ -19,13 +19,19 @@ func TestRemoveConversationSpill(t *testing.T) {
 	kept := []string{
 		filepath.Join("spill", "sessions", "conv-50", "output-1-2.txt"),
 		filepath.Join("spill", "tasks", "5", "output-1-3.txt"),
+		filepath.Join("sessions", "conv-50", "notes.txt"),
+	}
+	removed := []string{
+		filepath.Join("spill", "sessions", "conv-5", "output-1-1.txt"),
 		filepath.Join("sessions", "conv-5", "notes.txt"),
 	}
-	for _, path := range append([]string{filepath.Join("spill", "sessions", "conv-5", "output-1-1.txt")}, kept...) {
+	for _, path := range append(removed, kept...) {
 		createDeleteFixture(t, dataDir, path, false)
 	}
 	s.removeConversationSpill(5)
-	assertPathMissing(t, spill)
+	for _, path := range removed {
+		assertPathMissing(t, filepath.Join(dataDir, path))
+	}
 	for _, path := range kept {
 		assertPathExists(t, filepath.Join(dataDir, path))
 	}

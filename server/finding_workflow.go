@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"strconv"
+	"strings"
 
 	"github.com/Autumn-27/artex/agent"
 	"github.com/Autumn-27/artex/db"
@@ -136,6 +137,14 @@ func (s *Server) agentFindingTrafficAccess(ctx context.Context, id int64, write 
 	if f == nil {
 		return fmt.Errorf("%w: finding_id=%d. Evidence tools use the standalone finding record ID; read it from the finding_id field of list_task_findings / get_task_node_detail; do not pass id / finding_node_id", db.ErrFindingNotFound, id)
 	}
+	if pid := chatProjectID(ctx); pid > 0 {
+		if f.TaskID != nil {
+			if tpid, err := s.m.PG().TaskProjectID(ctx, *f.TaskID); err == nil && tpid == pid {
+				return nil
+			}
+		}
+		return errors.New("this finding is outside the conversation's project")
+	}
 	ids := findingCallerTaskIDs(ctx)
 	if len(ids) == 0 {
 		return errors.New("the current task cannot read this finding: traffic evidence tools require a task context")
@@ -164,6 +173,19 @@ func (s *Server) agentFindingTrafficAccess(ctx context.Context, id int64, write 
 	return errors.New("the current task cannot read this finding")
 }
 
+// chatProjectID returns the project of a plain project-bound chat, or 0 for a
+// task run (which keeps task-level finding access) or an unassigned chat.
+func chatProjectID(ctx context.Context) int64 {
+	ri := agent.RunInfoFrom(ctx)
+	if ri.TaskID == 0 && ri.SessionID != "" {
+		if info, ok := agent.SandboxRunInfoFromContext(ctx); ok && strings.HasPrefix(info.TaskID, "retest-") {
+			return 0 // retests keep their finding's task provenance
+		}
+		return ri.ProjectID
+	}
+	return 0
+}
+
 // findingCallerTaskIDs returns the task ids the current tool call may act for:
 // the task run's own TaskID, else the task(s) whose trigger started this chat run
 // (agent.SourceTasksFrom, the server-owned value attached at run start). Empty
@@ -179,6 +201,14 @@ func findingCallerTaskIDs(ctx context.Context) []int64 {
 // caller's task does not own: another task's finding, a finding inherited into
 // the caller's task (the existing read-only model), or an unknown caller task.
 func (s *Server) findingReportWritableByCaller(ctx context.Context, f *db.DBFinding) error {
+	if pid := chatProjectID(ctx); pid > 0 {
+		if f.TaskID != nil {
+			if tpid, err := s.m.PG().TaskProjectID(ctx, *f.TaskID); err == nil && tpid == pid {
+				return nil
+			}
+		}
+		return errors.New("this finding is outside the conversation's project")
+	}
 	ids := findingCallerTaskIDs(ctx)
 	if len(ids) == 0 {
 		return errors.New("update_finding_report requires a task context; manual chats cannot write a finding's report")

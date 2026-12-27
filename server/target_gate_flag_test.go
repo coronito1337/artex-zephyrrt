@@ -342,8 +342,9 @@ func TestSpawnedTaskInheritsGateFromCaller(t *testing.T) {
 		{Enabled: true, Action: "allow", Kind: "exact_domain", Pattern: "allowed.example.com"},
 	}
 	off := false
-	gated := g.newTask(t, db.TaskCreateOptions{TargetGate: &on, InterceptRules: parentRules})
-	open := g.newTask(t, db.TaskCreateOptions{TargetGate: &off, InterceptRules: parentRules})
+	pid := g.projectKey(t)
+	gated := g.newTask(t, db.TaskCreateOptions{ProjectID: &pid, TargetGate: &on, InterceptRules: parentRules})
+	open := g.newTask(t, db.TaskCreateOptions{ProjectID: &pid, TargetGate: &off, InterceptRules: parentRules})
 	if !gated.targetScope(0).Enabled() || open.targetScope(0).Enabled() {
 		t.Fatal("control: one parent gated, the other not")
 	}
@@ -501,7 +502,9 @@ func TestTriggeredConversationInheritsGate(t *testing.T) {
 	g.s.chatAgent = agent.NewChatAgent(newScopeProbeProvider(), "test-model", g.m.dir, nil, 10000)
 	g.s.cfgMu.Unlock()
 	on := true
-	gated, open := g.newTask(t, db.TaskCreateOptions{TargetGate: &on}), g.newTask(t, db.TaskCreateOptions{})
+	pid := g.projectKey(t)
+	gated := g.newTask(t, db.TaskCreateOptions{ProjectID: &pid, TargetGate: &on})
+	open := g.newTask(t, db.TaskCreateOptions{ProjectID: &pid})
 	if p, ok, err := g.m.pg.ResolveTargetRequest(openTargetRow(t, g.m.pg, taskRef(t, gated), "app.example.com", "203.0.113.7"), true, "ARTEX", "192.0.2.1"); err != nil || !ok || p == nil {
 		t.Fatalf("pin the gated task: %+v ok=%v err=%v", p, ok, err)
 	}
@@ -558,6 +561,13 @@ func TestTriggeredConversationInheritsGate(t *testing.T) {
 			if c.TargetGate != tc.gate {
 				t.Fatalf("triggered conversation gate = %v, want %v", c.TargetGate, tc.gate)
 			}
+			if tc.tasks[0] == 0 {
+				if c.ProjectID != nil {
+					t.Fatalf("taskless triggered conversation project = %v, want unassigned", c.ProjectID)
+				}
+			} else if c.ProjectID == nil || *c.ProjectID != pid {
+				t.Fatalf("triggered conversation project = %v, want %d", c.ProjectID, pid)
+			}
 			if pins, err := g.m.pg.ListTargetPins(db.TargetScopeRef{ConversationID: c.ID}); err != nil || len(pins) != 0 {
 				t.Fatalf("the triggered conversation has pins: %+v, %v", pins, err)
 			}
@@ -590,6 +600,9 @@ func TestConversationTargetGateOverHTTP(t *testing.T) {
 	}
 	create := func(body string) int64 {
 		t.Helper()
+		pid := g.projectKey(t)
+		body = strings.TrimSpace(body)
+		body = strings.TrimSuffix(body, "}") + fmt.Sprintf(`,"project_id":%d}`, pid)
 		code, out := g.do(t, "POST", "/api/conversations", body)
 		id, _ := out["id"].(float64)
 		if code != 200 || id == 0 {

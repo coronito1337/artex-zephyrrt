@@ -64,7 +64,7 @@ import { formatBytes, formatTokens } from "@/lib/format";
 import { getLocalStorageValue, removeLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { updateQuery } from "@/lib/navigation";
 import { isBtwCommand } from "@/lib/side-questions";
-import type { Activity, Agent, ChatAttachment, Conversation, LLMProfile } from "@/lib/types";
+import type { Activity, Agent, ChatAttachment, Conversation, LLMProfile, ProjectSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import {
@@ -382,12 +382,16 @@ function LLMProfileRow({
 function DraftChat({
   agents,
   profiles,
+  projects,
   defaultAgentKey = null,
+  defaultProjectId = null,
   onStarted,
 }: {
   agents: Agent[];
   profiles: LLMProfile[];
+  projects: ProjectSummary[];
   defaultAgentKey?: string | null;
+  defaultProjectId?: number | null;
   onStarted: (c: Conversation, pending?: { input?: string; attachments?: ChatAttachment[] }, select?: boolean) => void;
 }) {
   const [state, dispatch] = React.useReducer(draftChatReducer, null, () => ({
@@ -395,9 +399,13 @@ function DraftChat({
     form: { ...initialDraftChatState.form, agentKey: resolveDraftAgentKey("", agents, defaultAgentKey, true) },
   }));
   const { agentKey, llmProfileId, input } = state.form;
+  const [projectID, setProjectID] = React.useState<number>(defaultProjectId ?? 0);
   const sending = state.requests.send.pending;
   const uploading = state.requests.upload.pending;
   const prevDefaultAgentKey = React.useRef<string | null>(defaultAgentKey);
+  React.useEffect(() => {
+    if (defaultProjectId) setProjectID(defaultProjectId);
+  }, [defaultProjectId]);
   // False once the user has left this draft while a request was still pending.
   const mounted = React.useRef(true);
   React.useEffect(() => {
@@ -420,10 +428,14 @@ function DraftChat({
   async function send() {
     const msg = input.trim();
     if (!msg || !agentKey || sending) return;
+    if (!projectID) {
+      toast.error(t("Select a project: every conversation belongs to a project"));
+      return;
+    }
     dispatch({ type: "request/started", key: "send" });
     let created: Conversation | undefined;
     try {
-      created = await api.createConversation(agentKey, "", llmProfileId);
+      created = await api.createConversation(agentKey, "", llmProfileId, projectID);
       await api.sendConversationMessage(created.id, msg);
       onStarted(created);
     } catch (e) {
@@ -441,10 +453,14 @@ function DraftChat({
   // the ChatGPT-style lazy-create flow.
   async function pickFiles(files: File[]) {
     if (files.length === 0 || !agentKey || uploading || sending) return;
+    if (!projectID) {
+      toast.error(t("Select a project: every conversation belongs to a project"));
+      return;
+    }
     dispatch({ type: "request/started", key: "upload" });
     let created: Conversation | undefined;
     try {
-      created = await api.createConversation(agentKey, "", llmProfileId);
+      created = await api.createConversation(agentKey, "", llmProfileId, projectID);
       const r = await api.chatUpload("session", `conv-${created.id}`, files);
       onStarted(created, { input, attachments: r.attachments });
     } catch (e) {
@@ -479,6 +495,23 @@ function DraftChat({
     </Select>
   );
 
+  const projectPicker = (
+    <Select value={projectID ? String(projectID) : ""} onValueChange={(value) => setProjectID(Number(value))}>
+      <SelectTrigger className="w-full sm:w-48" aria-label={t("Select a project…")}>
+        <SelectValue placeholder={t("Select a project…")} />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectGroup>
+          {projects.map((project) => (
+            <SelectItem key={project.id} value={String(project.id)}>
+              {project.name}
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      </SelectContent>
+    </Select>
+  );
+
   return (
     <>
       {/* empty / landing state fills the panel */}
@@ -496,9 +529,14 @@ function DraftChat({
         value={input}
         onChange={(value) => dispatch({ type: "inputChanged", input: value })}
         onSend={send}
-        disabled={sending || uploading || !agentKey}
+        disabled={sending || uploading || !agentKey || !projectID}
         placeholder={t("Type a message, @ to reference records, Enter to send")}
-        leftSlot={agentPicker}
+        leftSlot={
+          <div className="flex min-w-0 flex-wrap gap-1">
+            {agentPicker}
+            {projectPicker}
+          </div>
+        }
         onPickFiles={pickFiles}
         uploading={uploading}
       />
@@ -519,6 +557,7 @@ function ChatView({
   conv,
   agents,
   profiles,
+  projects,
   initial,
   onDraftChanged,
   onSendFailed,
@@ -529,6 +568,7 @@ function ChatView({
   conv: Conversation;
   agents: Agent[];
   profiles: LLMProfile[];
+  projects: ProjectSummary[];
   // Unsent text + already-uploaded attachments to start from (read once, on mount).
   initial?: ComposerDraft;
   onDraftChanged: (id: number, draft: ComposerDraft) => void;
@@ -812,6 +852,16 @@ function ChatView({
     }
   }
 
+  async function assignProject(projectID: string) {
+    try {
+      await api.updateConversation(conv.id, { project_id: Number(projectID) });
+      toast.success(t("Conversation assigned to project"));
+      onConvUpdated();
+    } catch (e) {
+      toast.error(t("Could not assign the conversation: {error}", { error: (e as Error).message }));
+    }
+  }
+
   return (
     <SideQuestionWorkspace side={side} label={agent?.name ?? conv.agent_key} composerLayout="inline">
       {/* header: which agent + live + token meta */}
@@ -819,6 +869,26 @@ function ChatView({
         <Bot className="text-muted-foreground size-4 shrink-0" />
         <span className="min-w-0 max-w-48 truncate text-sm font-medium">{agent?.name ?? conv.agent_key}</span>
         <span className="text-muted-foreground hidden shrink-0 font-mono text-xs sm:inline">{conv.agent_key}</span>
+        {conv.project_id ? (
+          <Badge variant="outline" className="max-w-48 shrink-0 truncate px-1.5 py-0 text-[10px]">
+            {conv.project_name || `#${conv.project_id}`}
+          </Badge>
+        ) : (
+          <Select onValueChange={assignProject}>
+            <SelectTrigger size="sm" className="h-6 w-40 text-[11px]" aria-label={t("Assign to project")}>
+              <SelectValue placeholder={t("Assign to project")} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {projects.map((project) => (
+                  <SelectItem key={project.id} value={String(project.id)}>
+                    {project.name}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        )}
         {agent && !agent.builtin && (
           <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px]">
             {t("Custom")}
@@ -936,6 +1006,7 @@ const ConversationItem = React.memo(function ConversationItem({
   conv,
   agent,
   showAgent = true,
+  showProject = false,
   active,
   renaming,
   renameText,
@@ -953,6 +1024,7 @@ const ConversationItem = React.memo(function ConversationItem({
   conv: Conversation;
   agent?: Agent;
   showAgent?: boolean;
+  showProject?: boolean;
   active: boolean;
   renaming: boolean;
   renameText: string;
@@ -1031,6 +1103,12 @@ const ConversationItem = React.memo(function ConversationItem({
             ) : null}
           </div>
           <div className="text-muted-foreground flex min-w-0 items-center gap-1 text-[11px]">
+            {showProject && (
+              <>
+                <span className="min-w-0 truncate">{conv.project_name || t("Unassigned")}</span>
+                <span className="shrink-0">·</span>
+              </>
+            )}
             {showAgent && (
               <>
                 <Bot className="size-3 shrink-0" />
@@ -1147,6 +1225,15 @@ export default function ChatPage() {
   const [state, dispatch] = React.useReducer(chatPageReducer, undefined, initChatPageState);
   const { agents, profiles } = state.catalog;
   const { items: convs, loaded: convsLoaded } = state.list;
+  const [projects, setProjects] = React.useState<ProjectSummary[]>([]);
+  const [projectParam] = useQueryState("project", "");
+  const projectFilter = /^[1-9]\d*$/.test(projectParam) ? Number(projectParam) : null;
+  React.useEffect(() => {
+    api
+      .projects()
+      .then(setProjects)
+      .catch(() => undefined);
+  }, []);
   const [conversationID] = useQueryState("c", "");
   const selectedId = /^[1-9]\d*$/.test(conversationID) ? Number(conversationID) : null;
   const setSelectedId = React.useCallback((next: React.SetStateAction<number | null>) => {
@@ -1273,9 +1360,13 @@ export default function ChatPage() {
 
   const selected = React.useMemo(() => convs.find((c) => c.id === selectedId) ?? null, [convs, selectedId]);
   const agentByKey = React.useMemo(() => new Map(agents.map((agent) => [agent.key, agent])), [agents]);
+  const projectConversations = React.useMemo(
+    () => (projectFilter === null ? convs : convs.filter((conversation) => conversation.project_id === projectFilter)),
+    [convs, projectFilter],
+  );
   const filteredConversations = React.useMemo(
-    () => (agentFilter === null ? convs : convs.filter((conversation) => conversation.agent_key === agentFilter)),
-    [convs, agentFilter],
+    () => (agentFilter === null ? projectConversations : projectConversations.filter((conversation) => conversation.agent_key === agentFilter)),
+    [projectConversations, agentFilter],
   );
   const visibleConversations = React.useMemo(
     () => filteredConversations.slice(0, visibleConversationCount),
@@ -1301,7 +1392,7 @@ export default function ChatPage() {
   const chatAgents = React.useMemo(() => agents.filter((a) => !a.builtin || a.role === "assistant"), [agents]);
   const agentFilterOptions = React.useMemo(() => {
     const counts = new Map<string, number>();
-    for (const conversation of convs) {
+    for (const conversation of projectConversations) {
       counts.set(conversation.agent_key, (counts.get(conversation.agent_key) ?? 0) + 1);
     }
     // Include historical sources even if their Agent has since been disabled or deleted.
@@ -1310,11 +1401,19 @@ export default function ChatPage() {
     return [...keys]
       .map((key) => ({ key, name: agentByKey.get(key)?.name || key, count: counts.get(key) ?? 0 }))
       .sort((a, b) => a.name.localeCompare(b.name, intlLocale));
-  }, [convs, chatAgents, agentByKey, agentFilter]);
+  }, [projectConversations, chatAgents, agentByKey, agentFilter]);
   const conversationCountLabel =
     agentFilter === null
-      ? t("{count} total", { count: convs.length })
-      : `${filteredConversations.length} / ${convs.length}`;
+      ? t("{count} total", { count: projectConversations.length })
+      : `${filteredConversations.length} / ${projectConversations.length}`;
+
+  function changeProjectFilter(key: number | null) {
+    updateQuery({ project: key === null ? null : String(key) });
+    if (selectedId !== null) {
+      const selectedProject = convs.find((c) => c.id === selectedId)?.project_id ?? null;
+      if (key !== null && selectedProject !== key) selectConversation(null);
+    }
+  }
 
   function changeAgentFilter(key: string | null) {
     dispatch({ type: "agentFilterChanged", agentFilter: key });
@@ -1443,6 +1542,25 @@ export default function ChatPage() {
               <PlusIcon /> {t("New conversation")}
             </Button>
             <Select
+              value={projectFilter === null ? "all" : String(projectFilter)}
+              onValueChange={(value) => changeProjectFilter(value === "all" ? null : Number(value))}
+              disabled={bulkDeleting}
+            >
+              <SelectTrigger size="sm" className="w-full min-w-0" aria-label={t("Filter conversations by project")}>
+                <SelectValue placeholder={t("All projects")} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="all">{t("All projects")}</SelectItem>
+                  {projects.map((project) => (
+                    <SelectItem key={project.id} value={String(project.id)}>
+                      {project.name}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+            <Select
               value={agentFilter === null ? "all" : `agent:${agentFilter}`}
               onValueChange={(value) => changeAgentFilter(value === "all" ? null : value.slice(6))}
               disabled={bulkDeleting}
@@ -1525,6 +1643,7 @@ export default function ChatPage() {
                   key={c.id}
                   conv={c}
                   agent={agentByKey.get(c.agent_key)}
+                  showProject={projectFilter === null}
                   active={selectedId === c.id}
                   renaming={renamingId === c.id}
                   renameText={renamingId === c.id ? renameText : ""}
@@ -1557,6 +1676,7 @@ export default function ChatPage() {
                           conv={c}
                           agent={agentByKey.get(c.agent_key)}
                           showAgent={false}
+                          showProject={projectFilter === null}
                           active={selectedId === c.id}
                           renaming={renamingId === c.id}
                           renameText={renamingId === c.id ? renameText : ""}
@@ -1598,6 +1718,7 @@ export default function ChatPage() {
               conv={selected}
               agents={agents}
               profiles={profiles}
+              projects={projects}
               initial={draftByConv[selected.id]}
               onDraftChanged={saveDraft}
               onSendFailed={keepRejectedDraft}
@@ -1613,7 +1734,9 @@ export default function ChatPage() {
             <DraftChat
               agents={chatAgents}
               profiles={profiles}
+              projects={projects}
               defaultAgentKey={agentFilter}
+              defaultProjectId={projectFilter}
               onStarted={(c, pending, select = true) => {
                 // Insert the new conversation immediately so `selected` resolves to
                 // it on this render (switching to ChatView right away, before the

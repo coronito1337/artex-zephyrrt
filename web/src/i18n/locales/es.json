@@ -3148,5 +3148,12 @@
   "Select a project: every task belongs to a project": "Selecciona un proyecto: cada tarea pertenece a un proyecto",
   "Project / engagement": "Proyecto / compromiso",
   "No project available for this company": "No hay ningún proyecto disponible para esta empresa",
-  "Every task belongs to a project. The project is the isolation boundary for assets, scope, credentials and findings.": "Cada tarea pertenece a un proyecto. El proyecto es el límite de aislamiento para activos, alcance, credenciales y hallazgos."
+  "Every task belongs to a project. The project is the isolation boundary for assets, scope, credentials and findings.": "Cada tarea pertenece a un proyecto. El proyecto es el límite de aislamiento para activos, alcance, credenciales y hallazgos.",
+  "Select a project: every conversation belongs to a project": "Selecciona un proyecto: cada conversación pertenece a un proyecto",
+  "Select a project…": "Selecciona un proyecto…",
+  "Conversation assigned to project": "Conversación asignada al proyecto",
+  "Could not assign the conversation: {error}": "No se pudo asignar la conversación: {error}",
+  "Assign to project": "Asignar al proyecto",
+  "Filter conversations by project": "Filtrar conversaciones por proyecto",
+  "All projects": "Todos los proyectos"
 }

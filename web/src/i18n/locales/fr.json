@@ -3148,5 +3148,12 @@
   "Select a project: every task belongs to a project": "Sélectionnez un projet : chaque tâche appartient à un projet",
   "Project / engagement": "Projet / engagement",
   "No project available for this company": "Aucun projet disponible pour cette entreprise",
-  "Every task belongs to a project. The project is the isolation boundary for assets, scope, credentials and findings.": "Chaque tâche appartient à un projet. Le projet est la frontière d'isolation pour les actifs, le périmètre, les identifiants et les constats."
+  "Every task belongs to a project. The project is the isolation boundary for assets, scope, credentials and findings.": "Chaque tâche appartient à un projet. Le projet est la frontière d'isolation pour les actifs, le périmètre, les identifiants et les constats.",
+  "Select a project: every conversation belongs to a project": "Sélectionnez un projet : chaque conversation appartient à un projet",
+  "Select a project…": "Sélectionner un projet…",
+  "Conversation assigned to project": "Conversation attribuée au projet",
+  "Could not assign the conversation: {error}": "Impossible d’attribuer la conversation : {error}",
+  "Assign to project": "Attribuer au projet",
+  "Filter conversations by project": "Filtrer les conversations par projet",
+  "All projects": "Tous les projets"
 }

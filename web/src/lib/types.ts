@@ -867,6 +867,8 @@ export interface Conversation {
   pinned_at?: string | null;
   target_gate?: boolean;
   turbo?: boolean;
+  project_id?: number | null;
+  project_name?: string;
   created_at: string;
   updated_at: string;
 }

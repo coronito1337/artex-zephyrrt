@@ -34,6 +34,21 @@ func isSharedBrowserMCP(m *db.MCPServer) bool {
 	return strings.Contains(line, "playwright-mcp") || strings.Contains(line, "@playwright/mcp")
 }
 
+// isBrowserMCP reports whether an MCP server drives a browser, including custom
+// Playwright/Chromium servers. Project-bound chats must scope every one of them.
+func isBrowserMCP(m *db.MCPServer) bool {
+	if m == nil {
+		return false
+	}
+	if isSharedBrowserMCP(m) {
+		return true
+	}
+	name := strings.ToLower(strings.TrimSpace(m.Name))
+	line := strings.ToLower(m.Command + " " + strings.Join(jsonStrSlice(m.Args), " "))
+	return strings.Contains(name, "browser") ||
+		strings.Contains(line, "playwright") || strings.Contains(line, "chromium") || strings.Contains(line, "chrome")
+}
+
 // browserMCPProxy reads the proxy that syncBrowserMCPProxy put on the row, and
 // the recording proxy CA PEM path (NODE_EXTRA_CA_CERTS) when capture is on.
 // Chromium trusts only that CA's SPKI pin (--ignore-certificate-errors-spki-list)
@@ -266,8 +281,13 @@ func (t *sharedBrowserTool) Call(ctx context.Context, in json.RawMessage, tc *ac
 		return actool.Errorf(err.Error()), nil
 	}
 	if agent.SandboxRequired() {
-		if err := sandboxCheckBrowserInput(ctx, t.Name(), in); err != nil {
-			return actool.Errorf(fmt.Sprintf("sandbox browser navigation blocked: %v", err)), nil
+		// Task runs carry a sandbox context and get its full egress policy.
+		// Project chats have no sandbox; projectBrowserTool enforces the
+		// project's approved browser scope instead.
+		if _, ok := agent.SandboxRunInfoFromContext(ctx); ok {
+			if err := sandboxCheckBrowserInput(ctx, t.Name(), in); err != nil {
+				return actool.Errorf(fmt.Sprintf("sandbox browser navigation blocked: %v", err)), nil
+			}
 		}
 	}
 	if t.b != nil {
@@ -433,6 +453,11 @@ func prepareSharedBrowserMCP(ctx context.Context, b *sharedBrowser, m *db.MCPSer
 	taskID := strings.TrimSpace(agent.TrafficTaskIDFrom(ctx))
 	if taskID == "" && ri.TaskID != 0 {
 		taskID = fmt.Sprint(ri.TaskID)
+	}
+	if taskID == "" && ri.TaskID == 0 && ri.ProjectID > 0 {
+		// A project-bound chat gets a project-scoped browser proxy: its dialer
+		// enforces the project's approved host/CIDR scope on every connection.
+		taskID = fmt.Sprintf("project-%d", ri.ProjectID)
 	}
 	if err := b.EnsureTask(ctx, scope, proxy, caCertPath, holder, taskID); err != nil {
 		if b.cfg.Headed {

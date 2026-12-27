@@ -57,7 +57,22 @@ func (s *Server) pgListConversations(w http.ResponseWriter, r *http.Request) {
 	if pg == nil {
 		return
 	}
-	cs, err := pg.ListConversations()
+	projectID := int64(0)
+	if raw := strings.TrimSpace(r.URL.Query().Get("project_id")); raw != "" {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 {
+			writeErr(w, 400, "invalid project_id")
+			return
+		}
+		projectID = id
+	}
+	var cs []*db.Conversation
+	var err error
+	if projectID > 0 {
+		cs, err = pg.ListConversationsByProject(r.Context(), projectID)
+	} else {
+		cs, err = pg.ListConversations()
+	}
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -80,6 +95,7 @@ func (s *Server) pgCreateConversation(w http.ResponseWriter, r *http.Request) {
 		AgentKey     string `json:"agent_key"`
 		Title        string `json:"title"`
 		LLMProfileID *int64 `json:"llm_profile_id"`
+		ProjectID    int64  `json:"project_id"`
 		TargetGate   bool   `json:"target_gate"` // approval gate for asset targets, opt-in
 		Turbo        *bool  `json:"turbo"`       // Turbo mode (default true when omitted)
 	}
@@ -89,6 +105,14 @@ func (s *Server) pgCreateConversation(w http.ResponseWriter, r *http.Request) {
 	req.AgentKey = strings.TrimSpace(req.AgentKey)
 	if req.AgentKey == "" {
 		writeErr(w, 400, "agent_key cannot be empty")
+		return
+	}
+	if req.ProjectID <= 0 {
+		writeErr(w, 400, "project_id is required: every conversation belongs to a project")
+		return
+	}
+	if _, err := pg.GetProject(r.Context(), req.ProjectID); err != nil {
+		writePGErr(w, err, "project not found")
 		return
 	}
 	if utf8.RuneCountInString(req.AgentKey) > maxConversationAgentKeyRunes {
@@ -119,7 +143,7 @@ func (s *Server) pgCreateConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	turbo := req.Turbo == nil || *req.Turbo
-	c, err := pg.CreateConversationWithOptions(req.AgentKey, title, req.LLMProfileID, req.TargetGate, turbo)
+	c, err := pg.CreateConversationInProject(req.ProjectID, req.AgentKey, title, req.LLMProfileID, req.TargetGate, turbo)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -184,12 +208,13 @@ func (s *Server) pgRenameConversation(w http.ResponseWriter, r *http.Request) {
 		Pinned     *bool   `json:"pinned"`
 		TargetGate *bool   `json:"target_gate"`
 		Turbo      *bool   `json:"turbo"`
+		ProjectID  *int64  `json:"project_id"`
 	}
 	if !decodeConversationRequest(w, r, &req) {
 		return
 	}
-	if req.Title == nil && req.Pinned == nil && req.TargetGate == nil && req.Turbo == nil {
-		writeErr(w, 400, "Provide at least title, pinned, target_gate or turbo")
+	if req.Title == nil && req.Pinned == nil && req.TargetGate == nil && req.Turbo == nil && req.ProjectID == nil {
+		writeErr(w, 400, "Provide at least title, pinned, target_gate, turbo or project_id")
 		return
 	}
 	if req.Title != nil {
@@ -204,7 +229,21 @@ func (s *Server) pgRenameConversation(w http.ResponseWriter, r *http.Request) {
 		}
 		req.Title = &title
 	}
-	updated, err := pg.UpdateConversation(c.ID, db.ConversationPatch{Title: req.Title, Pinned: req.Pinned, TargetGate: req.TargetGate, Turbo: req.Turbo})
+	if req.ProjectID != nil {
+		if *req.ProjectID <= 0 {
+			writeErr(w, 400, "project_id must be a positive project id")
+			return
+		}
+		if c.ProjectID != nil && *c.ProjectID != *req.ProjectID {
+			writeErr(w, 409, "a conversation cannot move between projects")
+			return
+		}
+		if _, err := pg.GetProject(r.Context(), *req.ProjectID); err != nil {
+			writePGErr(w, err, "project not found")
+			return
+		}
+	}
+	updated, err := pg.UpdateConversation(c.ID, db.ConversationPatch{Title: req.Title, Pinned: req.Pinned, TargetGate: req.TargetGate, Turbo: req.Turbo, ProjectID: req.ProjectID})
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -231,12 +270,17 @@ func (s *Server) pgDeleteConversation(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"deleted": c.ID})
 }
 
-// removeConversationSpill removes the command-output spill directory of a deleted
-// conversation's chat session (<data>/spill/sessions/conv-<id>).
+// removeConversationSpill removes the command-output spill directory and the
+// chat session directory of a deleted conversation (<data>/spill/sessions/
+// conv-<id> and <data>/sessions/conv-<id>).
 func (s *Server) removeConversationSpill(id int64) {
 	dir := agent.SessionSpillDir(s.m.dir, s.convBusyKey(id))
 	if err := os.RemoveAll(dir); err != nil {
 		log.Printf("[conv %d] remove the spill directory %s: %v", id, dir, err)
+	}
+	sessionDir := filepath.Join(s.m.dir, "sessions", s.convBusyKey(id))
+	if err := os.RemoveAll(sessionDir); err != nil {
+		log.Printf("[conv %d] remove the session directory %s: %v", id, sessionDir, err)
 	}
 }
 
@@ -603,6 +647,12 @@ func (s *Server) runConversationTurn(ctx context.Context, cancel context.CancelC
 		webSearch = a.WebSearch
 	}
 	sessionID := s.convBusyKey(c.ID) // "conv-<id>" transcript session
+	runInfo := agent.RunInfoFrom(ctx)
+	runInfo.SessionID = sessionID
+	if c.ProjectID != nil {
+		runInfo.ProjectID = *c.ProjectID
+	}
+	ctx = agent.WithRunInfo(ctx, runInfo)
 	emit := func(rec db.Activity) {
 		if _, err := pg.AppendConvActivity(c.ID, rec); err != nil {
 			log.Printf("[conv %d] append activity failed: %v", c.ID, err)
@@ -683,13 +733,24 @@ func (s *Server) StartTriggeredRun(agentKey, title, message string, taskID int64
 	if t, ok := s.m.Task(strconv.FormatInt(taskID, 10)); ok && taskID > 0 {
 		gated = t.targetGate.Load()
 	}
+	// Task-triggered chats inherit the task's project. A taskless interval fire
+	// stays unassigned (legacy) and its project-scoped tools refuse to run.
+	projectID := int64(0)
+	if taskID > 0 {
+		pid, err := s.m.PG().TaskProjectID(context.Background(), taskID)
+		if err != nil || pid <= 0 {
+			log.Printf("[trigger] task %d has no project; running an unassigned conversation (%v)", taskID, err)
+		} else {
+			projectID = pid
+		}
+	}
 	s.queueMu.Lock()
 	s.triggerCfg[agentKey] = cfg
 	var sourceTaskIDs []int64
 	if taskID > 0 {
 		sourceTaskIDs = []int64{taskID}
 	}
-	s.triggerQ[agentKey] = append(s.triggerQ[agentKey], triggeredRun{agentKey: agentKey, title: title, message: message, taskID: taskID, taskDesc: taskDesc, taskGoal: taskGoal, mergeable: mergeable, sourceTaskIDs: sourceTaskIDs, targetGate: gated})
+	s.triggerQ[agentKey] = append(s.triggerQ[agentKey], triggeredRun{agentKey: agentKey, title: title, message: message, taskID: taskID, taskDesc: taskDesc, taskGoal: taskGoal, mergeable: mergeable, sourceTaskIDs: sourceTaskIDs, targetGate: gated, projectID: projectID})
 	s.pumpLocked(agentKey)
 	s.queueMu.Unlock()
 }
@@ -748,8 +809,20 @@ func (s *Server) nextTriggerRun(agentKey string, cfg triggerBehavior) triggeredR
 		return q[0]
 	}
 	if cfg.mergeMode == "all" {
-		s.triggerQ[agentKey] = q[:0:0]
-		return mergeAllRuns(q)
+		head := q[0]
+		// Merge only fires of the same project. A merged conversation must never
+		// span projects, and taskless fires (project 0) merge only with each other.
+		group := make([]triggeredRun, 0, len(q))
+		rest := make([]triggeredRun, 0, len(q))
+		for _, it := range q {
+			if it.projectID == head.projectID {
+				group = append(group, it)
+			} else {
+				rest = append(rest, it)
+			}
+		}
+		s.triggerQ[agentKey] = rest
+		return mergeAllRuns(group)
 	}
 	// by_task: head + same-task mergeable fires.
 	head := q[0]
@@ -760,7 +833,7 @@ func (s *Server) nextTriggerRun(agentKey string, cfg triggerBehavior) triggeredR
 	group := []triggeredRun{head}
 	rest := q[:0:0] // keep non-matching items in order
 	for _, it := range q[1:] {
-		if it.mergeable && it.taskID == head.taskID {
+		if it.mergeable && it.taskID == head.taskID && it.projectID == head.projectID {
 			group = append(group, it)
 		} else {
 			rest = append(rest, it)
@@ -823,6 +896,7 @@ func mergeTriggeredRuns(items []triggeredRun) triggeredRun {
 		mergeable:     true,
 		sourceTaskIDs: triggerSourceTasks(items),
 		targetGate:    anyTriggerGated(items),
+		projectID:     first.projectID,
 		// taskDesc/taskGoal left empty: header already embedded above.
 	}
 }
@@ -887,12 +961,13 @@ func mergeAllRuns(items []triggeredRun) triggeredRun {
 	}
 	return triggeredRun{
 		agentKey:      first.agentKey,
-		title:         fmt.Sprintf("Merged triggers · all · %d items", len(items)),
+		title:         fmt.Sprintf("Merged triggers · %d items", len(items)),
 		message:       b.String(),
 		taskID:        first.taskID,
 		mergeable:     true,
 		sourceTaskIDs: triggerSourceTasks(items),
 		targetGate:    anyTriggerGated(items),
+		projectID:     first.projectID,
 		// taskDesc/taskGoal left empty: per-task headers already embedded above.
 	}
 }
@@ -907,7 +982,13 @@ func (s *Server) runTriggeredRun(item triggeredRun) {
 		}
 	}()
 	pg := s.m.pg
-	c, err := pg.CreateConversationGated(item.agentKey, firstLine(item.title, 60), nil, item.targetGate)
+	var c *db.Conversation
+	var err error
+	if item.projectID > 0 {
+		c, err = pg.CreateConversationInProject(item.projectID, item.agentKey, firstLine(item.title, 60), nil, item.targetGate, true)
+	} else {
+		c, err = pg.CreateConversationGated(item.agentKey, firstLine(item.title, 60), nil, item.targetGate)
+	}
 	if err != nil {
 		log.Printf("[trigger] create conversation for %s failed: %v", item.agentKey, err)
 		return

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Autumn-27/artex/db"
+	"github.com/Autumn-27/artex/sidequestion"
 )
 
 func requestActor(r *http.Request) (string, *int64) {
@@ -299,7 +300,7 @@ func (s *Server) pgCreateProject(w http.ResponseWriter, r *http.Request) {
 	_, uid := requestActor(r)
 	p := &db.Project{
 		ClientID: req.ClientID, CompanyID: req.CompanyID, Name: req.Name, Slug: req.Slug, Description: req.Description,
-		Documentation: req.Documentation,
+		Documentation:  req.Documentation,
 		EngagementMode: req.EngagementMode, EngagementStage: req.EngagementStage, ScopePolicy: req.ScopePolicy,
 		RetentionDays: req.RetentionDays, AuthorizationRef: req.AuthorizationRef, Roe: req.Roe,
 		WindowStart: req.WindowStart, WindowEnd: req.WindowEnd, Settings: req.Settings, CreatedBy: uid,
@@ -562,14 +563,26 @@ func (s *Server) pgDeleteProject(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 409, fmt.Sprintf("project has %d task(s); delete them before deleting the project", n))
 		return
 	}
+	convIDs, err := pg.ConversationIDsByProject(r.Context(), id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	for _, cid := range convIDs {
+		s.cancelConversation(cid)
+		s.cancelSideWhere(func(p sidequestion.Parent) bool { return p.ConversationID == cid })
+	}
 	s.terminateProjectSessions(r.Context(), id, "project deleted", actor)
 	if err := pg.DeleteProject(r.Context(), id); err != nil {
 		writePGErr(w, err, "project not found")
 		return
 	}
-	// Uploaded intake documents are project data; do not leave them on disk
-	// after the project row (and its intake history) is gone.
+	// Uploaded intake documents and chat session files are project data; do not
+	// leave them on disk after the project row (and its conversations) is gone.
 	_ = os.RemoveAll(s.projectIntakeRoot(id))
+	for _, cid := range convIDs {
+		s.removeConversationSpill(cid)
+	}
 	_ = pg.AddProjectAudit(r.Context(), nil, actor, "project.delete", fmt.Sprintf("project:%d", id), map[string]any{})
 	writeJSON(w, 200, map[string]any{"ok": true})
 }

@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"time"
@@ -66,6 +67,11 @@ type Conversation struct {
 	// approval requests of the conversation are accepted automatically and
 	// recorded as decided by turbo. Block rules and human-only asks still apply.
 	Turbo bool `json:"turbo"`
+	// ProjectID is the conversation's isolation boundary. Legacy rows created
+	// before project-scoped chat have no project and no project-scoped tools
+	// until an operator assigns one.
+	ProjectID   *int64 `json:"project_id,omitempty"`
+	ProjectName string `json:"project_name,omitempty"`
 }
 
 // ConversationPatch updates only the fields whose pointers are non-nil.
@@ -74,17 +80,27 @@ type ConversationPatch struct {
 	Pinned     *bool
 	TargetGate *bool
 	Turbo      *bool
+	// ProjectID moves an unassigned conversation into a project. Clearing a
+	// project is not supported: a conversation's data stays inside its project.
+	ProjectID *int64
 }
 
-const convCols = `id, agent_key, title, llm_profile_id, pinned_at, created_at, updated_at, target_gate, turbo`
+const convCols = `id, agent_key, title, llm_profile_id, pinned_at, created_at, updated_at, target_gate, turbo, project_id,
+COALESCE((SELECT p.name FROM projects p WHERE p.id = conversations.project_id), '')`
 
 func scanConv(row interface{ Scan(...any) error }) (Conversation, error) {
 	var c Conversation
 	var pinnedAt sql.NullTime
-	err := row.Scan(&c.ID, &c.AgentKey, &c.Title, &c.LLMProfileID, &pinnedAt, &c.CreatedAt, &c.UpdatedAt, &c.TargetGate, &c.Turbo)
+	var projectID sql.NullInt64
+	err := row.Scan(&c.ID, &c.AgentKey, &c.Title, &c.LLMProfileID, &pinnedAt, &c.CreatedAt, &c.UpdatedAt, &c.TargetGate, &c.Turbo,
+		&projectID, &c.ProjectName)
 	if pinnedAt.Valid {
 		c.Pinned = true
 		c.PinnedAt = &pinnedAt.Time
+	}
+	if projectID.Valid {
+		id := projectID.Int64
+		c.ProjectID = &id
 	}
 	return c, err
 }
@@ -104,6 +120,20 @@ func (d *DB) CreateConversationGated(agentKey, title string, llmProfileID *int64
 // CreateConversationWithOptions opens a new chat thread with explicit
 // target_gate and turbo settings.
 func (d *DB) CreateConversationWithOptions(agentKey, title string, llmProfileID *int64, targetGate, turbo bool) (*Conversation, error) {
+	return d.createConversation(nil, agentKey, title, llmProfileID, targetGate, turbo)
+}
+
+// CreateConversationInProject opens a chat thread inside a project. Every
+// conversation created by the API, by a finding retest or by a task trigger
+// uses this so its tools and browser calls stay inside the project.
+func (d *DB) CreateConversationInProject(projectID int64, agentKey, title string, llmProfileID *int64, targetGate, turbo bool) (*Conversation, error) {
+	if projectID <= 0 {
+		return nil, errors.New("project id is required")
+	}
+	return d.createConversation(&projectID, agentKey, title, llmProfileID, targetGate, turbo)
+}
+
+func (d *DB) createConversation(projectID *int64, agentKey, title string, llmProfileID *int64, targetGate, turbo bool) (*Conversation, error) {
 	tx, err := d.Begin()
 	if err != nil {
 		return nil, err
@@ -114,8 +144,8 @@ func (d *DB) CreateConversationWithOptions(agentKey, title string, llmProfileID 
 	// by this transaction before it takes a profile lock, matching DeleteProfile's
 	// child-row -> profile-row protocol.
 	c, err := scanConv(tx.QueryRow(`
-INSERT INTO conversations(agent_key, title, llm_profile_id, target_gate, turbo) VALUES ($1, $2, NULL, $3, $4)
-RETURNING `+convCols, agentKey, title, targetGate, turbo))
+INSERT INTO conversations(agent_key, title, llm_profile_id, target_gate, turbo, project_id) VALUES ($1, $2, NULL, $3, $4, $5)
+RETURNING `+convCols, agentKey, title, targetGate, turbo, projectID))
 	if err != nil {
 		return nil, err
 	}
@@ -179,6 +209,45 @@ ORDER BY (pinned_at IS NOT NULL) DESC, pinned_at DESC NULLS LAST, updated_at DES
 	return out, rows.Err()
 }
 
+// ListConversationsByProject returns a project's threads, most-recently-updated
+// first.
+func (d *DB) ListConversationsByProject(ctx context.Context, projectID int64) ([]*Conversation, error) {
+	rows, err := d.QueryContext(ctx, `SELECT `+convCols+` FROM conversations WHERE project_id=$1
+ORDER BY (pinned_at IS NOT NULL) DESC, pinned_at DESC NULLS LAST, updated_at DESC, id DESC`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*Conversation{}
+	for rows.Next() {
+		c, err := scanConv(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, &c)
+	}
+	return out, rows.Err()
+}
+
+// ConversationIDsByProject lists a project's conversation ids so the server can
+// remove their session directories before the project row cascades them away.
+func (d *DB) ConversationIDsByProject(ctx context.Context, projectID int64) ([]int64, error) {
+	rows, err := d.QueryContext(ctx, `SELECT id FROM conversations WHERE project_id=$1 ORDER BY id`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 // GetConversation returns one thread (nil, nil if absent).
 func (d *DB) GetConversation(id int64) (*Conversation, error) {
 	c, err := scanConv(d.QueryRow(`SELECT `+convCols+` FROM conversations WHERE id=$1`, id))
@@ -215,9 +284,11 @@ func (d *DB) UpdateConversation(id int64, patch ConversationPatch) (*Conversatio
 		ELSE NULL
 	END,
 	target_gate = CASE WHEN $5::boolean THEN $6 ELSE target_gate END,
-	turbo = CASE WHEN $7::boolean THEN $8 ELSE turbo END
+	turbo = CASE WHEN $7::boolean THEN $8 ELSE turbo END,
+	project_id = CASE WHEN $9::boolean THEN $10 ELSE project_id END
 WHERE id=$1
-RETURNING `+convCols, id, patch.Title != nil, patch.Title, patch.Pinned, patch.TargetGate != nil, patch.TargetGate, patch.Turbo != nil, patch.Turbo))
+RETURNING `+convCols, id, patch.Title != nil, patch.Title, patch.Pinned, patch.TargetGate != nil, patch.TargetGate, patch.Turbo != nil, patch.Turbo,
+		patch.ProjectID != nil, patch.ProjectID))
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
