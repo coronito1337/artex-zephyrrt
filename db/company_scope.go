@@ -96,6 +96,12 @@ func ParseScopeInput(input ScopeInput) (ParsedScope, error) {
 		return ParseAutoScopeLine(raw)
 	}
 	switch kind {
+	case "url":
+		canon, err := normalizeScopeURL(raw)
+		if err != nil {
+			return ParsedScope{Kind: kind, Raw: raw}, err
+		}
+		return ParsedScope{Kind: kind, Value: canon, Raw: raw}, nil
 	case "domain", "ip", "cidr":
 		rule, err := ParseScopeLine(raw)
 		if err != nil {
@@ -146,6 +152,12 @@ func ParseAutoScopeLine(line string) (ParsedScope, error) {
 
 	if looksLikeIPAddress(raw) {
 		return ParsedScope{Raw: raw}, fmt.Errorf("invalid IP: %s", raw)
+	}
+
+	if strings.Contains(raw, "://") {
+		if canon, err := normalizeScopeURL(raw); err == nil {
+			return ParsedScope{Kind: "url", Value: canon, Raw: raw}, nil
+		}
 	}
 
 	looksLikeDomain := strings.Contains(raw, "://") ||

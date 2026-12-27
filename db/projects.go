@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -45,6 +46,7 @@ type Project struct {
 	Name             string          `json:"name"`
 	Slug             string          `json:"slug"`
 	Description      string          `json:"description"`
+	Documentation    string          `json:"documentation"`
 	Status           string          `json:"status"`
 	EngagementMode   string          `json:"engagement_mode"`
 	EngagementStage  string          `json:"engagement_stage"`
@@ -239,7 +241,7 @@ func (d *DB) DeleteClient(ctx context.Context, id int64) error {
 
 // ---------- projects ----------
 
-const projectCols = `p.id, p.client_id, COALESCE(c.name,''), p.company_id, COALESCE(co.name,''), p.name, p.slug, p.description, p.status,
+const projectCols = `p.id, p.client_id, COALESCE(c.name,''), p.company_id, COALESCE(co.name,''), p.name, p.slug, p.description, p.documentation, p.status,
  p.engagement_mode, p.engagement_stage, p.scope_policy, p.retention_days, p.authorization_ref,
  p.roe::text, p.window_start, p.window_end, p.scope_approved_at, p.closed_at, p.settings::text,
  p.created_by, p.created_at, p.updated_at, p.archived_at`
@@ -249,7 +251,7 @@ func scanProject(scan func(...any) error) (*Project, error) {
 	var clientID, companyID, createdBy sql.NullInt64
 	var roe, settings string
 	var ws, we, sa, ca, ar sql.NullTime
-	if err := scan(&p.ID, &clientID, &p.ClientName, &companyID, &p.CompanyName, &p.Name, &p.Slug, &p.Description, &p.Status,
+	if err := scan(&p.ID, &clientID, &p.ClientName, &companyID, &p.CompanyName, &p.Name, &p.Slug, &p.Description, &p.Documentation, &p.Status,
 		&p.EngagementMode, &p.EngagementStage, &p.ScopePolicy, &p.RetentionDays, &p.AuthorizationRef,
 		&roe, &ws, &we, &sa, &ca, &settings, &createdBy, &p.CreatedAt, &p.UpdatedAt, &ar); err != nil {
 		return nil, err
@@ -385,11 +387,11 @@ func (d *DB) CreateProject(ctx context.Context, p *Project) (*Project, error) {
 		}
 		var id int64
 		err := d.QueryRowContext(ctx, `
-INSERT INTO projects(client_id, company_id, name, slug, description, status, engagement_mode, engagement_stage,
+INSERT INTO projects(client_id, company_id, name, slug, description, documentation, status, engagement_mode, engagement_stage,
     scope_policy, retention_days, authorization_ref, roe, window_start, window_end, settings, created_by)
-VALUES ($1, $2, $3, $4, $5, 'active', $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14::jsonb, $15)
+VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15::jsonb, $16)
 RETURNING id`,
-			clientID, companyID, p.Name, slug, p.Description, p.EngagementMode, p.EngagementStage,
+			clientID, companyID, p.Name, slug, p.Description, p.Documentation, p.EngagementMode, p.EngagementStage,
 			p.ScopePolicy, p.RetentionDays, p.AuthorizationRef, string(p.Roe), p.WindowStart, p.WindowEnd,
 			string(p.Settings), createdBy).Scan(&id)
 		if err == nil {
@@ -424,11 +426,11 @@ func (d *DB) UpdateProject(ctx context.Context, p *Project) (*Project, error) {
 UPDATE projects SET client_id=$2, company_id=$3, name=$4, slug=$5, description=$6, status=$7,
     engagement_mode=$8, engagement_stage=$9, scope_policy=$10, retention_days=$11,
     authorization_ref=$12, roe=$13::jsonb, window_start=$14, window_end=$15,
-    scope_approved_at=$16, closed_at=$17, settings=$18::jsonb, archived_at=$19, updated_at=now()
+    scope_approved_at=$16, closed_at=$17, settings=$18::jsonb, archived_at=$19, documentation=$20, updated_at=now()
 WHERE id=$1`,
 		p.ID, clientID, companyID, p.Name, p.Slug, p.Description, p.Status, p.EngagementMode,
 		p.EngagementStage, p.ScopePolicy, p.RetentionDays, p.AuthorizationRef, string(p.Roe),
-		p.WindowStart, p.WindowEnd, p.ScopeApprovedAt, p.ClosedAt, string(p.Settings), p.ArchivedAt)
+		p.WindowStart, p.WindowEnd, p.ScopeApprovedAt, p.ClosedAt, string(p.Settings), p.ArchivedAt, p.Documentation)
 	if err != nil {
 		return nil, err
 	}
@@ -543,6 +545,16 @@ func normalizedScopeRule(r *ProjectScopeRule) error {
 			prefix = p.Masked()
 		}
 		r.Domain, r.Net, r.Value, r.Raw = "", prefix.String(), "", raw
+	case "url":
+		raw := strings.TrimSpace(r.Raw)
+		if raw == "" {
+			raw = strings.TrimSpace(r.Value)
+		}
+		canon, err := normalizeScopeURL(raw)
+		if err != nil {
+			return err
+		}
+		r.Domain, r.Net, r.Value, r.Raw = "", "", canon, raw
 	case "icp", "keyword":
 		v := strings.TrimSpace(r.Raw)
 		if v == "" {
@@ -556,6 +568,29 @@ func normalizedScopeRule(r *ProjectScopeRule) error {
 		return fmt.Errorf("unsupported scope kind %q", r.Kind)
 	}
 	return nil
+}
+
+// normalizeScopeURL canonicalizes an exact URL scope rule. Fragments and
+// userinfo never enter scope; the default port is folded and the root slash is
+// dropped so one URL has one key.
+func normalizeScopeURL(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", fmt.Errorf("invalid URL %q", raw)
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return "", fmt.Errorf("invalid URL %q", raw)
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https":
+	default:
+		return "", fmt.Errorf("URL scope must be http or https, got %q", raw)
+	}
+	u.User = nil
+	u.Fragment = ""
+	u.RawFragment = ""
+	return normalizeURL(u.String()), nil
 }
 
 func firstNonEmpty(vals []string) string {
@@ -646,6 +681,8 @@ func scopeRuleCovers(deny, cand *ProjectScopeRule) bool {
 		return dp.Bits() <= cp.Bits() && prefixContainsPrefix(dp, cp)
 	case (deny.Kind == "ip" || deny.Kind == "cidr") && cand.Kind == "domain":
 		return false
+	case deny.Kind == "url" && cand.Kind == "url":
+		return deny.Value != "" && deny.Value == cand.Value
 	case deny.Kind == "icp" || deny.Kind == "keyword":
 		return cand.Value != "" && strings.EqualFold(cand.Value, deny.Value)
 	}

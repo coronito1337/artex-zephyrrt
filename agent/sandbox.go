@@ -78,12 +78,19 @@ type SandboxRunInfo struct {
 	TaskDir      string // panel host path for /app/data/tasks/<id>
 	ScopeDomains []string
 	ScopeCIDRs   []string
+	// ScopeURLs / ScopeURLDenies are exact web URL grants and denials of the
+	// task's project. They never open shell egress; web tools use them for
+	// exact HTTP(S) targets.
+	ScopeURLs      []string
+	ScopeURLDenies []string
 	// ResolveScope, when non-nil, refreshes ScopeDomains and ScopeCIDRs on each
 	// sandbox execution or policy check so operator scope approvals and
 	// revocations apply immediately inside an already-running intent or round.
 	ResolveScope func() (domains, cidrs []string)
 	// RefreshScope reads approved scope before subsequent commands and dials.
 	RefreshScope func(context.Context) ([]string, []string, error)
+	// RefreshURLScope refreshes exact URL rules on the same path.
+	RefreshURLScope func(context.Context) ([]string, []string, error)
 	// PinPathGrants reads and protects live approvals during a direct
 	// dispatch. No callback means base policy only. Never cache these rights.
 	PinPathGrants func(context.Context) ([]sandbox.PathGrant, func(), error)
@@ -134,6 +141,13 @@ func CurrentSandboxRunInfo(ctx context.Context) (SandboxRunInfo, error) {
 		}
 	} else if info.ResolveScope != nil {
 		info.ScopeDomains, info.ScopeCIDRs = info.ResolveScope()
+	}
+	if info.RefreshURLScope != nil {
+		var err error
+		info.ScopeURLs, info.ScopeURLDenies, err = info.RefreshURLScope(ctx)
+		if err != nil {
+			return SandboxRunInfo{}, fmt.Errorf("NETWORK_POLICY_UNAVAILABLE: cannot read task URL scope: %w", err)
+		}
 	}
 	// Block rules refresh on the same path as scope, so a rule saved while a
 	// task is running applies to the next policy check instead of the next run.
@@ -552,11 +566,14 @@ func SandboxEgressPolicy(ctx context.Context) *sandbox.EgressPolicy {
 	pol, err := sandbox.NewEgressPolicy(info.TaskID, info.ScopeDomains, info.ScopeCIDRs, nil)
 	if err != nil {
 		pol, _ = sandbox.NewEgressPolicy(info.TaskID, nil, nil, nil)
-	} else if err := pol.SetDeny(info.DenyRules); err != nil {
-		// A block rule that cannot be parsed must not widen egress: an empty
-		// policy allows nothing. Reload stays wired, so a corrected scope or
-		// rule set is picked up without a new run.
-		pol, _ = sandbox.NewEgressPolicy(info.TaskID, nil, nil, nil)
+	} else {
+		pol.SetURLScope(info.ScopeURLs, info.ScopeURLDenies)
+		if err := pol.SetDeny(info.DenyRules); err != nil {
+			// A block rule that cannot be parsed must not widen egress: an empty
+			// policy allows nothing. Reload stays wired, so a corrected scope or
+			// rule set is picked up without a new run.
+			pol, _ = sandbox.NewEgressPolicy(info.TaskID, nil, nil, nil)
+		}
 	}
 	if info.RefreshScope != nil || info.ResolveScope != nil || info.ResolveDeny != nil {
 		pol.Reload = func(ctx context.Context) (*sandbox.EgressPolicy, error) {
@@ -568,6 +585,7 @@ func SandboxEgressPolicy(ctx context.Context) *sandbox.EgressPolicy {
 			if err != nil {
 				return nil, err
 			}
+			current.SetURLScope(fresh.ScopeURLs, fresh.ScopeURLDenies)
 			// A refresh must carry the block rules too: without this a policy
 			// rebuilt mid-task would silently drop every block rule it had.
 			if err := current.SetDeny(fresh.DenyRules); err != nil {

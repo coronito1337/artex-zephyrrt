@@ -159,9 +159,16 @@ type EgressPolicy struct {
 	// filter exposes for ADBEndpoints. Empty refuses all ADB protocol streams
 	// on those endpoints.
 	ADBSerial string
+	// URLs are exact web/HTTP URLs approved for this task's project. They let
+	// web tools reach a public host without opening shell egress to it; shell
+	// traffic still needs Domains/CIDRs. URLDenies always win.
+	URLs      []string
+	URLDenies []string
 
 	domainSet    map[string]struct{}
 	domainSetLen int
+	urlSet       map[string]struct{}
+	urlDenySet   map[string]struct{}
 	// exactSet is hosts approved as that name only. A suffix entry in Domains
 	// still allows its children; an exact entry does not.
 	exactSet map[string]struct{}
@@ -618,6 +625,78 @@ func (p *EgressPolicy) AllowsDomain(host string) bool {
 	return current.domainAllowed(host)
 }
 
+// SetURLScope installs exact URL allow/deny rules. Both lists are canonicalized
+// with the same rules the project scope uses, so a rule saved in the panel
+// matches the request URL. Deny entries always win.
+func (p *EgressPolicy) SetURLScope(allow, deny []string) {
+	p.URLs = append(p.URLs[:0], allow...)
+	p.URLDenies = append(p.URLDenies[:0], deny...)
+	p.urlSet = make(map[string]struct{}, len(allow))
+	p.urlDenySet = make(map[string]struct{}, len(deny))
+	for _, u := range allow {
+		if k, ok := canonicalScopeURL(u); ok {
+			p.urlSet[k] = struct{}{}
+		}
+	}
+	for _, u := range deny {
+		if k, ok := canonicalScopeURL(u); ok {
+			p.urlDenySet[k] = struct{}{}
+		}
+	}
+}
+
+// canonicalScopeURL folds a URL to the key shared by project scope and the
+// sandbox: lower-case scheme/host, no userinfo, no fragment, default port and
+// bare-root slash removed. It accepts http(s) only.
+func canonicalScopeURL(raw string) (string, bool) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Hostname() == "" {
+		return "", false
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https":
+	default:
+		return "", false
+	}
+	u.User = nil
+	u.Fragment = ""
+	u.RawFragment = ""
+	u.Scheme = strings.ToLower(u.Scheme)
+	u.Host = strings.ToLower(u.Host)
+	if port := u.Port(); (u.Scheme == "http" && port == "80") || (u.Scheme == "https" && port == "443") {
+		u.Host = strings.TrimSuffix(u.Host, ":"+port)
+	}
+	s := u.String()
+	if strings.HasSuffix(s, "/") && u.Path == "/" && u.RawQuery == "" {
+		s = strings.TrimSuffix(s, "/")
+	}
+	return s, true
+}
+
+func (p *EgressPolicy) urlAllowed(raw string) bool {
+	if len(p.urlSet) == 0 {
+		return false
+	}
+	k, ok := canonicalScopeURL(raw)
+	if !ok {
+		return false
+	}
+	_, hit := p.urlSet[k]
+	return hit
+}
+
+func (p *EgressPolicy) urlDenied(raw string) bool {
+	if len(p.urlDenySet) == 0 {
+		return false
+	}
+	k, ok := canonicalScopeURL(raw)
+	if !ok {
+		return false
+	}
+	_, hit := p.urlDenySet[k]
+	return hit
+}
+
 // Refresh only scope; preserve caller-owned transport and hard-deny constraints.
 func (p *EgressPolicy) current(ctx context.Context) (*EgressPolicy, error) {
 	if p.Reload == nil {
@@ -633,6 +712,7 @@ func (p *EgressPolicy) current(ctx context.Context) (*EgressPolicy, error) {
 	current := *fresh
 	current.Reload = nil
 	current.Never = append(append([]netip.Prefix{}, fresh.Never...), p.Never...)
+	current.SetURLScope(append([]string(nil), fresh.URLs...), append([]string(nil), fresh.URLDenies...))
 	current.ADBEndpoints = append(append([]netip.AddrPort{}, fresh.ADBEndpoints...), p.ADBEndpoints...)
 	if current.ADBSerial == "" {
 		current.ADBSerial = p.ADBSerial
@@ -1108,7 +1188,11 @@ func (p *EgressPolicy) CheckURL(ctx context.Context, rawURL string) error {
 	if r, hit := p.deniedDomain(host); hit {
 		return deniedf("domain %q is %s", host, denyReason(r))
 	}
-	if !p.domainAllowed(host) {
+	if p.urlDenied(rawURL) {
+		return deniedf("URL %q is explicitly denied by project scope", rawURL)
+	}
+	urlOK := p.urlAllowed(rawURL)
+	if !p.domainAllowed(host) && !urlOK {
 		return deniedf("domain %q is not in task scope%s", host, egressScopeHint)
 	}
 	addrs, err := p.resolve(ctx, host)
@@ -1131,6 +1215,11 @@ func (p *EgressPolicy) CheckURL(ctx context.Context, rawURL string) error {
 			return deniedf("%q resolves to %s, %s", host, addr, denyReason(r))
 		}
 		allowedByScope := rawAddr.Zone() == "" && p.ipInScopeCIDR(addr)
+		// An exact URL approval reaches a public address without opening host
+		// shell egress; private/reserved addresses still need a scope CIDR.
+		if !allowedByScope && urlOK && rawAddr.Zone() == "" && !needsScopeCIDR(rawAddr) && !p.inNever(addr) {
+			allowedByScope = true
+		}
 		if !allowedByScope && (needsScopeCIDR(rawAddr) || p.inNever(addr)) {
 			return deniedf("%q resolved to disallowed/private/non-public address %s", host, addr)
 		}

@@ -173,6 +173,51 @@ func snapshotCompanyEgress(ex egressExecer, taskID int64, companyIDs []int64) er
 	return nil
 }
 
+// ProjectURLRules returns the approved exact URL allow and deny rules of a
+// project. URL rules are enforced for web/HTTP targets; they never become
+// host/CIDR shell egress grants.
+func (d *DB) ProjectURLRules(projectID int64) (allow, deny []string, err error) {
+	if projectID <= 0 {
+		return nil, nil, nil
+	}
+	rows, err := d.Query(`
+SELECT effect, value FROM project_scope
+WHERE project_id=$1 AND kind='url' AND approved_by_operator
+ORDER BY id`, projectID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var effect, value string
+		if err := rows.Scan(&effect, &value); err != nil {
+			return nil, nil, err
+		}
+		switch effect {
+		case "deny":
+			deny = append(deny, value)
+		default:
+			allow = append(allow, value)
+		}
+	}
+	return allow, deny, rows.Err()
+}
+
+// TaskURLRules resolves the task's project and returns its approved URL rules.
+func (d *DB) TaskURLRules(taskID int64) (allow, deny []string, err error) {
+	if taskID <= 0 {
+		return nil, nil, nil
+	}
+	var projectID int64
+	if err := d.QueryRow(`SELECT project_id FROM tasks WHERE id=$1`, taskID).Scan(&projectID); err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil, nil
+		}
+		return nil, nil, err
+	}
+	return d.ProjectURLRules(projectID)
+}
+
 // queryScopePolicy reads a project's approved scope rules.
 func (d *DB) queryScopePolicy(projectID int64) ([]scopePolicyRule, error) {
 	rows, err := d.Query(`

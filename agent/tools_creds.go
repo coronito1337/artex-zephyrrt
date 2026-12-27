@@ -82,7 +82,8 @@ func (t *ToolSet) listTaskCredentials() actool.CoreTool {
 			if err != nil {
 				return actool.Errorf("list_task_credentials failed: " + err.Error()), nil
 			}
-			return jsonResult(map[string]any{"credentials": list})
+			projectList, _ := t.ts.ProjectCredentials(taskID)
+			return jsonResult(map[string]any{"credentials": list, "project_credentials": projectList})
 		})
 }
 

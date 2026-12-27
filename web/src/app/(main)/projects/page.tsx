@@ -286,7 +286,7 @@ function ScopeTab({ pid }: { pid: number }) {
         projects under the same company.
       </p>
       <Panel title="Add scope rule">
-        <div className="grid grid-cols-1 gap-2 md:grid-cols-5">
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-6">
           <Field label="Effect">
             <NativeSelect value={effect} onChange={(e) => setEffect(e.target.value)}>
               <NativeSelectOption value="allow">allow</NativeSelectOption>
@@ -296,19 +296,22 @@ function ScopeTab({ pid }: { pid: number }) {
           <Field label="Kind">
             <NativeSelect value={kind} onChange={(e) => setKind(e.target.value)}>
               <NativeSelectOption value="domain">domain</NativeSelectOption>
+              <NativeSelectOption value="url">url (exact)</NativeSelectOption>
               <NativeSelectOption value="ip">ip</NativeSelectOption>
               <NativeSelectOption value="cidr">cidr</NativeSelectOption>
               <NativeSelectOption value="keyword">keyword</NativeSelectOption>
               <NativeSelectOption value="icp">icp</NativeSelectOption>
             </NativeSelect>
           </Field>
-          <Field label="Value">
-            <Input
-              value={raw}
-              onChange={(e) => setRaw(e.target.value)}
-              placeholder="example.com / 10.0.0.5 / 10.0.0.0/24"
-            />
-          </Field>
+          <div className="md:col-span-2">
+            <Field label="Value">
+              <Input
+                value={raw}
+                onChange={(e) => setRaw(e.target.value)}
+                placeholder="https://app.example.com/path or example.com / 10.0.0.5 / 10.0.0.0/24"
+              />
+            </Field>
+          </div>
           <Field label="Reason">
             <Input value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
@@ -363,6 +366,171 @@ function ScopeTab({ pid }: { pid: number }) {
         )}
       </Panel>
     </div>
+  );
+}
+
+// ---------- Credentials tab ----------
+
+function ProjectCredentialsTab({ pid, onChanged }: { pid: number; onChanged: () => void }) {
+  const [creds, setCreds] = React.useState<Json[]>([]);
+  const [domain, setDomain] = React.useState("");
+  const [username, setUsername] = React.useState("");
+  const [password, setPassword] = React.useState("");
+  const [note, setNote] = React.useState("");
+  const [saving, setSaving] = React.useState(false);
+
+  const load = React.useCallback(async () => {
+    const rows = await api<Json[]>(`/projects/${pid}/credentials`);
+    setCreds(Array.isArray(rows) ? rows : []);
+  }, [pid]);
+
+  React.useEffect(() => {
+    load().catch((e) => toast.error(errText(e)));
+  }, [load]);
+
+  async function add() {
+    if (!domain.trim() || !username.trim()) {
+      toast.error("domain and username are required");
+      return;
+    }
+    setSaving(true);
+    try {
+      await api(`/projects/${pid}/credentials`, {
+        method: "POST",
+        body: JSON.stringify({ domain: domain.trim(), username: username.trim(), password, note: note.trim() }),
+      });
+      setDomain("");
+      setUsername("");
+      setPassword("");
+      setNote("");
+      await load();
+      onChanged();
+      toast.success("Project credential saved");
+    } catch (e) {
+      toast.error(errText(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove(id: number) {
+    if (!window.confirm("Delete this project credential?")) return;
+    try {
+      await api(`/projects/${pid}/credentials/${id}`, { method: "DELETE" });
+      await load();
+      onChanged();
+      toast.success("Credential deleted");
+    } catch (e) {
+      toast.error(errText(e));
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <Panel title="Add project credential">
+        <p className="text-muted-foreground text-xs">
+          Shared test accounts for this project. Passwords are encrypted at rest and masked in the API; the agent reads
+          them only inside the sandbox boundary.
+        </p>
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-5">
+          <Field label="Domain">
+            <Input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="portal.contoso.example" />
+          </Field>
+          <Field label="Username">
+            <Input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="tester" />
+          </Field>
+          <Field label="Password">
+            <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••" />
+          </Field>
+          <Field label="Note">
+            <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="role / scope" />
+          </Field>
+          <div className="flex items-end">
+            <Button size="sm" onClick={add} disabled={saving}>
+              Save credential
+            </Button>
+          </div>
+        </div>
+      </Panel>
+      <Panel title={`Project credentials (${creds.length})`}>
+        {creds.length === 0 ? (
+          <p className="text-muted-foreground text-xs">No project credentials yet.</p>
+        ) : (
+          <div className="overflow-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b text-muted-foreground">
+                  <th className="p-1">Domain</th>
+                  <th className="p-1">Username</th>
+                  <th className="p-1">Password</th>
+                  <th className="p-1">Note</th>
+                  <th className="p-1">Source</th>
+                  <th className="p-1" />
+                </tr>
+              </thead>
+              <tbody>
+                {creds.map((c) => (
+                  <tr key={String(c.id)} className="border-b">
+                    <td className="p-1 font-mono">{c.domain}</td>
+                    <td className="p-1">{c.username}</td>
+                    <td className="p-1 font-mono">{c.password}</td>
+                    <td className="p-1">{c.note}</td>
+                    <td className="p-1">{c.source}</td>
+                    <td className="p-1">
+                      <Button size="sm" variant="outline" onClick={() => void remove(Number(c.id))}>
+                        Delete
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+    </div>
+  );
+}
+
+// ---------- Documentation tab ----------
+
+function DocumentationTab({ pid, documentation, onSaved }: { pid: number; documentation: string; onSaved: () => void }) {
+  const [doc, setDoc] = React.useState(documentation);
+  const [saving, setSaving] = React.useState(false);
+
+  React.useEffect(() => setDoc(documentation), [documentation]);
+
+  async function save() {
+    setSaving(true);
+    try {
+      await api(`/projects/${pid}`, { method: "PATCH", body: JSON.stringify({ documentation: doc }) });
+      onSaved();
+      toast.success("Documentation saved");
+    } catch (e) {
+      toast.error(errText(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Panel title="Project documentation">
+      <p className="text-muted-foreground text-xs">
+        Engagement notes, rules of engagement, credentials policy, contacts, authorization details and test-window
+        caveats. Markdown is kept as text.
+      </p>
+      <textarea
+        className="min-h-72 w-full rounded-md border bg-transparent p-2 font-mono text-xs"
+        value={doc}
+        onChange={(e) => setDoc(e.target.value)}
+        placeholder="Authorization reference, contacts, test windows, excluded systems, escalation path..."
+      />
+      <div>
+        <Button size="sm" onClick={save} disabled={saving}>
+          Save documentation
+        </Button>
+      </div>
+    </Panel>
   );
 }
 
@@ -423,6 +591,7 @@ function CandidatesTab({ pid }: { pid: number }) {
           <Field label="Kind">
             <NativeSelect value={kind} onChange={(e) => setKind(e.target.value)}>
               <NativeSelectOption value="domain">domain</NativeSelectOption>
+              <NativeSelectOption value="url">url (exact)</NativeSelectOption>
               <NativeSelectOption value="ip">ip</NativeSelectOption>
               <NativeSelectOption value="cidr">cidr</NativeSelectOption>
             </NativeSelect>
@@ -1736,6 +1905,8 @@ export default function ProjectsPage() {
     ["overview", "Overview"],
     ["engagement", "Engagement & RoE"],
     ["scope", "Scope"],
+    ["credentials", "Credentials"],
+    ["documentation", "Documentation"],
     ["discovery", "Discovery candidates"],
     ["oob", "OOB endpoints/probes/interactions"],
     ["sessions", "Reverse-shell sessions"],
@@ -1974,6 +2145,16 @@ export default function ProjectsPage() {
                 <EngagementTab pid={project.id} onChanged={() => refreshSelected().catch(() => undefined)} />
               )}
               {tab === "scope" && <ScopeTab pid={project.id} />}
+              {tab === "credentials" && (
+                <ProjectCredentialsTab pid={project.id} onChanged={() => refreshSelected().catch(() => undefined)} />
+              )}
+              {tab === "documentation" && (
+                <DocumentationTab
+                  pid={project.id}
+                  documentation={String(project.documentation ?? "")}
+                  onSaved={() => refreshSelected().catch(() => undefined)}
+                />
+              )}
               {tab === "discovery" && <CandidatesTab pid={project.id} />}
               {tab === "oob" && <OOBTab pid={project.id} />}
               {tab === "sessions" && (

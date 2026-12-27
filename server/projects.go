@@ -168,6 +168,7 @@ type projectCreateReq struct {
 	Name             string          `json:"name"`
 	Slug             string          `json:"slug"`
 	Description      string          `json:"description"`
+	Documentation    string          `json:"documentation"`
 	EngagementMode   string          `json:"engagement_mode"`
 	EngagementStage  string          `json:"engagement_stage"`
 	ScopePolicy      string          `json:"scope_policy"`
@@ -297,6 +298,7 @@ func (s *Server) pgCreateProject(w http.ResponseWriter, r *http.Request) {
 	_, uid := requestActor(r)
 	p := &db.Project{
 		ClientID: req.ClientID, CompanyID: req.CompanyID, Name: req.Name, Slug: req.Slug, Description: req.Description,
+		Documentation: req.Documentation,
 		EngagementMode: req.EngagementMode, EngagementStage: req.EngagementStage, ScopePolicy: req.ScopePolicy,
 		RetentionDays: req.RetentionDays, AuthorizationRef: req.AuthorizationRef, Roe: req.Roe,
 		WindowStart: req.WindowStart, WindowEnd: req.WindowEnd, Settings: req.Settings, CreatedBy: uid,
@@ -392,6 +394,7 @@ type projectPatchReq struct {
 	Name             *string         `json:"name"`
 	Slug             *string         `json:"slug"`
 	Description      *string         `json:"description"`
+	Documentation    *string         `json:"documentation"`
 	Status           *string         `json:"status"`
 	EngagementMode   *string         `json:"engagement_mode"`
 	EngagementStage  *string         `json:"engagement_stage"`
@@ -459,6 +462,9 @@ func (s *Server) pgPatchProject(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Description != nil {
 		cur.Description = *req.Description
+	}
+	if req.Documentation != nil {
+		cur.Documentation = *req.Documentation
 	}
 	if req.Status != nil {
 		if *req.Status != "active" && *req.Status != "archived" {
