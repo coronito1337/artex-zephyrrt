@@ -60,6 +60,10 @@ type Server struct {
 	oobTicketMu sync.Mutex
 	oobTickets  map[string]*oobAttachTicket
 	oobConsoles map[string]string
+	// GitHub Copilot device-flow logins. In memory only: the authorized GitHub
+	// token is handed to the profile save and never serialized to the browser.
+	copilotMu     sync.Mutex
+	copilotLogins map[string]*copilotLogin
 	// Skill refresh scheduler/run lock.
 	skillRefreshWG            sync.WaitGroup
 	skillRefreshMu            sync.Mutex
@@ -1461,6 +1465,10 @@ func (s *Server) apiRoutes() *apiMux {
 	s.handle(mux, "GET /api/llm/pool", perm.Authenticated, s.pgLLMPoolStatus)
 	s.handle(mux, "POST /api/llm/pool/reset", perm.Authenticated, s.pgLLMPoolReset)
 	s.handle(mux, "POST /api/llm/models", perm.Authenticated, s.pgListModels)
+	s.handle(mux, "GET /api/llm/copilot/oauth", perm.Authenticated, s.pgCopilotOAuthSettings)
+	s.handle(mux, "POST /api/llm/copilot/oauth", perm.Authenticated, s.pgSaveCopilotOAuthSettings)
+	s.handle(mux, "POST /api/llm/copilot/device", perm.Authenticated, s.pgStartCopilotDevice)
+	s.handle(mux, "GET /api/llm/copilot/device/{id}", perm.Authenticated, s.pgPollCopilotDevice)
 
 	// interception rule management
 	s.handle(mux, "GET /api/intercept/rules", perm.Authenticated, s.interceptListRules)
@@ -2075,6 +2083,9 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 		SessionHeaderMode     *string `json:"session_header_mode"`
 		SessionRecoveryMode   *string `json:"session_recovery_mode"`
 		PromptCacheKeyMode    *string `json:"prompt_cache_key_mode"`
+		// CopilotLoginID is a device-flow handle; the server resolves it to the
+		// GitHub token so a just-completed sign-in can be tested before saving.
+		CopilotLoginID string `json:"copilot_login_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, 400, err.Error())
@@ -2152,7 +2163,7 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 	} else if stored != nil {
 		cfg.MaxTokensField = stored.MaxTokensField
 	}
-	if cfg.Format != llm.FormatOpenAI || cfg.MaxTokensField != llm.MaxTokensFieldCompletion {
+	if (cfg.Format != llm.FormatOpenAI && cfg.Format != agent.FormatCopilot) || cfg.MaxTokensField != llm.MaxTokensFieldCompletion {
 		cfg.MaxTokensField = ""
 	}
 	cfg.ExtraBody = resolveExtraBody(req.ExtraBody, stored,
@@ -2203,6 +2214,16 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 	if savedOnly && cfg.Format == agent.FormatOllama && stored != nil && cfg.APIKey == "" &&
 		sameLLMCredentialRoute(cfg, stored.Format, stored.BaseURL, stored.Proxy) {
 		cfg.APIKey = strings.TrimSpace(stored.APIKey)
+	}
+	// A just-completed GitHub sign-in supplies the token before the profile is
+	// saved, so "Test connection" works on a draft Copilot profile.
+	if cfg.Format == agent.FormatCopilot && cfg.APIKey == "" && strings.TrimSpace(req.CopilotLoginID) != "" {
+		token, _, ok := s.copilotLoginToken(req.CopilotLoginID)
+		if !ok {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": "the GitHub sign-in expired; start it again"})
+			return
+		}
+		cfg.APIKey = token
 	}
 	if cfg.NeedsAPIKey() {
 		// API key resolution precedence: form input > the named profile's stored key > the global config's key.

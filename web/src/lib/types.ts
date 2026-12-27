@@ -981,6 +981,8 @@ export interface ProjectSummary {
 // GET /api/costs — USD spend from the live llm_usage ledger.
 export interface CostTotal {
   cost_usd: number;
+  /** Share of cost_usd recorded by GitHub Copilot profiles (billed in AI credits). */
+  copilot_cost_usd?: number;
   calls: number;
   tasks: number;
   input_tokens: number;
@@ -998,6 +1000,10 @@ export interface CostModelRow {
   cache_read_tokens: number;
   cache_write_tokens: number;
   cost_usd: number;
+  /** True when this model's spend came from a GitHub Copilot profile. */
+  copilot?: boolean;
+  /** The Copilot share of cost_usd (billed in AI credits at $0.01 each). */
+  copilot_cost_usd?: number;
 }
 
 export interface CostProjectRow {
@@ -1529,7 +1535,7 @@ export interface LLMModelLimits {
 export interface LLMProfile {
   id: string;
   name: string;
-  format: "openai" | "anthropic" | "openai-responses" | "ollama" | "bedrock-gateway";
+  format: "openai" | "anthropic" | "openai-responses" | "ollama" | "bedrock-gateway" | "copilot";
   base_url?: string;
   proxy?: string;
   model: string;
@@ -1556,7 +1562,8 @@ export interface LLMProfile {
   // Output cap per reply (tokens). 0 = do not send the field; the server default decides.
   // Note the distinction from context_window_k: that is the model's total capacity, used locally only for the compression threshold.
   max_tokens?: number;
-  // Which request field name carries the cap; only meaningful for format="openai":
+  // Which request field name carries the cap; only meaningful for the Chat
+  // Completions formats (format="openai" or "copilot"):
   // ""=max_tokens (default) | "max_completion_tokens" (OpenAI reasoning models only accept it)
   max_tokens_field?: string;
   // LLM response header and idle read timeout in seconds: 0 = inherit server limits, -1 = no timeout, >0 = seconds.

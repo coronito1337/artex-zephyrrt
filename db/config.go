@@ -57,11 +57,11 @@ type LLMProfile struct {
 	// ContextWindowK — the model's total capacity, used locally to size compaction
 	// — this value travels with every request.
 	MaxTokens int `json:"max_tokens"`
-	// MaxTokensField picks the request key carrying MaxTokens, for format
-	// "openai" only: "" = max_tokens (default); "max_completion_tokens" = the
-	// newer key, which OpenAI's reasoning models require and whose budget covers
-	// reasoning tokens plus visible output. Ignored by anthropic and
-	// openai-responses, which name the field themselves.
+	// MaxTokensField picks the request key carrying MaxTokens, for the Chat
+	// Completions formats (openai, copilot): "" = max_tokens (default);
+	// "max_completion_tokens" = the newer key, which OpenAI's reasoning models
+	// require and whose budget covers reasoning tokens plus visible output.
+	// Ignored by anthropic and openai-responses, which name the field themselves.
 	MaxTokensField string `json:"max_tokens_field"`
 	// ExtraBody is a JSON object of additional top-level Responses API arguments.
 	// An empty object leaves the generated request unchanged.

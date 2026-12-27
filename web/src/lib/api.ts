@@ -1459,6 +1459,7 @@ export const api = {
     affinity?: Pick<LLMProfile, "session_header_mode" | "session_recovery_mode" | "prompt_cache_key_mode">,
     extra_body?: string, // JSON object merged into OpenAI Responses requests; omitted = use the stored profile's value
     request_timeout_seconds?: number, // 0 = inherit server limits, -1 = no timeout; omitted = use the stored profile's value
+    copilot_login_id?: string, // a completed GitHub device-flow handle supplies the token for a draft Copilot profile
   ) =>
     // reply = the model's actual reply (truncated); the backend marks a profile that replies with nothing as failed
     post<{
@@ -1486,6 +1487,7 @@ export const api = {
       ...affinity,
       extra_body,
       request_timeout_seconds,
+      copilot_login_id,
     }),
   llmProfiles: () => get<{ profiles: LLMProfile[] }>("/llm/profiles").then((r) => arr(r.profiles)),
   saveLLMProfile: (p: {
@@ -1510,7 +1512,7 @@ export const api = {
     pool_exclude?: boolean; // true = not a failover target
     streaming?: boolean; // true (default) = streaming | false = non-streaming
     max_tokens?: number; // output cap per reply; 0 = not sent, the server default decides
-    max_tokens_field?: string; // ""=max_tokens (default) | "max_completion_tokens" (openai format only)
+    max_tokens_field?: string; // ""=max_tokens (default) | "max_completion_tokens" (openai and copilot formats)
     request_timeout_seconds?: number; // 0 = inherit server limits, -1 = no timeout, >0 = seconds
     extra_body?: string; // JSON object merged into top-level OpenAI Responses requests
     session_header_mode?: LLMProfile["session_header_mode"];
@@ -1520,6 +1522,9 @@ export const api = {
     user_agent?: string; // non-empty = override the User-Agent header on every request; "" = keep the default UA
     custom_headers?: string; // static Bedrock gateway headers; values are write-only
     clear_custom_headers?: boolean;
+    // One-time handle from a completed GitHub device-flow login; the server
+    // resolves it to the token, so it never travels through the browser.
+    copilot_login_id?: string;
     retry?: LLMRetryOverride; // this profile's retry override; all zeros = follow the global retry policy
   }) => post<ProfileReload & { id: number; request_timeout_seconds?: number }>("/llm/profiles", p),
   deleteLLMProfile: (id: string) => del<{ deleted: number }>(`/llm/profiles/${id}`),
@@ -1532,14 +1537,39 @@ export const api = {
   // Global retry policy (count + interval for each of the five layers). All zeros = built-in defaults everywhere.
   llmRetryPolicy: () => get<LLMRetryPolicy>("/llm/retry-policy"),
   saveLLMRetryPolicy: (p: LLMRetryPolicy) => post<LLMRetryPolicy>("/llm/retry-policy", p),
-  fetchLLMModels: (provider: string, base_url: string, api_key: string, proxy = "", profile_id?: number) =>
+  fetchLLMModels: (provider: string, base_url: string, api_key: string, proxy = "", profile_id?: number, copilot_login_id?: string) =>
     post<{ ok: boolean; error?: string; models?: string[]; limits?: Record<string, LLMModelLimits> }>("/llm/models", {
       provider,
       base_url,
       api_key,
       proxy,
       profile_id,
+      copilot_login_id,
     }),
+
+  // ---- GitHub Copilot sign-in (OAuth device flow) ----
+  // The GitHub token never reaches the browser: the flow returns a one-time
+  // login handle that the profile save exchanges server-side.
+  copilotOAuth: () => get<{ client_id: string; configured: boolean }>("/llm/copilot/oauth"),
+  saveCopilotOAuth: (client_id: string) =>
+    post<{ ok: boolean; configured: boolean }>("/llm/copilot/oauth", { client_id }),
+  startCopilotDevice: (client_id?: string) =>
+    post<{
+      ok: boolean;
+      error?: string;
+      login_id?: string;
+      user_code?: string;
+      verification_uri?: string;
+      expires_in?: number;
+      interval?: number;
+    }>("/llm/copilot/device", { client_id }),
+  pollCopilotDevice: (id: string) =>
+    get<{
+      status: "pending" | "authorized" | "expired" | "denied" | "error";
+      login_id?: string;
+      hint?: string;
+      error?: string;
+    }>(`/llm/copilot/device/${encodeURIComponent(id)}`),
 
   // ---- agents ----
   agents: () => get<{ agents: Agent[] }>("/agents").then((r) => arr(r.agents)),

@@ -74,6 +74,7 @@ export function getMockTargetGatePosture(
 const mockFindings = structuredClone(D.findings);
 const mockLLMRecords = structuredClone(D.llmRecords);
 const mockProfileTimeouts = new Map(D.llmProfiles.map((p) => [Number(p.id), p.request_timeout_seconds ?? 0]));
+let mockCopilotPolls = 0;
 const mockTaskTemplates = structuredClone(D.taskTemplates);
 const mockTaskCategories = structuredClone(D.taskCategories);
 const mockConversations = structuredClone(D.conversations);
@@ -2462,6 +2463,24 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     return { ...D.llmPool, chain: D.llmPool.chain.map((c) => ({ ...c, state: "ok", fails: 0, cooldown_secs: 0 })) };
   if (seg[0] === "llm" && seg[1] === "profiles" && seg.length === 3 && m === "DELETE")
     return { deleted: Number(seg[2]) };
+  // ── GitHub Copilot sign-in (demo: a fixed code, authorised on the second poll) ──
+  if (path === "/llm/copilot/oauth" && m === "GET") return { client_id: "Iv1.demo0123456789ab", configured: true };
+  if (path === "/llm/copilot/oauth" && m === "POST") return { ok: true, configured: true };
+  if (path === "/llm/copilot/device" && m === "POST")
+    return {
+      ok: true,
+      login_id: "demo-login",
+      user_code: "ABCD-1234",
+      verification_uri: "https://github.com/login/device",
+      expires_in: 900,
+      interval: 5,
+    };
+  if (seg[0] === "llm" && seg[1] === "copilot" && seg[2] === "device" && seg.length === 4 && m === "GET") {
+    mockCopilotPolls += 1;
+    return mockCopilotPolls >= 2
+      ? { status: "authorized", login_id: "demo-login", hint: "…demo" }
+      : { status: "pending" };
+  }
 
   // ── agents ──
   if (path === "/agents" && m === "GET") return { agents: D.agents };

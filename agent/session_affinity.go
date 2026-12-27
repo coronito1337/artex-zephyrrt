@@ -265,6 +265,10 @@ func (c Config) CachePolicy() (llmpolicy.Policy, error) {
 	if format == FormatBedrockGateway {
 		format = llm.FormatAnthropic
 	}
+	if format == FormatCopilot {
+		format = llm.FormatOpenAI
+		base = normalizeCopilotBaseURL(base)
+	}
 	effective := affinityBaseURL(format, base)
 	options := c.Options
 	if options == (llmpolicy.Options{}) {

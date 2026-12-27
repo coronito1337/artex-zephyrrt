@@ -20,6 +20,8 @@ import type {
   CostSummary,
 } from "@/lib/types";
 
+import { usdToCopilotCredits } from "../system/llm/_state/copilot-pricing";
+
 const RANGES = [
   { days: 7, label: "7 days" },
   { days: 30, label: "30 days" },
@@ -37,6 +39,14 @@ const usd = new Intl.NumberFormat("en-US", {
 function fmtUSD(n: number): string {
   if (n > 0 && n < 0.01) return "<$0.01";
   return usd.format(n);
+}
+
+// GitHub Copilot bills in AI credits at 1 credit = $0.01, so the ledger's USD
+// figure converts exactly. Shown only for spend recorded by a copilot profile.
+function fmtCredits(usdAmount: number): string {
+  const credits = usdToCopilotCredits(usdAmount);
+  if (!Number.isFinite(credits) || credits <= 0) return "0";
+  return credits.toLocaleString(undefined, { maximumFractionDigits: credits < 100 ? 2 : 0 });
 }
 
 function fmtTime(value: string): string {
@@ -113,7 +123,14 @@ function ModelTable({ rows }: { rows: CostModelRow[] }) {
               <td className="p-1.5 font-mono">{r.model}</td>
               <td className="p-1.5 text-right tabular-nums">{r.calls.toLocaleString()}</td>
               <td className="p-1.5 text-right tabular-nums">{formatTokens(r.input_tokens + r.output_tokens)}</td>
-              <td className="p-1.5 text-right font-mono tabular-nums">{fmtUSD(r.cost_usd)}</td>
+              <td className="p-1.5 text-right font-mono tabular-nums">
+                {fmtUSD(r.cost_usd)}
+                {r.copilot && (
+                  <span className="ms-1 text-[10px] text-muted-foreground">
+                    {fmtCredits(r.copilot_cost_usd ?? r.cost_usd)} cr
+                  </span>
+                )}
+              </td>
               <td className="p-1.5">
                 <ShareBar value={r.cost_usd} max={max} />
               </td>
@@ -306,6 +323,10 @@ export default function CostsPage() {
       })),
     [summary],
   );
+  // Copilot spend is billed in AI credits; only surface the credit figure when
+  // a copilot profile actually recorded usage in this range.
+  const copilotCost = summary?.total.copilot_cost_usd ?? 0;
+  const hasCopilot = copilotCost > 0;
 
   return (
     <div className="flex flex-1 flex-col gap-4 pb-6">
@@ -336,7 +357,11 @@ export default function CostsPage() {
         </Card>
       )}
 
-      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[10px] border border-border bg-border lg:grid-cols-4">
+      <div
+        className={`grid grid-cols-2 gap-px overflow-hidden rounded-[10px] border border-border bg-border lg:grid-cols-4 ${
+          hasCopilot ? "lg:grid-cols-5" : ""
+        }`}
+      >
         <div className="bg-card p-3">
           <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Total spend</div>
           <div className="mt-1 text-xl font-semibold tabular-nums">
@@ -371,6 +396,15 @@ export default function CostsPage() {
           </div>
           <div className="mt-0.5 text-[10px] text-muted-foreground">USD · all priced profiles</div>
         </div>
+        {hasCopilot && (
+          <div className="bg-card p-3">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Copilot credits</div>
+            <div className="mt-1 text-xl font-semibold tabular-nums">{fmtCredits(copilotCost)}</div>
+            <div className="mt-0.5 text-[10px] text-muted-foreground">
+              1 credit = $0.01 · {fmtUSD(copilotCost)} of the total
+            </div>
+          </div>
+        )}
       </div>
 
       <Card>

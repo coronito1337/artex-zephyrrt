@@ -25,7 +25,11 @@ type CostSummary struct {
 }
 
 type CostTotal struct {
-	CostUSD          float64 `json:"cost_usd"`
+	CostUSD float64 `json:"cost_usd"`
+	// CopilotCostUSD is the share of CostUSD recorded by format=copilot
+	// profiles. Copilot bills in AI credits at 1 credit = $0.01, so the UI
+	// derives a credit figure from this; the ledger itself stays in USD.
+	CopilotCostUSD   float64 `json:"copilot_cost_usd"`
 	Calls            int64   `json:"calls"`
 	Tasks            int64   `json:"tasks"`
 	InputTokens      int64   `json:"input_tokens"`
@@ -43,6 +47,10 @@ type CostModelRow struct {
 	CacheReadTokens  int64   `json:"cache_read_tokens"`
 	CacheWriteTokens int64   `json:"cache_write_tokens"`
 	CostUSD          float64 `json:"cost_usd"`
+	// Copilot marks a model whose spend came from a format=copilot profile;
+	// CopilotCostUSD is that share of CostUSD.
+	Copilot        bool    `json:"copilot"`
+	CopilotCostUSD float64 `json:"copilot_cost_usd"`
 }
 
 type CostProjectRow struct {
@@ -116,6 +124,7 @@ const costedUsageCTE = `
 WITH priced AS (
     SELECT DISTINCT ON (name)
            name,
+           format,
            COALESCE(price_input_per_m, 0)      AS price_input_per_m,
            COALESCE(price_output_per_m, 0)     AS price_output_per_m,
            COALESCE(price_cache_read_per_m, 0) AS price_cache_read_per_m,
@@ -129,6 +138,10 @@ WITH priced AS (
            COALESCE(NULLIF(u.worker, ''), 'unknown') AS worker,
            COALESCE(NULLIF(u.model, ''), 'unknown') AS model,
            COALESCE(u.profile_name, '') AS profile_name,
+           -- Copilot rows are billed in AI credits (1 credit = $0.01); the flag
+           -- lets the Costs view report credits only for that profile's usage
+           -- instead of implying every dollar is a Copilot charge.
+           (pr.format = 'copilot') AS copilot,
            GREATEST(u.input_tokens, 0)::bigint AS input_tokens,
            GREATEST(u.output_tokens, 0)::bigint AS output_tokens,
            GREATEST(u.cache_read, 0)::bigint AS cache_read,
@@ -176,9 +189,11 @@ SELECT COALESCE(SUM(cost_usd), 0)::float8,
        COALESCE(SUM(input_tokens), 0),
        COALESCE(SUM(output_tokens), 0),
        COALESCE(SUM(cache_read), 0),
-       COALESCE(SUM(cache_write), 0)
+       COALESCE(SUM(cache_write), 0),
+       COALESCE(SUM(cost_usd) FILTER (WHERE copilot), 0)::float8
 FROM costed`, days).Scan(&out.Total.CostUSD, &out.Total.Calls, &out.Total.Tasks,
-		&out.Total.InputTokens, &out.Total.OutputTokens, &out.Total.CacheReadTokens, &out.Total.CacheWriteTokens); err != nil {
+		&out.Total.InputTokens, &out.Total.OutputTokens, &out.Total.CacheReadTokens, &out.Total.CacheWriteTokens,
+		&out.Total.CopilotCostUSD); err != nil {
 		return nil, fmt.Errorf("cost total: %w", err)
 	}
 
@@ -190,12 +205,14 @@ SELECT model,
        COALESCE(SUM(output_tokens), 0)::bigint,
        COALESCE(SUM(cache_read), 0)::bigint,
        COALESCE(SUM(cache_write), 0)::bigint,
-       COALESCE(SUM(cost_usd), 0)::float8
+       COALESCE(SUM(cost_usd), 0)::float8,
+       COALESCE(bool_or(copilot), false),
+       COALESCE(SUM(cost_usd) FILTER (WHERE copilot), 0)::float8
 FROM costed
 GROUP BY model
 ORDER BY SUM(cost_usd) DESC, model`, func(row *CostModelRow, scan func(...any) error) error {
 		return scan(&row.Model, &row.Calls, &row.Tasks, &row.InputTokens, &row.OutputTokens,
-			&row.CacheReadTokens, &row.CacheWriteTokens, &row.CostUSD)
+			&row.CacheReadTokens, &row.CacheWriteTokens, &row.CostUSD, &row.Copilot, &row.CopilotCostUSD)
 	}); err != nil {
 		return nil, err
 	}

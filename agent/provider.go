@@ -3,10 +3,10 @@
 // §4.3 (planner) and §4.4 (work agent).
 //
 // Provider configuration is read from the environment so the system runs with
-// any Anthropic-, OpenAI- or Ollama-format endpoint (the last being keyless).
-// If no usable configuration is found — a key for the cloud formats, a base
-// URL for keyless Ollama — FromEnv returns ok=false and the exploration engine
-// stays idle (an LLM is required).
+// any Anthropic-, OpenAI-, Ollama- or GitHub Copilot-format endpoint (Ollama
+// being keyless). If no usable configuration is found — a key for the cloud
+// formats, a base URL for keyless Ollama — FromEnv returns ok=false and the
+// exploration engine stays idle (an LLM is required).
 package agent
 
 import (
@@ -306,6 +306,16 @@ func FromEnv() (Config, bool) {
 		if c.BaseURL == "" || c.Model == "" {
 			return Config{}, false
 		}
+	case "copilot":
+		c.Format = FormatCopilot
+		// COPILOT_GITHUB_TOKEN is the SDK's own variable; GITHUB_TOKEN is the
+		// GitHub Actions equivalent, which Copilot accepts for organization
+		// billing. Neither is ever sent to the browser.
+		c.APIKey = firstNonEmptyEnv("COPILOT_GITHUB_TOKEN", "GITHUB_TOKEN")
+		c.BaseURL = normalizeCopilotBaseURL(c.BaseURL)
+		if c.Model == "" {
+			c.Model = "gpt-5.4"
+		}
 	default:
 		c.Format = llm.FormatAnthropic
 		c.APIKey = anthKey
@@ -357,6 +367,11 @@ func ConfigFrom(provider, model, baseURL, apiKey, proxy string) Config {
 		if c.Model == "" {
 			c.Model = "llama3.2"
 		}
+	case "copilot":
+		c.Format = FormatCopilot
+		// The Copilot API is a fixed public root; the model catalog decides which
+		// model IDs exist, so no model default is invented here.
+		c.BaseURL = normalizeCopilotBaseURL(c.BaseURL)
 	case "bedrock-gateway":
 		c.Format = FormatBedrockGateway
 		// No public-provider defaults: an absent URL, model or token fails closed.
@@ -383,7 +398,7 @@ func isFalsy(s string) bool {
 }
 
 // Provider returns the short provider name
-// ("anthropic"/"openai"/"openai-responses"/"ollama").
+// ("anthropic"/"openai"/"openai-responses"/"ollama"/"bedrock-gateway"/"copilot").
 func (c Config) Provider() string {
 	switch c.Format {
 	case llm.FormatOpenAI:
@@ -394,6 +409,8 @@ func (c Config) Provider() string {
 		return "ollama"
 	case FormatBedrockGateway:
 		return "bedrock-gateway"
+	case FormatCopilot:
+		return "copilot"
 	}
 	return "anthropic"
 }
@@ -462,6 +479,18 @@ func (c Config) NewProvider() (llm.Provider, error) {
 		wireFormat = llm.FormatAnthropic
 		qt := client.Transport.(quotaAwareTransport)
 		qt.base = &bedrockGatewayTransport{base: qt.base, baseURL: baseURL, token: apiKey, model: c.Model, headers: headers}
+		client.Transport = qt
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	}
+	if wireFormat == FormatCopilot {
+		if err := ValidateCopilot(apiKey, baseURL, c.Model); err != nil {
+			return nil, err
+		}
+		wireFormat = llm.FormatOpenAI
+		// The credential header is rewritten per request from the minted token,
+		// so the GitHub token in APIKey never reaches the model endpoint.
+		qt := client.Transport.(quotaAwareTransport)
+		qt.base = &copilotTransport{base: qt.base, src: newCopilotTokenSource(apiKey, c.Proxy, copilotGitHubHost())}
 		client.Transport = qt
 		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	}

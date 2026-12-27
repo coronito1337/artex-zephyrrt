@@ -31,8 +31,10 @@ export function profileAffinityModes(
 }
 
 // LLM profile formats. The default in the create form is "anthropic"; "ollama" is the
-// keyless local-server format (base URL defaults to http://127.0.0.1:11434/v1).
-export type ProfileFormat = "anthropic" | "openai" | "openai-responses" | "ollama" | "bedrock-gateway";
+// keyless local-server format (base URL defaults to http://127.0.0.1:11434/v1);
+// "copilot" is GitHub Copilot, an OpenAI-compatible endpoint behind a GitHub-token
+// exchange (base URL defaults to https://api.githubcopilot.com).
+export type ProfileFormat = "anthropic" | "openai" | "openai-responses" | "ollama" | "bedrock-gateway" | "copilot";
 
 export type ProfileForm = {
   name: string;
@@ -43,6 +45,9 @@ export type ProfileForm = {
   baseUrl: string;
   proxy: string;
   apiKey: string;
+  /** One-time handle from a completed GitHub device-flow login; sent with the
+   * save and exchanged server-side for the token. Never persisted or stored. */
+  copilotLoginId: string;
   rps: string;
   rpm: string;
   /** Context window (K tokens); 0 = default 200K. */
@@ -172,7 +177,7 @@ export function profileSheetReducer(state: ProfileSheetState, action: ProfileShe
       const { form } = state;
       const { id, format } = action.preset;
       // Never reroute a configured endpoint or a credential when choosing a model.
-      const separateDeployment = form.format === "ollama" || form.format === "bedrock-gateway";
+      const separateDeployment = form.format === "ollama" || form.format === "bedrock-gateway" || form.format === "copilot";
       const setFormat =
         action.isNew && !form.baseUrl.trim() && !form.apiKey && !form.customHeaders && !separateDeployment;
       const compatible = format === "compatible";

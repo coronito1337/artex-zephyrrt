@@ -2345,6 +2345,10 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 		PriceOutputPerM     *float64 `json:"price_output_per_m"`
 		PriceCacheReadPerM  *float64 `json:"price_cache_read_per_m"`
 		PriceCacheWritePerM *float64 `json:"price_cache_write_per_m"`
+		// CopilotLoginID is a one-time handle from the GitHub device-flow login.
+		// The server resolves it to the authorized token; the token itself never
+		// travels through the browser.
+		CopilotLoginID string `json:"copilot_login_id"`
 	}
 	if err := decode(w, r, &body); err != nil {
 		writeErr(w, 400, err.Error())
@@ -2371,7 +2375,7 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.SessionHeaderKey, p.Options = key, opts
-	if p.PromptCacheKeyMode == "session" && p.Format != "openai" && p.Format != "openai-responses" && p.Format != "ollama" {
+	if p.PromptCacheKeyMode == "session" && p.Format != "openai" && p.Format != "openai-responses" && p.Format != "ollama" && p.Format != "copilot" {
 		writeErr(w, 400, "prompt_cache_key requires Chat Completions or Responses")
 		return
 	}
@@ -2396,6 +2400,25 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 	if len(extra) > 0 && p.Format != "openai-responses" {
 		writeErr(w, 400, "extra arguments require the OpenAI Responses format")
 		return
+	}
+	// A device-flow login supplies the GitHub token without ever sending it to
+	// the browser. Resolve it before the route/credential checks so a fresh
+	// sign-in counts as an entered key.
+	copilotLoginID := strings.TrimSpace(body.CopilotLoginID)
+	if copilotLoginID != "" && p.Format != "copilot" {
+		// A handle belongs to a Copilot profile only; never let a stale one
+		// become another provider's key.
+		copilotLoginID = ""
+	}
+	// An explicitly typed token wins over a sign-in; the handle is a fallback
+	// that keeps the token out of the browser.
+	if copilotLoginID != "" && strings.TrimSpace(p.APIKey) == "" {
+		token, _, ok := s.copilotLoginToken(copilotLoginID)
+		if !ok {
+			writeErr(w, 400, "the GitHub sign-in expired or was never completed; start it again")
+			return
+		}
+		p.APIKey = token
 	}
 	// A blank api_key keeps the stored key (db.SaveProfile). That key may only
 	// stay with the provider, endpoint and proxy it was saved for, whatever the
@@ -2456,7 +2479,7 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 	price(body.PriceOutputPerM, &p.PriceOutputPerM, old.PriceOutputPerM)
 	price(body.PriceCacheReadPerM, &p.PriceCacheReadPerM, old.PriceCacheReadPerM)
 	price(body.PriceCacheWritePerM, &p.PriceCacheWritePerM, old.PriceCacheWritePerM)
-	if p.Format != "openai" || p.MaxTokensField != llm.MaxTokensFieldCompletion {
+	if (p.Format != "openai" && p.Format != "copilot") || p.MaxTokensField != llm.MaxTokensFieldCompletion {
 		p.MaxTokensField = ""
 	}
 	// Custom User-Agent: trim and reject control characters / over-long values so a
@@ -2492,10 +2515,24 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if p.Format == "copilot" {
+		check := agent.ConfigFrom(p.Format, p.Model, p.BaseURL, p.APIKey, p.Proxy)
+		if check.APIKey == "" && stored != nil && sameRoute {
+			check.APIKey = stored.APIKey
+		}
+		if err := agent.ValidateCopilot(check.APIKey, check.BaseURL, check.Model); err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+	}
 	id, err := pg.SaveProfile(&p)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
+	}
+	// The handle is single-use once a profile owns the token.
+	if copilotLoginID != "" {
+		s.dropCopilotLogin(copilotLoginID)
 	}
 	// Even a standby edit can change the active failover chain.
 	writeJSON(w, 200, map[string]any{
@@ -3103,17 +3140,21 @@ func firstTokenCount(fields ...json.RawMessage) int {
 }
 
 // pgListModels fetches available models from the provider's API endpoint.
-// Supports OpenAI-format (GET /models), Anthropic-format (GET /v1/models) and
-// Ollama (keyless OpenAI-compatible GET /v1/models on the local server); for
+// Supports OpenAI-format (GET /models), Anthropic-format (GET /v1/models),
+// Ollama (keyless OpenAI-compatible GET /v1/models on the local server) and
+// GitHub Copilot (GET /models with a minted Copilot token); for
 // Anthropic-compatible third parties (e.g. DeepSeek) whose model list lives only on
 // the OpenAI path, it falls back to the OpenAI endpoint at the stripped root.
 func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Provider  string `json:"provider"` // "openai" | "anthropic" | "ollama"
+		Provider  string `json:"provider"` // "openai" | "anthropic" | "ollama" | "copilot"
 		BaseURL   string `json:"base_url"`
 		APIKey    string `json:"api_key"`
 		Proxy     string `json:"proxy"`
 		ProfileID *int64 `json:"profile_id"` // fallback: use stored key from this profile
+		// CopilotLoginID is a device-flow handle; it supplies the GitHub token for
+		// a Copilot model list before the profile is saved.
+		CopilotLoginID string `json:"copilot_login_id"`
 	}
 	if err := decode(w, r, &req); err != nil {
 		writeErr(w, 400, err.Error())
@@ -3147,6 +3188,16 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	provider := strings.TrimSpace(req.Provider)
+	// A just-completed GitHub sign-in supplies the GitHub token before the
+	// profile is saved.
+	if apiKey == "" && provider == "copilot" && strings.TrimSpace(req.CopilotLoginID) != "" {
+		token, _, ok := s.copilotLoginToken(req.CopilotLoginID)
+		if !ok {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": "the GitHub sign-in expired; start it again"})
+			return
+		}
+		apiKey = token
+	}
 	// Ollama serves its model list keyless on the local server: no key gate.
 	if apiKey == "" && provider != "ollama" {
 		msg := "no API Key provided"
@@ -3206,6 +3257,27 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 		if apiKey != "" {
 			hdr.Set("Authorization", "Bearer "+apiKey)
 		}
+		candidates = append(candidates, candidate{b + "/models", hdr})
+	case "copilot":
+		// The Copilot root is fixed unless the profile overrides it. The GitHub
+		// token is exchanged for a short-lived API token first; the model list
+		// carries the same integration headers as a chat request.
+		b := agent.ConfigFrom("copilot", "", baseURL, "", "").BaseURL
+		// The token exchange carries the GitHub credential through the proxy, so
+		// vet the proxy before minting rather than after.
+		if p := strings.TrimSpace(req.Proxy); p != "" {
+			if _, err := newModelURLGuard(s).validateURL(r.Context(), p, "proxy"); err != nil {
+				writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+		}
+		token, err := agent.CopilotAPIToken(r.Context(), apiKey, req.Proxy, "")
+		if err != nil {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		hdr := agent.CopilotHeaders()
+		hdr.Set("Authorization", "Bearer "+token)
 		candidates = append(candidates, candidate{b + "/models", hdr})
 	default: // anthropic
 		if baseURL == "" {

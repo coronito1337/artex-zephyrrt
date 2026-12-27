@@ -496,8 +496,8 @@ worker remains confined to the intent it claimed.
 
 ### Platform
 
-- **LLM profiles with failover**: Anthropic, OpenAI, OpenAI-compatible relays and keyless Ollama;
-  multiple profiles per task with automatic failover.
+- **LLM profiles with failover**: Anthropic, OpenAI, OpenAI-compatible relays, keyless Ollama and
+  GitHub Copilot; multiple profiles per task with automatic failover.
 - **Token accounting**: per-task and per-session usage, cache reads/writes, and an LLM record view
   for every call.
 - **MCP servers, skills, memory and a workspace**: extend the agent with remote tools and reusable
@@ -807,7 +807,7 @@ runtime supports it.
 **LLM**: `export ANTHROPIC_API_KEY=sk-...` (or `OPENAI_API_KEY`), or configure it in the UI's
 "LLM Configuration" page, which can also add a local Ollama server as a keyless provider (format
 "Ollama", default base URL `http://127.0.0.1:11434/v1`). Optional:
-`ARTEX_LLM_PROVIDER` (`anthropic | openai | openai-responses | ollama | bedrock-gateway`), `ARTEX_LLM_MODEL`,
+`ARTEX_LLM_PROVIDER` (`anthropic | openai | openai-responses | ollama | bedrock-gateway | copilot`), `ARTEX_LLM_MODEL`,
 `ARTEX_LLM_BASE_URL`, `ARTEX_LLM_PROXY`. The model list and the connection test only reach public addresses; to test a local server, add its exact `host:port` to `ARTEX_LLM_PRIVATE_ENDPOINTS` (comma-separated, for example `host.docker.internal:11434`). On a self-hosted model, see [docs/local-models.md](docs/local-models.md) for the four settings that decide whether a task can finish by proof.
 
 See [LLM data retention](docs/llm-data-retention.md) for what ARTEX stores and how to remove it.
@@ -856,6 +856,46 @@ gateways; direct AWS Bedrock with SigV4 credentials is not supported.
 For environment-based setup, set `ARTEX_LLM_PROVIDER=bedrock-gateway`,
 `ARTEX_LLM_BASE_URL`, `ARTEX_LLM_MODEL`, and `ARTEX_LLM_API_KEY`. Optional
 `ARTEX_LLM_CUSTOM_HEADERS` uses the same newline-separated `Name: Value` format.
+
+**GitHub Copilot**: select **GitHub Copilot** in System → LLM to use a Copilot subscription as a
+model provider. The credential is a GitHub token, not a model API key: paste a fine-grained token
+(`github_pat_`) or an OAuth token (`gho_`/`ghu_`), or use **Sign in with GitHub**, which runs the
+OAuth device flow and keeps the resulting token on the server — the browser only ever receives a
+one-time handle and a mask. The sign-in needs a GitHub OAuth App client ID (registered once under
+GitHub → Settings → Developer settings → OAuth Apps; no callback URL is used). Classic personal
+access tokens (`ghp_`) are refused, because Copilot does not accept them.
+
+ARTEX exchanges the GitHub token for a short-lived Copilot API token and refreshes it on expiry or
+on an unexpected 401; the GitHub token itself is never sent to the model endpoint. The base URL
+defaults to `https://api.githubcopilot.com` and the **↻** button lists the models the account may
+use.
+
+Copilot prices every model differently — GPT-6 Luna is $0.10 input / $0.50 output per 1M tokens,
+GPT-6.3 Astra $8.00 / $40.00, and the cached-input, cache-write rates spread the same way — so
+**Use Copilot list prices** fills the four fields with the rates of the model currently in the
+**Model** field. The Costs view then reports that spend in USD and adds an **AI credits** figure
+(1 credit = $0.01) for Copilot profiles only.
+
+Those prices are stored on the profile, not looked up when the bill is computed. After changing the
+model, press **Use Copilot list prices** again: otherwise the profile keeps the previous model's
+rates and every call is mispriced — by more than 50× across the catalogue. The button says which
+model's row it used, and reports "no published price" for a model outside GitHub's table, where the
+rates must be entered by hand.
+
+Two limits are worth knowing. Copilot's long-context tiers charge more above a published input-token
+threshold, while a profile carries one price per bucket, so such a call is under-reported; and when
+Copilot serves a different model than the profile names (auto selection or a server-side fallback),
+the cost is still computed with the profile's rates. The token-exchange endpoint is the one the
+official clients use but is not a documented third-party API: GitHub's supported route is its
+Copilot SDK, whose own agent runtime would replace this app's agent loop rather than serve as a
+model backend. The format is isolated in one transport so it can be adjusted or removed if that
+endpoint changes.
+
+For environment-based setup, set `ARTEX_LLM_PROVIDER=copilot` and `COPILOT_GITHUB_TOKEN` (or
+`GITHUB_TOKEN` in Actions, which Copilot accepts for organization billing), plus `ARTEX_LLM_MODEL`.
+On GitHub Enterprise Cloud with data residency (GHE.com), `ARTEX_COPILOT_GITHUB_HOST` names the
+host whose `api.<host>` endpoint mints Copilot tokens; self-hosted GitHub Enterprise Server is not
+covered.
 
 **Task archive storage**: local disk by default. Set `ARTEX_ARCHIVE_STORAGE=s3` to
 store cold task packages in an S3-compatible bucket and release their local

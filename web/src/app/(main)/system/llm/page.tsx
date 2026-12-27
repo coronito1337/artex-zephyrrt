@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronRightIcon,
   Loader2Icon,
+  LogInIcon,
   PlugZapIcon,
   PlusIcon,
   RefreshCwIcon,
@@ -50,6 +51,7 @@ import { ModelCatalog, ProfileWindowHint } from "./_components/model-catalog";
 import { ProfileRetryFields, RetryPolicyPanel, ZERO_OVERRIDE } from "./_components/retry";
 import { initialLLMPageState, llmPageReducer } from "./_state/llm-page.reducer";
 import { catalogNeedsBaseUrl, profileWindow, suggestedBaseUrlFor } from "./_state/model-catalog";
+import { copilotPriceFor } from "./_state/copilot-pricing";
 import {
   createProfileSheetState,
   type ProfileForm,
@@ -88,6 +90,9 @@ const MAX_TOKENS_FIELDS: { value: string; label: string }[] = [
 const MAX_TOKENS_FIELD_HINTS: Record<string, string> = {
   openai: t(
     "Which key carries the cap. max_tokens is the default and the vast majority of compatible gateways only accept it; OpenAI's official reasoning models (the o series / GPT-5) conversely only accept max_completion_tokens and fail outright with unsupported_parameter when they receive max_tokens.",
+  ),
+  copilot: t(
+    "Which key carries the cap for this Copilot model. Leave the default unless the model rejects max_tokens; Copilot's GPT-5-era models follow OpenAI's max_completion_tokens rule.",
   ),
   anthropic: t("Only selectable for the openai format. Anthropic's field name is fixed as max_tokens."),
   "openai-responses": t(
@@ -363,7 +368,8 @@ function profileFormOf(profile: LLMProfile | null): ProfileForm {
       profile?.format === "openai" ||
       profile?.format === "openai-responses" ||
       profile?.format === "ollama" ||
-      profile?.format === "bedrock-gateway"
+      profile?.format === "bedrock-gateway" ||
+      profile?.format === "copilot"
         ? profile.format
         : "anthropic",
     // UI-only preset, never stored: re-derived from the saved base URL when a profile reopens.
@@ -372,6 +378,7 @@ function profileFormOf(profile: LLMProfile | null): ProfileForm {
     baseUrl: profile?.base_url ?? "",
     proxy: profile?.proxy ?? "",
     apiKey: "",
+    copilotLoginId: "",
     rps: String(profile?.rate_per_second ?? 0),
     rpm: String(profile?.rate_per_minute ?? 0),
     cw: String(profile?.context_window_k ?? 0),
@@ -398,6 +405,184 @@ function profileFormOf(profile: LLMProfile | null): ProfileForm {
     clearCustomHeaders: false,
     retry: profile?.retry ?? ZERO_OVERRIDE,
   };
+}
+
+// GitHub Copilot "sign in with GitHub": the OAuth device flow runs server-side,
+// so the resulting token never reaches the browser. The sheet only ever holds a
+// one-time login handle plus a mask of the token.
+function CopilotSignIn({
+  loginId,
+  hint,
+  onAuthorized,
+}: {
+  loginId: string;
+  hint: string;
+  onAuthorized: (loginId: string, hint: string) => void;
+}) {
+  const [clientId, setClientId] = React.useState("");
+  const [device, setDevice] = React.useState<{ id: string; code: string; uri: string } | null>(null);
+  const [pending, setPending] = React.useState(false);
+  const [error, setError] = React.useState("");
+  // The poll loop must not restart on every render of the parent form.
+  const authorizedRef = React.useRef(onAuthorized);
+  authorizedRef.current = onAuthorized;
+
+  React.useEffect(() => {
+    let cancelled = false;
+    api
+      .copilotOAuth()
+      .then((r) => {
+        if (!cancelled) setClientId(r.configured ? r.client_id : "");
+      })
+      .catch(() => {
+        if (!cancelled) setClientId("");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (!device) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      try {
+        const r = await api.pollCopilotDevice(device.id);
+        if (cancelled) return;
+        if (r.status === "authorized" && r.login_id) {
+          authorizedRef.current(r.login_id, r.hint ?? "");
+          setDevice(null);
+          setError("");
+          return;
+        }
+        if (r.status === "expired") {
+          setError(t("The code expired; start the sign-in again."));
+          setDevice(null);
+          return;
+        }
+        if (r.status === "denied") {
+          setError(t("Sign-in was cancelled on GitHub."));
+          setDevice(null);
+          return;
+        }
+        if (r.status === "error") {
+          setError(r.error || t("Sign-in failed."));
+          setDevice(null);
+          return;
+        }
+      } catch (e) {
+        if (!cancelled) {
+          setError(t("Sign-in failed: {error}", { error: (e as Error).message }));
+          setDevice(null);
+        }
+        return;
+      }
+      if (!cancelled) timer = setTimeout(tick, 5000);
+    };
+    timer = setTimeout(tick, 5000);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [device]);
+
+  async function start() {
+    setPending(true);
+    setError("");
+    try {
+      const r = await api.startCopilotDevice(clientId.trim() || undefined);
+      if (!r.ok || !r.login_id || !r.user_code) {
+        setError(r.error || t("Could not start the GitHub sign-in."));
+        return;
+      }
+      if (clientId.trim()) setClientId(clientId.trim());
+      setDevice({ id: r.login_id, code: r.user_code, uri: r.verification_uri || "https://github.com/login/device" });
+    } catch (e) {
+      setError(t("Could not start the GitHub sign-in: {error}", { error: (e as Error).message }));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="grid gap-3 rounded-lg border bg-muted/30 p-3">
+      <div className="grid gap-0.5">
+        <p className="font-medium text-sm">{t("Sign in with GitHub")}</p>
+        <p className="text-muted-foreground text-xs">
+          {t(
+            "Signs in as your own GitHub account and bills Copilot usage to it. The token stays on the server; only a mask is shown here.",
+          )}
+        </p>
+      </div>
+
+      {loginId ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="secondary" className="font-mono">
+            {t("Signed in {hint}", { hint: hint || "" })}
+          </Badge>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              onAuthorized("", "");
+              setError("");
+            }}
+          >
+            {t("Sign in again")}
+          </Button>
+        </div>
+      ) : device ? (
+        <div className="grid gap-2">
+          <p className="text-xs">{t("Enter this code on GitHub, then keep this dialog open:")}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <code className="rounded-md border bg-background px-2 py-1 font-mono text-base tracking-widest">
+              {device.code}
+            </code>
+            <Button asChild variant="outline" size="sm">
+              <a href={device.uri} target="_blank" rel="noreferrer">
+                {t("Open github.com/login/device")}
+              </a>
+            </Button>
+            <span className="flex items-center gap-1 text-muted-foreground text-xs">
+              <Loader2Icon className="size-3 animate-spin" />
+              {t("Waiting for authorization…")}
+            </span>
+          </div>
+        </div>
+      ) : (
+        <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
+          <div className="grid gap-1">
+            <Label htmlFor="p-copilot-client-id" className="text-xs">
+              {t("GitHub OAuth App client ID")}
+            </Label>
+            <Input
+              id="p-copilot-client-id"
+              className="font-mono"
+              placeholder="Iv1.0123456789abcdef"
+              value={clientId}
+              onChange={(e) => setClientId(e.target.value)}
+              spellCheck={false}
+            />
+          </div>
+          <Button type="button" variant="outline" onClick={start} disabled={pending}>
+            {pending ? <Loader2Icon className="animate-spin" /> : <LogInIcon />}
+            {t("Start sign-in")}
+          </Button>
+        </div>
+      )}
+
+      {!loginId && !device && (
+        <p className="text-muted-foreground text-xs">
+          {t(
+            "Register an OAuth App once (GitHub → Settings → Developer settings → OAuth Apps, no callback needed), paste its client ID here, then start the sign-in. Leave the API key empty; the sign-in provides it.",
+          )}
+        </p>
+      )}
+      {error && <p className="text-destructive text-xs">{error}</p>}
+    </div>
+  );
 }
 
 function warnProfileReload() {
@@ -433,6 +618,8 @@ function ProfileSheet({
     createProfileSheetState(profileFormOf(null), ""),
   );
   const { form, keyHint } = state;
+  // Mask of a token obtained in this session through the GitHub sign-in.
+  const [loginHint, setLoginHint] = React.useState("");
   // Memory-only: credentials are never persisted to browser storage.
   const draft = React.useRef<ProfileForm | null>(null);
   const {
@@ -443,6 +630,7 @@ function ProfileSheet({
     baseUrl,
     proxy,
     apiKey,
+    copilotLoginId,
     rps,
     rpm,
     prices,
@@ -486,9 +674,29 @@ function ProfileSheet({
     return value;
   }
 
+  // Copilot prices are published in USD per 1M tokens; the four price fields
+  // are exactly that shape, so one click reproduces the credit charge.
+  function fillCopilotPrices() {
+    const price = copilotPriceFor(model);
+    if (!price) {
+      toast.error(t("No published Copilot price for this model; enter the four prices manually."));
+      return;
+    }
+    setField({
+      prices: {
+        input: String(price.input),
+        output: String(price.output),
+        cacheRead: String(price.cachedInput),
+        cacheWrite: String(price.cacheWrite),
+      },
+    });
+    toast.success(t("Filled from GitHub's Copilot price list ({model}).", { model: price.label }));
+  }
+
   // Editing reloads the saved profile; creating resumes the unfinished draft.
   React.useEffect(() => {
     if (!open) return;
+    setLoginHint("");
     dispatch({
       type: "opened",
       form: profile ? profileFormOf(profile) : (draft.current ?? profileFormOf(null)),
@@ -502,9 +710,9 @@ function ProfileSheet({
     () => ({
       id: Symbol("profile route"),
       open,
-      load: () => api.fetchLLMModels(format, baseUrl, apiKey, proxy, profileId),
+      load: () => api.fetchLLMModels(format, baseUrl, apiKey, proxy, profileId, copilotLoginId || undefined),
     }),
-    [open, profileId, format, baseUrl, apiKey, proxy],
+    [open, profileId, format, baseUrl, apiKey, proxy, copilotLoginId],
   );
   const timeoutSeconds = Math.min(86400, Math.max(-1, Math.trunc(Number(requestTimeout) || 0)));
   const activeRoute = React.useRef(route.id);
@@ -569,7 +777,7 @@ function ProfileSheet({
         userAgent.trim(),
         customHeaders,
         // Test with the output-cap key the profile would actually send (OpenAI reasoning models reject max_tokens).
-        format === "openai" ? toStore(maxTokensField) : "",
+        format === "openai" || format === "copilot" ? toStore(maxTokensField) : "",
         {
           session_header_mode: sessionHeaderMode,
           session_recovery_mode: sessionRecoveryMode,
@@ -577,6 +785,7 @@ function ProfileSheet({
         },
         requestExtraBody,
         timeout,
+        copilotLoginId || undefined,
       ),
     onSuccess: (r, { revision, timeout }) => {
       if (revision !== activeRoute.current || timeout !== activeTimeout.current) return;
@@ -700,6 +909,7 @@ function ProfileSheet({
       base_url: baseUrl.trim(),
       proxy: proxy.trim(),
       api_key: apiKey,
+      ...(format === "copilot" && copilotLoginId ? { copilot_login_id: copilotLoginId } : {}),
       rate_per_second: Number(rps) || 0,
       rate_per_minute: Number(rpm) || 0,
       context_window_k: Number(cw) || 0,
@@ -713,9 +923,10 @@ function ProfileSheet({
       pool_exclude: poolExclude,
       streaming,
       max_tokens: Math.max(0, Number(maxTokens) || 0),
-      // The field-name switch only matters for openai (Chat Completions); every other format falls back to the default,
-      // and the backend re-applies the same normalization; this just keeps the UI from sending contradictory values.
-      max_tokens_field: format === "openai" ? toStore(maxTokensField) : "",
+      // The field-name switch only matters for the Chat Completions formats (openai, copilot); every other format
+      // falls back to the default, and the backend re-applies the same normalization; this just keeps the UI
+      // from sending contradictory values.
+      max_tokens_field: format === "openai" || format === "copilot" ? toStore(maxTokensField) : "",
       request_timeout_seconds: profileTimeoutUpdate(profile, timeoutSeconds),
       extra_body: requestExtraBody,
       session_header_key: sessionHeaderKey.trim(),
@@ -741,6 +952,12 @@ function ProfileSheet({
     keyLabel = "Bearer token";
     baseLabel = "Gateway base URL (required)";
     basePlaceholder = "https://gateway.example.com/bedrock";
+    if (keyHint) keyPlaceholder = t("Set ({hint}); leave empty to keep it", { hint: keyHint });
+  } else if (format === "copilot") {
+    keyLabel = t("GitHub token");
+    baseLabel = t("Base URL (optional)");
+    basePlaceholder = "https://api.githubcopilot.com";
+    keyPlaceholder = t("github_pat_… or sign in below");
     if (keyHint) keyPlaceholder = t("Set ({hint}); leave empty to keep it", { hint: keyHint });
   } else if (keyHint) {
     keyPlaceholder = t("Set ({hint}); leave empty to keep it", { hint: keyHint });
@@ -966,6 +1183,19 @@ function ProfileSheet({
             )}
           </p>
 
+          {format === "copilot" && (
+            <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-dashed p-3">
+              <p className="max-w-md text-muted-foreground text-xs leading-relaxed">
+                {t(
+                  "Copilot bills each call per token in AI credits (1 credit = $0.01). Filling these four prices from GitHub's published Copilot list makes the Costs view match your Copilot bill.",
+                )}
+              </p>
+              <Button type="button" variant="outline" size="sm" onClick={fillCopilotPrices}>
+                {t("Use Copilot list prices")}
+              </Button>
+            </div>
+          )}
+
           <div className="grid gap-4 sm:grid-cols-4">
             {(
               [
@@ -1096,9 +1326,9 @@ function ProfileSheet({
                 <p className="text-muted-foreground text-xs">{MAX_TOKENS_FIELD_HINTS[format]}</p>
               </div>
               <Select
-                value={format === "openai" ? maxTokensField : NONE}
+                value={format === "openai" || format === "copilot" ? maxTokensField : NONE}
                 onValueChange={(v) => dispatch({ type: "formFieldChanged", patch: { maxTokensField: v } })}
-                disabled={format !== "openai"}
+                disabled={format !== "openai" && format !== "copilot"}
               >
                 <SelectTrigger className="w-56 shrink-0">
                   <SelectValue />
@@ -1239,6 +1469,7 @@ function ProfileSheet({
                   <SelectItem value={OPENAI_COMPATIBLE_PRESET}>Custom OpenAI-compatible</SelectItem>
                   <SelectItem value="ollama">{t("Ollama (local, no key needed)")}</SelectItem>
                   <SelectItem value="bedrock-gateway">Bedrock gateway</SelectItem>
+                  <SelectItem value="copilot">GitHub Copilot</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -1353,7 +1584,13 @@ function ProfileSheet({
               type="password"
               placeholder={keyPlaceholder}
               value={apiKey}
-              onChange={(e) => dispatch({ type: "formFieldChanged", patch: { apiKey: e.target.value } })}
+              onChange={(e) =>
+                dispatch({
+                  type: "formFieldChanged",
+                  // Typing a token supersedes a sign-in made earlier in this sheet.
+                  patch: { apiKey: e.target.value, ...(e.target.value ? { copilotLoginId: "" } : {}) },
+                })
+              }
               // A masked field with no autocomplete hint looks like this site's
               // login password: password managers fill it and Save persists the
               // wrong secret over the stored key. new-password keeps them out.
@@ -1363,6 +1600,17 @@ function ProfileSheet({
               data-lpignore="true"
             />
           </div>
+
+          {format === "copilot" && (
+            <CopilotSignIn
+              loginId={copilotLoginId}
+              hint={loginHint}
+              onAuthorized={(id, hint) => {
+                setField({ copilotLoginId: id });
+                setLoginHint(hint);
+              }}
+            />
+          )}
 
           {advancedSettings}
         </div>
