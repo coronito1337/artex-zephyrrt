@@ -56,3 +56,17 @@ test("price fields follow the published row, and the fingerprint only matches it
   assert.equal(copilotPricesMatch({ ...fields, output: "10.01" }, sol), false);
   assert.equal(copilotPricesMatch({ ...fields, cacheWrite: "" }, sol), false);
 });
+
+test("the long-context row is carried where GitHub publishes one", () => {
+  const sol = copilotPriceFor("GPT-6.2 Sol");
+  assert.ok(sol?.long, "GPT-6.2 Sol has a long-context row");
+  assert.equal(sol.long.threshold, 272000);
+  assert.deepEqual(
+    { input: sol.long.input, cachedInput: sol.long.cachedInput, cacheWrite: sol.long.cacheWrite, output: sol.long.output },
+    { input: 4, cachedInput: 0.2, cacheWrite: 5, output: 15 },
+  );
+  // Models without a second row leave it undefined, and the base fingerprint
+  // never depends on it.
+  assert.equal(copilotPriceFor("gpt-5.4-nano")?.long, undefined);
+  assert.equal(copilotPricesMatch(copilotPriceStrings(sol), sol), true);
+});

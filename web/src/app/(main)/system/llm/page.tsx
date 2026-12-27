@@ -1196,11 +1196,25 @@ function ProfileSheet({
                 </Button>
               </div>
               {copilotPrice ? (
-                <p className={copilotPricesAligned ? "text-muted-foreground text-xs" : "text-amber-500 text-xs"}>
-                  {copilotPricesAligned
-                    ? t("Prices match GitHub's published rates for {model}.", { model: copilotPrice.label })
-                    : t("Prices differ from GitHub's published rates for {model}.", { model: copilotPrice.label })}
-                </p>
+                <div className="grid gap-1">
+                  <p className={copilotPricesAligned ? "text-muted-foreground text-xs" : "text-amber-500 text-xs"}>
+                    {copilotPricesAligned
+                      ? t("Prices match GitHub's published rates for {model}.", { model: copilotPrice.label })
+                      : t("Prices differ from GitHub's published rates for {model}.", { model: copilotPrice.label })}
+                  </p>
+                  {copilotPrice.long && copilotPricesAligned && (
+                    <p className="text-muted-foreground text-xs">
+                      {t(
+                        "From {threshold} input tokens GitHub bills this model's long-context rate: {input} in / {output} out per 1M.",
+                        {
+                          threshold: `${Math.round(copilotPrice.long.threshold / 1000)}K`,
+                          input: copilotPrice.long.input,
+                          output: copilotPrice.long.output,
+                        },
+                      )}
+                    </p>
+                  )}
+                </div>
               ) : (
                 <p className="text-muted-foreground text-xs">
                   {t("No published Copilot price for this model; enter the four prices manually.")}

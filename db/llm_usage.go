@@ -118,6 +118,12 @@ func UsageCostMicros(inputTokens, outputTokens, cacheRead, cacheWrite int64, p *
 	outTok := max(outputTokens, 0)
 	crTok := max(cacheRead, 0)
 	cwTok := max(cacheWrite, 0)
+	// A Copilot profile on GitHub's list prices crosses into the model's
+	// long-context row once the call's input tokens reach the published
+	// threshold. A custom or discounted price keeps its single rate.
+	if long, ok := copilotLongTier(p.Format, p.Model, tierPrices{inP, crP, cwP, outP}, inTok); ok {
+		inP, crP, cwP, outP = long.input, long.cached, long.cacheWrite, long.output
+	}
 	freshInput := max(inTok-crTok-cwTok, 0)
 	cost := float64(freshInput)*inP +
 		float64(outTok)*outP +
@@ -541,18 +547,21 @@ func ParseExpID(s string) int64 {
 // matching profile wins, and duplicate names are a configuration error the
 // operator sees as a weird number, not a crash.
 func applyCostEur(d rowsQuerier, out []profileUsageBucket) error {
-	rows, err := d.Query(`SELECT name, COALESCE(price_input_per_m,0), COALESCE(price_output_per_m,0), COALESCE(price_cache_read_per_m,0), COALESCE(price_cache_write_per_m,0) FROM llm_profiles`)
+	rows, err := d.Query(`SELECT name, COALESCE(format,''), COALESCE(model,''), COALESCE(price_input_per_m,0), COALESCE(price_output_per_m,0), COALESCE(price_cache_read_per_m,0), COALESCE(price_cache_write_per_m,0) FROM llm_profiles`)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
-	type prices struct{ in, outp, cr, cw float64 }
+	type prices struct {
+		in, outp, cr, cw float64
+		format, model    string
+	}
 	byName := map[string]prices{}
 	seen := map[string]bool{}
 	for rows.Next() {
 		var n string
 		var pr prices
-		if err := rows.Scan(&n, &pr.in, &pr.outp, &pr.cr, &pr.cw); err != nil {
+		if err := rows.Scan(&n, &pr.format, &pr.model, &pr.in, &pr.outp, &pr.cr, &pr.cw); err != nil {
 			return err
 		}
 		if !seen[n] {
@@ -568,9 +577,15 @@ func applyCostEur(d rowsQuerier, out []profileUsageBucket) error {
 		if !ok || (pr.in == 0 && pr.outp == 0 && pr.cr == 0 && pr.cw == 0) {
 			continue
 		}
+		in, cr, cw, outp := pr.in, pr.cr, pr.cw, pr.outp
+		// Copilot's long-context row applies only while the profile still bills
+		// at the published base rate for that model.
+		if long, ok := copilotLongTier(pr.format, pr.model, tierPrices{in, cr, cw, outp}, int64(max(out[i].InputTokens, 0))); ok {
+			in, cr, cw, outp = long.input, long.cached, long.cacheWrite, long.output
+		}
 		fresh := out[i].freshInput()
-		cost := float64(fresh)/1e6*pr.in + float64(out[i].OutputTokens)/1e6*pr.outp +
-			float64(out[i].CacheReadTokens)/1e6*pr.cr + float64(out[i].CacheWriteTokens)/1e6*pr.cw
+		cost := float64(fresh)/1e6*in + float64(out[i].OutputTokens)/1e6*outp +
+			float64(out[i].CacheReadTokens)/1e6*cr + float64(out[i].CacheWriteTokens)/1e6*cw
 		c := cost
 		out[i].CostEur = &c
 	}

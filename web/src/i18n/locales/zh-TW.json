@@ -3192,5 +3192,6 @@
   "Use Copilot list prices": "使用 Copilot 價目表",
   "Which key carries the cap for this Copilot model. Leave the default unless the model rejects max_tokens; Copilot's GPT-5-era models follow OpenAI's max_completion_tokens rule.": "此 Copilot 模型用哪個欄位承載輸出上限。除非模型拒絕 max_tokens，否則保持預設；Copilot 的 GPT-5 時代模型遵循 OpenAI 的 max_completion_tokens 規則。",
   "Prices match GitHub's published rates for {model}.": "價格與 GitHub 公布的 {model} 費率一致。",
-  "Prices differ from GitHub's published rates for {model}.": "價格與 GitHub 公布的 {model} 費率不一致。"
+  "Prices differ from GitHub's published rates for {model}.": "價格與 GitHub 公布的 {model} 費率不一致。",
+  "From {threshold} input tokens GitHub bills this model's long-context rate: {input} in / {output} out per 1M.": "輸入達到 {threshold} 個 token 後，GitHub 依該模型的長上下文費率計費：每百萬輸入 {input}、輸出 {output}。"
 }

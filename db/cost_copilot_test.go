@@ -68,3 +68,62 @@ func TestCostSummaryFlagsCopilotSpend(t *testing.T) {
 		t.Fatalf("total copilot cost = %.4f, want at least 3.00", summary.Total.CopilotCostUSD)
 	}
 }
+
+// TestCostSummaryAppliesCopilotLongContextTier pins the tier join: a Copilot
+// profile on GitHub's list prices is billed at the model's long-context row once
+// the call's input tokens reach the published threshold, while a custom price
+// keeps its single rate.
+func TestCostSummaryAppliesCopilotLongContextTier(t *testing.T) {
+	d, err := Open(testDSN(t))
+	if err != nil {
+		SkipPGUnavailable(t, err)
+	}
+	t.Cleanup(func() { d.Close() })
+
+	costOf := func(t *testing.T, profile *LLMProfile, input, output int64) float64 {
+		t.Helper()
+		before, err := d.CostSummary(context.Background(), 0)
+		if err != nil {
+			t.Fatalf("CostSummary (before): %v", err)
+		}
+		usage := LLMUsage{ProfileName: profile.Name, Model: profile.Model, Status: "ok", InputTokens: int(input), OutputTokens: int(output)}
+		if err := d.InsertLLMUsage(&usage); err != nil {
+			t.Fatalf("InsertLLMUsage: %v", err)
+		}
+		after, err := d.CostSummary(context.Background(), 0)
+		if err != nil {
+			t.Fatalf("CostSummary (after): %v", err)
+		}
+		return after.Total.CostUSD - before.Total.CostUSD
+	}
+	save := func(t *testing.T, suffix string, inputPrice float64) *LLMProfile {
+		t.Helper()
+		name := fmt.Sprintf("t-cost-tier-%s-%d", suffix, time.Now().UnixNano())
+		id, err := d.SaveProfile(&LLMProfile{
+			Name: name, Format: "copilot", Model: "gpt-6.2-sol", APIKey: "github_pat_test",
+			PriceInputPerM: inputPrice, PriceOutputPerM: 10, PriceCacheReadPerM: 0.1, PriceCacheWritePerM: 2.5,
+		})
+		if err != nil {
+			t.Fatalf("SaveProfile: %v", err)
+		}
+		t.Cleanup(func() {
+			_, _ = d.Exec(`DELETE FROM llm_usage WHERE profile_name=$1`, name)
+			_, _ = d.Exec(`DELETE FROM llm_profiles WHERE id=$1`, id)
+		})
+		return &LLMProfile{Name: name, Format: "copilot", Model: "gpt-6.2-sol"}
+	}
+
+	// GPT-6.2 Sol list prices: base $2 in / $10 out, long $4 in / $15 out (>272K).
+	list := save(t, "list", 2)
+	if got := costOf(t, list, 100_000, 100_000); math.Abs(got-1.2) > 1e-6 {
+		t.Fatalf("under the threshold: cost = %.4f, want 1.20", got)
+	}
+	if got := costOf(t, list, 300_000, 100_000); math.Abs(got-2.7) > 1e-6 {
+		t.Fatalf("above the threshold: cost = %.4f, want 2.70", got)
+	}
+	// A non-list price is never rewritten by the tier: 300k × $2.50 + 100k × $10.
+	custom := save(t, "custom", 2.5)
+	if got := costOf(t, custom, 300_000, 100_000); math.Abs(got-1.75) > 1e-6 {
+		t.Fatalf("custom price: cost = %.4f, want 1.75", got)
+	}
+}

@@ -8,9 +8,10 @@
 //
 // Entries are keyed by a punctuation-insensitive form of the model name, so
 // "GPT-5.4 nano" and the API's "gpt-5.4-nano" both resolve to the same row.
-// Only the base tier is listed: Copilot's long-context tiers (above the
-// published input-token threshold) cost more, and this ledger has one price
-// per bucket, so a long-context call is under-reported.
+// Thirteen models also bill a higher long-context row above a published input
+// threshold; that second row is carried in `long` and is applied by the cost
+// ledger (db/copilot_pricing.go holds the same table server-side), not by the
+// four profile fields.
 
 export type CopilotPrice = {
   /** USD per 1M fresh input tokens. */
@@ -23,6 +24,8 @@ export type CopilotPrice = {
   output: number;
   /** Display name in GitHub's table. */
   label: string;
+  /** Higher row billed from `threshold` input tokens upward. */
+  long?: { threshold: number; input: number; cachedInput: number; cacheWrite: number; output: number };
 };
 
 /** Punctuation-insensitive lookup key for a model name or API model ID. */
@@ -38,7 +41,7 @@ export const COPILOT_PRICES: Readonly<Record<string, CopilotPrice>> = {
   claudefable51: { input: 10, cachedInput: 0.25, cacheWrite: 12.5, output: 50, label: "Claude Fable 5.1" },
   claudefable52: { input: 8, cachedInput: 0.2, cacheWrite: 10, output: 40, label: "Claude Fable 5.2" },
   claudehaiku45: { input: 1, cachedInput: 0.1, cacheWrite: 1.25, output: 5, label: "Claude Haiku 4.5" },
-  claudehaiku55: { input: 0.1, cachedInput: 0.01, cacheWrite: 0.125, output: 0.5, label: "Claude Haiku 5.5" },
+  claudehaiku55: { input: 0.1, cachedInput: 0.01, cacheWrite: 0.125, output: 0.5, label: "Claude Haiku 5.5", long: { threshold: 100000, input: 0.5, cachedInput: 0.05, cacheWrite: 0.625, output: 2.5 } },
   claudeopus48: { input: 5, cachedInput: 0.5, cacheWrite: 6.25, output: 25, label: "Claude Opus 4.8" },
   claudeopus55: { input: 4, cachedInput: 0.2, cacheWrite: 5, output: 20, label: "Claude Opus 5.5" },
   claudeopus56: { input: 4, cachedInput: 0.2, cacheWrite: 5, output: 20, label: "Claude Opus 5.6" },
@@ -60,19 +63,19 @@ export const COPILOT_PRICES: Readonly<Record<string, CopilotPrice>> = {
   /* openai */
   gpt53codex: { input: 1.75, cachedInput: 0.175, cacheWrite: 0, output: 14, label: "GPT-5.3-Codex" },
   gpt54nano: { input: 0.2, cachedInput: 0.02, cacheWrite: 0, output: 1.25, label: "GPT-5.4 nano" },
-  gpt56luna: { input: 0.2, cachedInput: 0.02, cacheWrite: 0.25, output: 1.2, label: "GPT-5.6 Luna" },
-  gpt56sol: { input: 4, cachedInput: 0.4, cacheWrite: 5, output: 20, label: "GPT-5.6 Sol" },
-  gpt6astra: { input: 10, cachedInput: 1, cacheWrite: 12.5, output: 50, label: "GPT-6 Astra" },
-  gpt6luna: { input: 0.1, cachedInput: 0.01, cacheWrite: 0.125, output: 0.5, label: "GPT-6 Luna" },
-  gpt6sol: { input: 2, cachedInput: 0.2, cacheWrite: 2.5, output: 10, label: "GPT-6 Sol" },
-  gpt61sol: { input: 2, cachedInput: 0.1, cacheWrite: 2.5, output: 10, label: "GPT-6.1 Sol" },
-  gpt61terra: { input: 1, cachedInput: 0.05, cacheWrite: 1.25, output: 5, label: "GPT-6.1 Terra" },
-  gpt62astra: { input: 8, cachedInput: 0.4, cacheWrite: 10, output: 40, label: "GPT-6.2 Astra" },
-  gpt62sol: { input: 2, cachedInput: 0.1, cacheWrite: 2.5, output: 10, label: "GPT-6.2 Sol" },
-  gpt63astra: { input: 8, cachedInput: 0.4, cacheWrite: 10, output: 40, label: "GPT-6.3 Astra" },
+  gpt56luna: { input: 0.2, cachedInput: 0.02, cacheWrite: 0.25, output: 1.2, label: "GPT-5.6 Luna", long: { threshold: 200000, input: 0.4, cachedInput: 0.04, cacheWrite: 0.5, output: 1.8 } },
+  gpt56sol: { input: 4, cachedInput: 0.4, cacheWrite: 5, output: 20, label: "GPT-5.6 Sol", long: { threshold: 272000, input: 8, cachedInput: 0.8, cacheWrite: 10, output: 30 } },
+  gpt6astra: { input: 10, cachedInput: 1, cacheWrite: 12.5, output: 50, label: "GPT-6 Astra", long: { threshold: 272000, input: 20, cachedInput: 2, cacheWrite: 25, output: 75 } },
+  gpt6luna: { input: 0.1, cachedInput: 0.01, cacheWrite: 0.125, output: 0.5, label: "GPT-6 Luna", long: { threshold: 272000, input: 0.2, cachedInput: 0.02, cacheWrite: 0.25, output: 0.75 } },
+  gpt6sol: { input: 2, cachedInput: 0.2, cacheWrite: 2.5, output: 10, label: "GPT-6 Sol", long: { threshold: 272000, input: 4, cachedInput: 0.4, cacheWrite: 5, output: 15 } },
+  gpt61sol: { input: 2, cachedInput: 0.1, cacheWrite: 2.5, output: 10, label: "GPT-6.1 Sol", long: { threshold: 272000, input: 4, cachedInput: 0.2, cacheWrite: 5, output: 15 } },
+  gpt61terra: { input: 1, cachedInput: 0.05, cacheWrite: 1.25, output: 5, label: "GPT-6.1 Terra", long: { threshold: 272000, input: 2, cachedInput: 0.1, cacheWrite: 2.5, output: 7.5 } },
+  gpt62astra: { input: 8, cachedInput: 0.4, cacheWrite: 10, output: 40, label: "GPT-6.2 Astra", long: { threshold: 272000, input: 16, cachedInput: 0.8, cacheWrite: 20, output: 60 } },
+  gpt62sol: { input: 2, cachedInput: 0.1, cacheWrite: 2.5, output: 10, label: "GPT-6.2 Sol", long: { threshold: 272000, input: 4, cachedInput: 0.2, cacheWrite: 5, output: 15 } },
+  gpt63astra: { input: 8, cachedInput: 0.4, cacheWrite: 10, output: 40, label: "GPT-6.3 Astra", long: { threshold: 272000, input: 16, cachedInput: 0.8, cacheWrite: 20, output: 60 } },
   /* xai */
-  grok45: { input: 2, cachedInput: 0.5, cacheWrite: 0, output: 6, label: "Grok 4.5" },
-  grok47: { input: 2, cachedInput: 0.5, cacheWrite: 0, output: 6, label: "Grok 4.7" },
+  grok45: { input: 2, cachedInput: 0.5, cacheWrite: 0, output: 6, label: "Grok 4.5", long: { threshold: 200000, input: 4, cachedInput: 1, cacheWrite: 0, output: 12 } },
+  grok47: { input: 2, cachedInput: 0.5, cacheWrite: 0, output: 6, label: "Grok 4.7", long: { threshold: 200000, input: 4, cachedInput: 1, cacheWrite: 0, output: 12 } },
 };
 
 /** Looks up GitHub's published price for a Copilot model ID or display name. */

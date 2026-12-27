@@ -131,6 +131,11 @@ WITH priced AS (
            COALESCE(price_cache_write_per_m, 0) AS price_cache_write_per_m
     FROM llm_profiles
     ORDER BY name, id
+), copilot_tiers AS (
+    -- GitHub Copilot's long-context rows. Joined only when a copilot profile
+    -- still bills at the published base rate for a tiered model and the call's
+    -- input tokens reached the threshold, so a custom price keeps its own rate.
+    SELECT * FROM (VALUES` + copilotTierValues + `) AS t(model_key, threshold, base_input, base_cached, base_cache_write, base_output, long_input, long_cached, long_cache_write, long_output)
 ), costed AS (
     SELECT u.id,
            u.ts,
@@ -153,10 +158,14 @@ WITH priced AS (
            COALESCE(p.company_id, 0) AS company_id,
            COALESCE(co.name, '') AS company_name,
            (
-               GREATEST(u.input_tokens - GREATEST(u.cache_read, 0) - GREATEST(u.cache_write, 0), 0)::numeric * COALESCE(pr.price_input_per_m, 0)
-             + GREATEST(u.output_tokens, 0)::numeric * COALESCE(pr.price_output_per_m, 0)
-             + GREATEST(u.cache_read, 0)::numeric * COALESCE(pr.price_cache_read_per_m, 0)
-             + GREATEST(u.cache_write, 0)::numeric * COALESCE(pr.price_cache_write_per_m, 0)
+               GREATEST(u.input_tokens - GREATEST(u.cache_read, 0) - GREATEST(u.cache_write, 0), 0)::numeric
+                 * CASE WHEN ct.threshold IS NOT NULL THEN ct.long_input ELSE COALESCE(pr.price_input_per_m, 0) END
+             + GREATEST(u.output_tokens, 0)::numeric
+                 * CASE WHEN ct.threshold IS NOT NULL THEN ct.long_output ELSE COALESCE(pr.price_output_per_m, 0) END
+             + GREATEST(u.cache_read, 0)::numeric
+                 * CASE WHEN ct.threshold IS NOT NULL THEN ct.long_cached ELSE COALESCE(pr.price_cache_read_per_m, 0) END
+             + GREATEST(u.cache_write, 0)::numeric
+                 * CASE WHEN ct.threshold IS NOT NULL THEN ct.long_cache_write ELSE COALESCE(pr.price_cache_write_per_m, 0) END
            ) / 1000000.0 AS cost_usd
     FROM llm_usage u
     LEFT JOIN tasks t ON t.id::text = u.task_id
@@ -164,6 +173,14 @@ WITH priced AS (
     LEFT JOIN clients c ON c.id = p.client_id
     LEFT JOIN companies co ON co.id = p.company_id
     LEFT JOIN priced pr ON pr.name = u.profile_name
+    LEFT JOIN copilot_tiers ct
+           ON pr.format = 'copilot'
+          AND ct.model_key = regexp_replace(lower(COALESCE(u.model, '')), '[^a-z0-9]', '', 'g')
+          AND COALESCE(pr.price_input_per_m, 0) = ct.base_input
+          AND COALESCE(pr.price_output_per_m, 0) = ct.base_output
+          AND COALESCE(pr.price_cache_read_per_m, 0) = ct.base_cached
+          AND COALESCE(pr.price_cache_write_per_m, 0) = ct.base_cache_write
+          AND GREATEST(u.input_tokens, 0) >= ct.threshold
     WHERE $1::int = 0 OR u.ts >= now() - ($1::int * interval '1 day')
 )
 `

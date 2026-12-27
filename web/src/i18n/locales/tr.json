@@ -3192,5 +3192,6 @@
   "Use Copilot list prices": "Copilot liste fiyatlarını kullan",
   "Which key carries the cap for this Copilot model. Leave the default unless the model rejects max_tokens; Copilot's GPT-5-era models follow OpenAI's max_completion_tokens rule.": "Bu Copilot modelinde sınırı hangi anahtar taşır. Model max_tokens'i reddetmiyorsa varsayılanı bırakın; Copilot'un GPT-5 dönemi modelleri OpenAI'nin max_completion_tokens kuralını izler.",
   "Prices match GitHub's published rates for {model}.": "Fiyatlar GitHub'ın {model} için yayımladığı tarifelerle eşleşiyor.",
-  "Prices differ from GitHub's published rates for {model}.": "Fiyatlar GitHub'ın {model} için yayımladığı tarifelerden farklı."
+  "Prices differ from GitHub's published rates for {model}.": "Fiyatlar GitHub'ın {model} için yayımladığı tarifelerden farklı.",
+  "From {threshold} input tokens GitHub bills this model's long-context rate: {input} in / {output} out per 1M.": "{threshold} giriş token'ından itibaren GitHub bu modelin uzun bağlam tarifesini faturalar: 1M başına {input} giriş / {output} çıkış."
 }

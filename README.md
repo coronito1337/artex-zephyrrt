@@ -885,14 +885,22 @@ The price block always states whether the values match GitHub's published rates 
 model — an amber line when they do not — and a model outside GitHub's table gets "no published price",
 with its rates entered by hand.
 
-Two limits are worth knowing. Copilot's long-context tiers charge more above a published input-token
-threshold, while a profile carries one price per bucket, so such a call is under-reported; and when
-Copilot serves a different model than the profile names (auto selection or a server-side fallback),
-the cost is still computed with the profile's rates. The token-exchange endpoint is the one the
-official clients use but is not a documented third-party API: GitHub's supported route is its
-Copilot SDK, whose own agent runtime would replace this app's agent loop rather than serve as a
-model backend. The format is isolated in one transport so it can be adjusted or removed if that
-endpoint changes.
+Long-context rates are modelled. Thirteen models bill a higher row above a published input threshold
+(100K, 200K or 272K tokens); while the four fields still hold the model's list prices, the cost ledger
+applies that row automatically to a call that crosses it, and the price block names the threshold and
+the rate. A custom or discounted price keeps its single rate, so an operator's number is never
+overridden. The rates themselves are a dated snapshot of GitHub's table (2026-12-27) bundled with this
+release: GitHub renames and reprices models, and its model list does not document machine-readable
+prices, so a price change needs a new release rather than a live refresh.
+
+A Copilot profile names a concrete model and the ledger prices by it. The `auto` model id is not
+supported: the app records the model it configured, not the one a response reports, so a profile that
+lets Copilot choose could not be costed from its own usage row.
+
+The token-exchange endpoint is the one the official clients use but is not a documented third-party
+API: GitHub's supported route is its Copilot SDK, whose own agent runtime would replace this app's
+agent loop rather than serve as a model backend. The format is isolated in one transport so it can be
+adjusted or removed if that endpoint changes.
 
 For environment-based setup, set `ARTEX_LLM_PROVIDER=copilot` and `COPILOT_GITHUB_TOKEN` (or
 `GITHUB_TOKEN` in Actions, which Copilot accepts for organization billing), plus `ARTEX_LLM_MODEL`.

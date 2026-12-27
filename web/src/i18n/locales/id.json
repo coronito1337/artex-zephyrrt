@@ -3192,5 +3192,6 @@
   "Use Copilot list prices": "Gunakan harga daftar Copilot",
   "Which key carries the cap for this Copilot model. Leave the default unless the model rejects max_tokens; Copilot's GPT-5-era models follow OpenAI's max_completion_tokens rule.": "Kunci mana yang membawa batas untuk model Copilot ini. Biarkan bawaan kecuali model menolak max_tokens; model era GPT-5 Copilot mengikuti aturan max_completion_tokens OpenAI.",
   "Prices match GitHub's published rates for {model}.": "Harga cocok dengan tarif resmi GitHub untuk {model}.",
-  "Prices differ from GitHub's published rates for {model}.": "Harga berbeda dari tarif resmi GitHub untuk {model}."
+  "Prices differ from GitHub's published rates for {model}.": "Harga berbeda dari tarif resmi GitHub untuk {model}.",
+  "From {threshold} input tokens GitHub bills this model's long-context rate: {input} in / {output} out per 1M.": "Mulai {threshold} token masukan, GitHub menagih tarif konteks panjang model ini: {input} masuk / {output} keluar per 1 juta."
 }
