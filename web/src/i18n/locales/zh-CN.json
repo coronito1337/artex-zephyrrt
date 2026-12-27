@@ -3190,5 +3190,7 @@
   "No published Copilot price for this model; enter the four prices manually.": "该模型没有公布的 Copilot 价格，请手动输入这四项价格。",
   "Filled from GitHub's Copilot price list ({model}).": "已根据 GitHub 的 Copilot 价格表填写（{model}）。",
   "Use Copilot list prices": "使用 Copilot 价目表",
-  "Which key carries the cap for this Copilot model. Leave the default unless the model rejects max_tokens; Copilot's GPT-5-era models follow OpenAI's max_completion_tokens rule.": "此 Copilot 模型用哪个字段承载输出上限。除非模型拒绝 max_tokens，否则保持默认；Copilot 的 GPT-5 时代模型遵循 OpenAI 的 max_completion_tokens 规则。"
+  "Which key carries the cap for this Copilot model. Leave the default unless the model rejects max_tokens; Copilot's GPT-5-era models follow OpenAI's max_completion_tokens rule.": "此 Copilot 模型用哪个字段承载输出上限。除非模型拒绝 max_tokens，否则保持默认；Copilot 的 GPT-5 时代模型遵循 OpenAI 的 max_completion_tokens 规则。",
+  "Prices match GitHub's published rates for {model}.": "价格与 GitHub 公布的 {model} 费率一致。",
+  "Prices differ from GitHub's published rates for {model}.": "价格与 GitHub 公布的 {model} 费率不一致。"
 }

@@ -81,6 +81,35 @@ export function copilotPriceFor(model: string): CopilotPrice | undefined {
   return key ? COPILOT_PRICES[key] : undefined;
 }
 
+/** The four profile price inputs, in the form's string shape. */
+export type CopilotPriceFields = { input: string; output: string; cacheRead: string; cacheWrite: string };
+
+/** The four price inputs for a published row. */
+export function copilotPriceStrings(price: CopilotPrice): CopilotPriceFields {
+  return {
+    input: String(price.input),
+    output: String(price.output),
+    cacheRead: String(price.cachedInput),
+    cacheWrite: String(price.cacheWrite),
+  };
+}
+
+/**
+ * Reports whether the four form prices still equal a published row. This is the
+ * preset's fingerprint: only then may they follow a model change, and only
+ * then does the sheet claim the profile bills at the published rate. A
+ * hand-entered or discounted price must never be overwritten or endorsed.
+ */
+export function copilotPricesMatch(prices: CopilotPriceFields, price: CopilotPrice): boolean {
+  const same = (raw: string, want: number) => Math.abs(Number(raw) - want) < 1e-9;
+  return (
+    same(prices.input, price.input) &&
+    same(prices.output, price.output) &&
+    same(prices.cacheRead, price.cachedInput) &&
+    same(prices.cacheWrite, price.cacheWrite)
+  );
+}
+
 /**
  * AI credits for a USD amount. GitHub bills Copilot at 1 credit = $0.01, so a
  * USD ledger figure converts exactly; it is a display conversion, not a second

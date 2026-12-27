@@ -3190,5 +3190,7 @@
   "No published Copilot price for this model; enter the four prices manually.": "Tidak ada harga Copilot yang dipublikasikan untuk model ini; masukkan keempat harga secara manual.",
   "Filled from GitHub's Copilot price list ({model}).": "Diisi dari daftar harga Copilot GitHub ({model}).",
   "Use Copilot list prices": "Gunakan harga daftar Copilot",
-  "Which key carries the cap for this Copilot model. Leave the default unless the model rejects max_tokens; Copilot's GPT-5-era models follow OpenAI's max_completion_tokens rule.": "Kunci mana yang membawa batas untuk model Copilot ini. Biarkan bawaan kecuali model menolak max_tokens; model era GPT-5 Copilot mengikuti aturan max_completion_tokens OpenAI."
+  "Which key carries the cap for this Copilot model. Leave the default unless the model rejects max_tokens; Copilot's GPT-5-era models follow OpenAI's max_completion_tokens rule.": "Kunci mana yang membawa batas untuk model Copilot ini. Biarkan bawaan kecuali model menolak max_tokens; model era GPT-5 Copilot mengikuti aturan max_completion_tokens OpenAI.",
+  "Prices match GitHub's published rates for {model}.": "Harga cocok dengan tarif resmi GitHub untuk {model}.",
+  "Prices differ from GitHub's published rates for {model}.": "Harga berbeda dari tarif resmi GitHub untuk {model}."
 }

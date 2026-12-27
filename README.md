@@ -876,11 +876,14 @@ GPT-6.3 Astra $8.00 / $40.00, and the cached-input, cache-write rates spread the
 **Model** field. The Costs view then reports that spend in USD and adds an **AI credits** figure
 (1 credit = $0.01) for Copilot profiles only.
 
-Those prices are stored on the profile, not looked up when the bill is computed. After changing the
-model, press **Use Copilot list prices** again: otherwise the profile keeps the previous model's
-rates and every call is mispriced — by more than 50× across the catalogue. The button says which
-model's row it used, and reports "no published price" for a model outside GitHub's table, where the
-rates must be entered by hand.
+Those prices are stored on the profile, not looked up when the bill is computed. The sheet keeps them
+honest: it remembers which model's published row the four values came from, so when the model changes
+it applies the new model's row automatically — picking from the model list, the catalogue, pasting a
+name or typing one all count, and clearing the field mid-edit does not break the link. A hand-entered
+or discounted price is never overwritten: editing any of the four detaches it from the published row.
+The price block always states whether the values match GitHub's published rates for the selected
+model — an amber line when they do not — and a model outside GitHub's table gets "no published price",
+with its rates entered by hand.
 
 Two limits are worth knowing. Copilot's long-context tiers charge more above a published input-token
 threshold, while a profile carries one price per bucket, so such a call is under-reported; and when

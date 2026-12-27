@@ -3190,5 +3190,7 @@
   "No published Copilot price for this model; enter the four prices manually.": "Não há preço publicado do Copilot para este modelo; informe os quatro preços manualmente.",
   "Filled from GitHub's Copilot price list ({model}).": "Preenchido com a lista de preços do Copilot do GitHub ({model}).",
   "Use Copilot list prices": "Usar preços de tabela do Copilot",
-  "Which key carries the cap for this Copilot model. Leave the default unless the model rejects max_tokens; Copilot's GPT-5-era models follow OpenAI's max_completion_tokens rule.": "Qual chave carrega o limite para este modelo do Copilot. Deixe o padrão a menos que o modelo rejeite max_tokens; os modelos GPT-5 do Copilot seguem a regra max_completion_tokens da OpenAI."
+  "Which key carries the cap for this Copilot model. Leave the default unless the model rejects max_tokens; Copilot's GPT-5-era models follow OpenAI's max_completion_tokens rule.": "Qual chave carrega o limite para este modelo do Copilot. Deixe o padrão a menos que o modelo rejeite max_tokens; os modelos GPT-5 do Copilot seguem a regra max_completion_tokens da OpenAI.",
+  "Prices match GitHub's published rates for {model}.": "Os preços correspondem às tarifas publicadas pelo GitHub para {model}.",
+  "Prices differ from GitHub's published rates for {model}.": "Os preços diferem das tarifas publicadas pelo GitHub para {model}."
 }

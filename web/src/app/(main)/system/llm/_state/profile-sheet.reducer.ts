@@ -1,5 +1,6 @@
 import type { LLMModelLimits, LLMProfile, LLMRetryOverride } from "@/lib/types";
 
+import { copilotPriceFor, copilotPriceStrings } from "./copilot-pricing";
 import { type ModelPreset, modelLimitsFor } from "./model-catalog";
 
 export function profileTimeoutInput(profile: Partial<LLMProfile> | null): string {
@@ -48,6 +49,12 @@ export type ProfileForm = {
   /** One-time handle from a completed GitHub device-flow login; sent with the
    * save and exchanged server-side for the token. Never persisted or stored. */
   copilotLoginId: string;
+  /**
+   * The Copilot model whose published price row the four values currently
+   * equal, or "" for a hand-entered price. Kept as explicit state, not
+   * re-derived, so it survives a model field being cleared while it is edited.
+   */
+  pricesSource: string;
   rps: string;
   rpm: string;
   /** Context window (K tokens); 0 = default 200K. */
@@ -106,6 +113,8 @@ export type ProfileSheetAction =
       type: "formFieldChanged";
       patch: Partial<Omit<ProfileForm, "customHeaders" | "clearCustomHeaders">>;
     }
+  /** Applies a published Copilot price row and remembers it as the source. */
+  | { type: "copilotPricesFilled"; model: string; prices: ProfileForm["prices"] }
   /** Typing new headers cancels "clear saved headers". */
   | { type: "customHeadersChanged"; customHeaders: string }
   /** Ticking "clear saved headers" empties the typed headers. */
@@ -120,6 +129,22 @@ export type ProfileSheetAction =
 
 const CLOSED_PICKER: ModelPicker = { items: [], open: false, query: "" };
 
+// Copilot prices are per model, so a model change can leave the profile billing
+// at the previous model's rates (the catalogue spans more than 50x). The preset
+// follows the model only while pricesSource still names the model whose row the
+// values equal; a hand-entered or discounted price has no source and is never
+// overwritten. Following an explicit source rather than re-deriving it from the
+// values keeps the chain intact while the model field is cleared and retyped.
+function repricedAfterModelChange(
+  prev: ProfileForm,
+  nextModel: string,
+  nextFormat: ProfileFormat,
+): ProfileForm["prices"] | undefined {
+  if (nextFormat !== "copilot" || !prev.pricesSource || prev.pricesSource === nextModel) return undefined;
+  const next = copilotPriceFor(nextModel);
+  return next ? copilotPriceStrings(next) : undefined;
+}
+
 export function createProfileSheetState(form: ProfileForm, keyHint: string): ProfileSheetState {
   return { form, keyHint, models: CLOSED_PICKER };
 }
@@ -131,6 +156,13 @@ export function profileSheetReducer(state: ProfileSheetState, action: ProfileShe
     case "formFieldChanged": {
       const { patch } = action;
       const form = { ...state.form, ...patch };
+      const repriced = repricedAfterModelChange(state.form, form.model, form.format);
+      if (repriced) {
+        form.prices = repriced;
+        form.pricesSource = form.model.trim();
+      }
+      // Editing a price by hand detaches it from the published row.
+      if (patch.prices !== undefined) form.pricesSource = "";
       if (patch.cw !== undefined) form.contextMode = "manual";
       if (form.model !== state.form.model) form.catalogFormat = undefined;
       if (form.contextMode === "catalog" && (form.model !== state.form.model || form.format !== state.form.format)) {
@@ -145,6 +177,11 @@ export function profileSheetReducer(state: ProfileSheetState, action: ProfileShe
       if (routeChanged || form.model !== state.form.model) form.limits = modelLimitsFor(models.limits, form.model);
       return { ...state, form, models };
     }
+    case "copilotPricesFilled":
+      return {
+        ...state,
+        form: { ...state.form, prices: action.prices, pricesSource: action.model.trim() },
+      };
     case "customHeadersChanged":
       return { ...state, form: { ...state.form, customHeaders: action.customHeaders, clearCustomHeaders: false } };
     case "clearCustomHeadersChanged": {
@@ -183,12 +220,14 @@ export function profileSheetReducer(state: ProfileSheetState, action: ProfileShe
       const compatible = format === "compatible";
       const defaultMode = separateDeployment ? "detect" : "catalog";
       const models = setFormat ? CLOSED_PICKER : state.models;
+      const repriced = repricedAfterModelChange(form, id, setFormat ? (compatible ? "openai" : format) : form.format);
       return {
         ...state,
         form: {
           ...form,
           model: id,
           catalogFormat: format,
+          ...(repriced && { prices: repriced, pricesSource: id.trim() }),
           ...(setFormat && { format: compatible ? "openai" : format, compatPreset: compatible }),
           contextMode: form.contextMode === "manual" ? "manual" : defaultMode,
           limits: modelLimitsFor(models.limits, id),
@@ -199,11 +238,13 @@ export function profileSheetReducer(state: ProfileSheetState, action: ProfileShe
     case "modelPicked": {
       const changed = state.form.model !== action.model;
       const contextMode = changed && state.form.contextMode === "catalog" ? "detect" : state.form.contextMode;
+      const repriced = repricedAfterModelChange(state.form, action.model, state.form.format);
       return {
         ...state,
         form: {
           ...state.form,
           model: action.model,
+          ...(repriced && { prices: repriced, pricesSource: action.model.trim() }),
           contextMode,
           catalogFormat: changed ? undefined : state.form.catalogFormat,
           limits: modelLimitsFor(state.models.limits, action.model),

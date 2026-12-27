@@ -51,7 +51,7 @@ import { ModelCatalog, ProfileWindowHint } from "./_components/model-catalog";
 import { ProfileRetryFields, RetryPolicyPanel, ZERO_OVERRIDE } from "./_components/retry";
 import { initialLLMPageState, llmPageReducer } from "./_state/llm-page.reducer";
 import { catalogNeedsBaseUrl, profileWindow, suggestedBaseUrlFor } from "./_state/model-catalog";
-import { copilotPriceFor } from "./_state/copilot-pricing";
+import { copilotPriceFor, copilotPriceStrings, copilotPricesMatch } from "./_state/copilot-pricing";
 import {
   createProfileSheetState,
   type ProfileForm,
@@ -362,6 +362,13 @@ function PoolSheet({
 // ─────────────────────────────────────────────────────────────────────────────
 
 function profileFormOf(profile: LLMProfile | null): ProfileForm {
+  const prices = {
+    input: String(profile?.price_input_per_m ?? 0),
+    output: String(profile?.price_output_per_m ?? 0),
+    cacheRead: String(profile?.price_cache_read_per_m ?? 0),
+    cacheWrite: String(profile?.price_cache_write_per_m ?? 0),
+  };
+  const published = profile?.format === "copilot" ? copilotPriceFor(profile.model) : undefined;
   return {
     name: profile?.name ?? "",
     format:
@@ -379,16 +386,14 @@ function profileFormOf(profile: LLMProfile | null): ProfileForm {
     proxy: profile?.proxy ?? "",
     apiKey: "",
     copilotLoginId: "",
+    // A saved profile whose prices still equal its model's published row keeps
+    // following the model; a discounted or custom price has no source.
+    pricesSource: published && copilotPricesMatch(prices, published) ? (profile?.model ?? "").trim() : "",
     rps: String(profile?.rate_per_second ?? 0),
     rpm: String(profile?.rate_per_minute ?? 0),
     cw: String(profile?.context_window_k ?? 0),
     contextMode: profile ? "manual" : "detect",
-    prices: {
-      input: String(profile?.price_input_per_m ?? 0),
-      output: String(profile?.price_output_per_m ?? 0),
-      cacheRead: String(profile?.price_cache_read_per_m ?? 0),
-      cacheWrite: String(profile?.price_cache_write_per_m ?? 0),
-    },
+    prices,
     thinkingType: fromStore(profile?.thinking_type),
     effort: fromStore(profile?.reasoning_effort),
     priority: String(profile?.priority ?? 0),
@@ -657,6 +662,9 @@ function ProfileSheet({
   const { cw } = windowInfo;
   const needsBaseUrl = compatPreset || catalogNeedsBaseUrl(form);
   const missingBaseUrl = openAICompatiblePresetMissingBaseURL(needsBaseUrl, baseUrl);
+  // Does the profile still bill at GitHub's published Copilot rate for this model?
+  const copilotPrice = format === "copilot" ? copilotPriceFor(model) : undefined;
+  const copilotPricesAligned = copilotPrice ? copilotPricesMatch(prices, copilotPrice) : false;
 
   const setField = (patch: Partial<Omit<ProfileForm, "customHeaders" | "clearCustomHeaders">>) =>
     dispatch({ type: "formFieldChanged", patch });
@@ -682,16 +690,8 @@ function ProfileSheet({
       toast.error(t("No published Copilot price for this model; enter the four prices manually."));
       return;
     }
-    setField({
-      prices: {
-        input: String(price.input),
-        output: String(price.output),
-        cacheRead: String(price.cachedInput),
-        cacheWrite: String(price.cacheWrite),
-      },
-    });
-    toast.success(t("Filled from GitHub's Copilot price list ({model}).", { model: price.label }));
-  }
+    dispatch({ type: "copilotPricesFilled", model, prices: copilotPriceStrings(price) });
+    toast.success(t("Filled from GitHub's Copilot price list ({model}).", { model: price.label }));  }
 
   // Editing reloads the saved profile; creating resumes the unfinished draft.
   React.useEffect(() => {
@@ -1184,15 +1184,28 @@ function ProfileSheet({
           </p>
 
           {format === "copilot" && (
-            <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-dashed p-3">
-              <p className="max-w-md text-muted-foreground text-xs leading-relaxed">
-                {t(
-                  "Copilot bills each call per token in AI credits (1 credit = $0.01). Filling these four prices from GitHub's published Copilot list makes the Costs view match your Copilot bill.",
-                )}
-              </p>
-              <Button type="button" variant="outline" size="sm" onClick={fillCopilotPrices}>
-                {t("Use Copilot list prices")}
-              </Button>
+            <div className="grid gap-2 rounded-lg border border-dashed p-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <p className="max-w-md text-muted-foreground text-xs leading-relaxed">
+                  {t(
+                    "Copilot bills each call per token in AI credits (1 credit = $0.01). Filling these four prices from GitHub's published Copilot list makes the Costs view match your Copilot bill.",
+                  )}
+                </p>
+                <Button type="button" variant="outline" size="sm" onClick={fillCopilotPrices}>
+                  {t("Use Copilot list prices")}
+                </Button>
+              </div>
+              {copilotPrice ? (
+                <p className={copilotPricesAligned ? "text-muted-foreground text-xs" : "text-amber-500 text-xs"}>
+                  {copilotPricesAligned
+                    ? t("Prices match GitHub's published rates for {model}.", { model: copilotPrice.label })
+                    : t("Prices differ from GitHub's published rates for {model}.", { model: copilotPrice.label })}
+                </p>
+              ) : (
+                <p className="text-muted-foreground text-xs">
+                  {t("No published Copilot price for this model; enter the four prices manually.")}
+                </p>
+              )}
             </div>
           )}
 

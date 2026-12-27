@@ -3190,5 +3190,7 @@
   "No published Copilot price for this model; enter the four prices manually.": "Bu model için yayımlanmış Copilot fiyatı yok; dört fiyatı elle girin.",
   "Filled from GitHub's Copilot price list ({model}).": "GitHub Copilot fiyat listesinden dolduruldu ({model}).",
   "Use Copilot list prices": "Copilot liste fiyatlarını kullan",
-  "Which key carries the cap for this Copilot model. Leave the default unless the model rejects max_tokens; Copilot's GPT-5-era models follow OpenAI's max_completion_tokens rule.": "Bu Copilot modelinde sınırı hangi anahtar taşır. Model max_tokens'i reddetmiyorsa varsayılanı bırakın; Copilot'un GPT-5 dönemi modelleri OpenAI'nin max_completion_tokens kuralını izler."
+  "Which key carries the cap for this Copilot model. Leave the default unless the model rejects max_tokens; Copilot's GPT-5-era models follow OpenAI's max_completion_tokens rule.": "Bu Copilot modelinde sınırı hangi anahtar taşır. Model max_tokens'i reddetmiyorsa varsayılanı bırakın; Copilot'un GPT-5 dönemi modelleri OpenAI'nin max_completion_tokens kuralını izler.",
+  "Prices match GitHub's published rates for {model}.": "Fiyatlar GitHub'ın {model} için yayımladığı tarifelerle eşleşiyor.",
+  "Prices differ from GitHub's published rates for {model}.": "Fiyatlar GitHub'ın {model} için yayımladığı tarifelerden farklı."
 }

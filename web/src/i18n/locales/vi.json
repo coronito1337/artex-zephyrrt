@@ -3190,5 +3190,7 @@
   "No published Copilot price for this model; enter the four prices manually.": "Không có giá Copilot được công bố cho mô hình này; hãy nhập thủ công bốn mức giá.",
   "Filled from GitHub's Copilot price list ({model}).": "Đã điền từ danh sách giá Copilot của GitHub ({model}).",
   "Use Copilot list prices": "Dùng giá niêm yết Copilot",
-  "Which key carries the cap for this Copilot model. Leave the default unless the model rejects max_tokens; Copilot's GPT-5-era models follow OpenAI's max_completion_tokens rule.": "Khóa nào mang giới hạn cho mô hình Copilot này. Giữ mặc định trừ khi mô hình từ chối max_tokens; các mô hình thời GPT-5 của Copilot theo quy tắc max_completion_tokens của OpenAI."
+  "Which key carries the cap for this Copilot model. Leave the default unless the model rejects max_tokens; Copilot's GPT-5-era models follow OpenAI's max_completion_tokens rule.": "Khóa nào mang giới hạn cho mô hình Copilot này. Giữ mặc định trừ khi mô hình từ chối max_tokens; các mô hình thời GPT-5 của Copilot theo quy tắc max_completion_tokens của OpenAI.",
+  "Prices match GitHub's published rates for {model}.": "Giá khớp với biểu giá GitHub công bố cho {model}.",
+  "Prices differ from GitHub's published rates for {model}.": "Giá khác với biểu giá GitHub công bố cho {model}."
 }

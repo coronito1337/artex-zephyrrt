@@ -291,3 +291,85 @@ test("affinity requires opt-in for new and legacy profiles and preserves explici
     { sessionHeaderMode: "auto", sessionRecoveryMode: "auto", promptCacheKeyMode: "auto" },
   );
 });
+
+// ── GitHub Copilot prices follow the model ──
+// Copilot rates are per model and the catalogue spans more than 50x, so a model
+// change that keeps the previous model's rates silences a real mispricing. The
+// preset follows the model only while the four values still equal the old
+// model's published row.
+const copilotForm = {
+  ...form,
+  format: "copilot",
+  model: "gpt-6.2-sol",
+  compatPreset: false,
+  prices: { input: "2", output: "10", cacheRead: "0.1", cacheWrite: "2.5" },
+  pricesSource: "gpt-6.2-sol",
+};
+
+test("a picked Copilot model carries the published preset to the new model", () => {
+  const state = createProfileSheetState(copilotForm, "");
+  const next = profileSheetReducer(state, { type: "modelPicked", model: "claude-opus-5.5" });
+  assert.equal(next.form.model, "claude-opus-5.5");
+  assert.deepEqual(next.form.prices, { input: "4", output: "20", cacheRead: "0.2", cacheWrite: "5" });
+  assert.equal(next.form.pricesSource, "claude-opus-5.5");
+});
+
+test("a pasted Copilot model re-prices like a picked one", () => {
+  const state = createProfileSheetState(copilotForm, "");
+  const next = profileSheetReducer(state, { type: "formFieldChanged", patch: { model: "gpt-6.3-astra" } });
+  assert.deepEqual(next.form.prices, { input: "8", output: "40", cacheRead: "0.4", cacheWrite: "10" });
+});
+
+test("the preset source survives clearing the model field while editing", () => {
+  const state = createProfileSheetState(copilotForm, "");
+  const next = reduce(
+    [
+      { type: "formFieldChanged", patch: { model: "" } },
+      { type: "formFieldChanged", patch: { model: "claude-opus-5.5" } },
+    ],
+    state,
+  );
+  assert.deepEqual(next.form.prices, { input: "4", output: "20", cacheRead: "0.2", cacheWrite: "5" });
+  assert.equal(next.form.pricesSource, "claude-opus-5.5");
+});
+
+test("hand-entered Copilot prices survive a model change and lose their source", () => {
+  const custom = { input: "1.5", output: "6", cacheRead: "0.1", cacheWrite: "2" };
+  const state = createProfileSheetState({ ...copilotForm, prices: custom, pricesSource: "" }, "");
+  const next = reduce(
+    [
+      { type: "formFieldChanged", patch: { prices: { ...custom, output: "7" } } },
+      { type: "modelPicked", model: "gpt-6.3-astra" },
+    ],
+    state,
+  );
+  assert.equal(next.form.model, "gpt-6.3-astra");
+  assert.equal(next.form.prices.output, "7");
+  assert.equal(next.form.pricesSource, "");
+});
+
+test("applying the preset records which model the values came from", () => {
+  const state = createProfileSheetState({ ...copilotForm, pricesSource: "" }, "");
+  const next = profileSheetReducer(state, {
+    type: "copilotPricesFilled",
+    model: "gpt-6.3-astra",
+    prices: { input: "8", output: "40", cacheRead: "0.4", cacheWrite: "10" },
+  });
+  assert.deepEqual(next.form.prices, { input: "8", output: "40", cacheRead: "0.4", cacheWrite: "10" });
+  assert.equal(next.form.pricesSource, "gpt-6.3-astra");
+});
+
+test("a model outside GitHub's table keeps the preset rather than inventing a price", () => {
+  const state = createProfileSheetState(copilotForm, "");
+  const next = profileSheetReducer(state, { type: "modelPicked", model: "some-private-model" });
+  assert.deepEqual(next.form.prices, copilotForm.prices);
+});
+
+test("switching format into Copilot never rewrites existing prices", () => {
+  const state = createProfileSheetState({ ...copilotForm, format: "openai", pricesSource: "" }, "");
+  const next = profileSheetReducer(state, {
+    type: "formFieldChanged",
+    patch: { format: "copilot", model: "gpt-6.3-astra" },
+  });
+  assert.deepEqual(next.form.prices, copilotForm.prices);
+});

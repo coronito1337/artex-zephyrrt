@@ -1,4 +1,4 @@
-import { COPILOT_PRICES, COPILOT_USD_PER_CREDIT, copilotPriceFor, copilotPriceKey, usdToCopilotCredits } from "./copilot-pricing.ts";
+import { COPILOT_PRICES, COPILOT_USD_PER_CREDIT, copilotPriceFor, copilotPriceKey, copilotPriceStrings, copilotPricesMatch, usdToCopilotCredits } from "./copilot-pricing.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -42,4 +42,17 @@ test("credits convert at GitHub's 1 credit = $0.01", () => {
   assert.equal(usdToCopilotCredits(1), 100);
   assert.equal(usdToCopilotCredits(0.37), 37);
   assert.equal(usdToCopilotCredits(0), 0);
+});
+
+test("price fields follow the published row, and the fingerprint only matches it", () => {
+  const sol = copilotPriceFor("gpt-6.2-sol");
+  assert.ok(sol);
+  const fields = copilotPriceStrings(sol);
+  assert.deepEqual(fields, { input: "2", output: "10", cacheRead: "0.1", cacheWrite: "2.5" });
+  assert.equal(copilotPricesMatch(fields, sol), true);
+  // Another model's row is a different fingerprint.
+  assert.equal(copilotPricesMatch(fields, copilotPriceFor("gpt-6.3-astra")), false);
+  // A near-miss (a custom or discounted price) is not the published value.
+  assert.equal(copilotPricesMatch({ ...fields, output: "10.01" }, sol), false);
+  assert.equal(copilotPricesMatch({ ...fields, cacheWrite: "" }, sol), false);
 });
