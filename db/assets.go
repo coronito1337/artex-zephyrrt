@@ -1456,7 +1456,9 @@ FROM assets a JOIN other_assets o ON o.id=a.id`, taskID, explorationID)
 	return out, nil
 }
 
-const assetSelectCols = `SELECT id, type, project_id, array_to_json(task_ids)::text,
+const assetSelectCols = `SELECT id, type, project_id,
+       (SELECT p.company_id FROM projects p WHERE p.id = assets.project_id),
+       array_to_json(task_ids)::text,
        COALESCE(domain,''), COALESCE(root_domain,''), COALESCE(ip,''),
        COALESCE(c_segment::text,''), port,
        COALESCE(icp,''), array_to_json(bound_domains)::text, array_to_json(open_ports)::text, COALESCE(record_type,''),
@@ -1591,9 +1593,9 @@ func scanAssets(rows *sql.Rows) ([]*Asset, error) {
 		var taskIDsRaw, boundDomainsRaw, openPortsRaw, recordValueRaw, techsRaw, authRaw, paramsRaw, extraRaw []byte
 		var port, statusCode sql.NullInt64
 		var contentLength sql.NullInt64
-		var projectID sql.NullInt64
+		var projectID, companyID sql.NullInt64
 		if err := rows.Scan(
-			&a.ID, &a.Type, &projectID, &taskIDsRaw,
+			&a.ID, &a.Type, &projectID, &companyID, &taskIDsRaw,
 			&a.Domain, &a.RootDomain, &a.IP, &a.CSegment, &port,
 			&a.ICP, &boundDomainsRaw, &openPortsRaw, &a.RecordType,
 			&recordValueRaw, &a.BundleID, &a.AppName,
@@ -1608,6 +1610,10 @@ func scanAssets(rows *sql.Rows) ([]*Asset, error) {
 		if projectID.Valid {
 			pid := projectID.Int64
 			a.ProjectID = &pid
+		}
+		if companyID.Valid {
+			cid := companyID.Int64
+			a.CompanyID = &cid
 		}
 		if port.Valid {
 			p := int(port.Int64)

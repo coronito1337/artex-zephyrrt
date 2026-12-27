@@ -200,12 +200,20 @@ VALUES ($1,$2,$3,'grey_box','testing') RETURNING id`, company, name, slug).Scan(
 	}); err != nil {
 		t.Fatal(err)
 	}
+	var denyStored bool
+	if err := d.QueryRow(`SELECT EXISTS(SELECT 1 FROM project_scope WHERE project_id=$1 AND effect='deny' AND net=$2::cidr)`,
+		projectA, ip+"/32").Scan(&denyStored); err != nil {
+		t.Fatal(err)
+	}
+	if !denyStored {
+		t.Fatal("project deny rule was not stored: allow and deny for the same value must coexist")
+	}
 	grantsA, err = d.TaskEgressGrants(taskA.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, g := range grantsA {
-		if g.Kind == "cidr" && g.Value == ip {
+		if g.Kind == "cidr" && (g.Value == ip || g.Value == ip+"/32") {
 			t.Fatalf("project A deny did not remove the covered allow: %+v", grantsA)
 		}
 	}
