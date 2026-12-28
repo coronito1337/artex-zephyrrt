@@ -322,9 +322,9 @@ Screenshots use synthetic demo engagements and mailboxes, not live client or pro
 | :---: | :---: |
 | ![Pentest mailboxes](screenshots/mailboxes.png) | ![Bounty mailboxes](screenshots/bounty-mailboxes.png) |
 
-| Bounty workspace | Task execution: sessions and tool calls |
+| Bounty workspace | Task sessions and worker activity |
 | :---: | :---: |
-| ![Bounty workspace](screenshots/bounty.png) | ![Execution](screenshots/sessions.png) |
+| ![Bounty workspace](screenshots/bounty.png) | ![Task sessions](screenshots/sessions.png) |
 
 | Exploration graph | Asset coverage graph |
 | :---: | :---: |
@@ -334,9 +334,9 @@ Screenshots use synthetic demo engagements and mailboxes, not live client or pro
 | :---: | :---: |
 | ![Traffic](screenshots/traffic.png) | ![Chat](screenshots/chat.png) |
 
-| Interception approvals | |
+| Interception approvals and approval records | |
 | :---: | :---: |
-| ![Interception](screenshots/intercept.png) | |
+| ![Approval records](screenshots/intercept.png) | |
 
 <details>
 <summary>More screenshots (assets, agents, logs)</summary>
