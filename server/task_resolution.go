@@ -44,28 +44,31 @@ func (s *Server) resolutionFromProfile(p *db.LLMProfile, source string) taskLLMR
 
 // resolveTaskRoleLLM mirrors taskLLMRuntime.currentFor without creating a provider:
 // role Agent binding -> explicit task chain -> active/global environment config.
+// A Bounty run with an explicit chain uses that chain for every role.
 // Database failures are returned rather than represented as an unavailable model.
 func (s *Server) resolveTaskRoleLLM(t *Task, agentKey string) (taskLLMResolution, error) {
 	if s == nil || s.m == nil || s.m.pg == nil {
 		return taskLLMResolution{}, fmt.Errorf("database unavailable")
 	}
-	a, err := s.m.pg.GetAgentByKey(agentKey)
-	if err != nil {
-		return taskLLMResolution{}, fmt.Errorf("load agent %q: %w", agentKey, err)
-	}
-	if a != nil && a.LLMProfileID != nil {
-		p, err := s.m.pg.ProfileByID(*a.LLMProfileID)
+	state := t.llmStateSnapshot()
+	if !bountyRunProfileOverridesBinding(t.TaskMode, state.ProfileIDs) {
+		a, err := s.m.pg.GetAgentByKey(agentKey)
 		if err != nil {
-			return taskLLMResolution{}, fmt.Errorf("load agent LLM profile: %w", err)
+			return taskLLMResolution{}, fmt.Errorf("load agent %q: %w", agentKey, err)
 		}
-		if p != nil {
-			resolved := s.resolutionFromProfile(p, "agent_binding")
-			if resolved.Available {
-				return resolved, nil
+		if a != nil && a.LLMProfileID != nil {
+			p, err := s.m.pg.ProfileByID(*a.LLMProfileID)
+			if err != nil {
+				return taskLLMResolution{}, fmt.Errorf("load agent LLM profile: %w", err)
+			}
+			if p != nil {
+				resolved := s.resolutionFromProfile(p, "agent_binding")
+				if resolved.Available {
+					return resolved, nil
+				}
 			}
 		}
 	}
-	state := t.llmStateSnapshot()
 	if len(state.ProfileIDs) > 0 {
 		if state.ActiveID == nil {
 			return taskLLMResolution{Source: "task_chain", Reason: "task LLM profile chain quota exhausted"}, nil

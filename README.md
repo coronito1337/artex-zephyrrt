@@ -177,6 +177,10 @@ docker compose logs artex | grep "Setup token"
   decides target selection, hypothesis validation, duplicate checks, report drafting and
   timeboxing. It ships with web search enabled and a 3600-second run budget. Program runs still get
   the code-owned Bounty guidance block.
+- **The run can choose one model for every agent.** The start form can pin an LLM profile. On a
+  Bounty run, that profile applies to the planner, workers, goal decomposer and reporter even when
+  those agents have their own global bindings. Without a pin, the normal agent binding → task chain
+  → global precedence applies.
 - **Approvals can be automatic.** The program's **Auto-accept approvals (new runs)** flag and the
   per-run start checkbox select the existing Turbo mode. Each run row also has an **Auto-accept**
   switch that can be changed while the run is live. Block rules, deny rules, persistent changes and

@@ -109,6 +109,10 @@ export default function BountyProgramPage() {
   const [goal, setGoal] = React.useState("");
   const [runName, setRunName] = React.useState("");
   const [timeoutSec, setTimeoutSec] = React.useState("3600");
+  const [llmProfileID, setLlmProfileID] = React.useState("");
+  const [profiles, setProfiles] = React.useState<
+    Array<{ id: string; name: string; model: string; is_default?: boolean }>
+  >([]);
   const [autoAcceptRun, setAutoAcceptRun] = React.useState(false);
   const [turboBusy, setTurboBusy] = React.useState<string | null>(null);
 
@@ -177,6 +181,16 @@ export default function BountyProgramPage() {
   React.useEffect(() => {
     if (Number.isFinite(id) && id > 0) void loadAll();
   }, [id, loadAll]);
+
+  React.useEffect(() => {
+    void bountyApi<{ profiles?: Array<{ id: string; name: string; model: string; is_default?: boolean }> }>(
+      "/llm/profiles",
+    )
+      .then((r) => setProfiles(r.profiles ?? []))
+      .catch(() => {
+        // Optional: without profiles the run follows the global or agent bindings.
+      });
+  }, []);
 
   const savePolicy = async () => {
     if (!program) return;
@@ -291,6 +305,7 @@ export default function BountyProgramPage() {
           seed_first_intent: true,
           plan_quiet_mode: true,
           turbo: autoAcceptRun,
+          ...(llmProfileID ? { llm_profile_id: Number(llmProfileID) } : {}),
         }),
       });
       setGoal("");
@@ -765,6 +780,16 @@ export default function BountyProgramPage() {
                 <Field label="Timeout (seconds)">
                   <Input value={timeoutSec} onChange={(e) => setTimeoutSec(e.target.value)} inputMode="numeric" />
                 </Field>
+                <Field label="LLM profile">
+                  <NativeSelect value={llmProfileID} onChange={(e) => setLlmProfileID(e.target.value)}>
+                    <NativeSelectOption value="">Follow global / agent bindings</NativeSelectOption>
+                    {profiles.map((p) => (
+                      <NativeSelectOption key={p.id} value={p.id}>
+                        {p.name} ({p.model}){p.is_default ? " · default" : ""}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                </Field>
                 <div className="flex flex-col justify-end gap-1 sm:col-span-4">
                   <label htmlFor="bounty-run-auto-accept" className="flex cursor-pointer items-center gap-2 text-xs">
                     <Checkbox
@@ -777,6 +802,10 @@ export default function BountyProgramPage() {
                   <p className="text-muted-foreground text-xs">
                     Defaults to this program's flag. Block rules, deny rules and human-only approvals still wait for an
                     operator.
+                  </p>
+                  <p className="text-muted-foreground text-xs">
+                    A selected LLM profile runs the planner, workers, goal decomposer and reporter for this Bounty run,
+                    even if those agents have their own global bindings.
                   </p>
                 </div>
                 <div className="flex items-end">
