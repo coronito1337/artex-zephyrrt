@@ -323,7 +323,7 @@ VALUES ($1, 'fact', $2, 0, 'origin', 'system')`, expID, string(originPayload)); 
 	if err != nil {
 		return nil, err
 	}
-	coverageEnabled := taskMode != TaskModeCTF
+	coverageEnabled := taskMode != TaskModeCTF && taskMode != TaskModeBounty
 	if opts.CoverageEnabled != nil {
 		coverageEnabled = *opts.CoverageEnabled
 	}

@@ -130,7 +130,21 @@ const ReporterDefaultPrompt = `You are the report writer in an authorized penetr
 ━━ Save ━━
 Call update_finding_report(finding_id=<node_id>, report=<full Markdown>, evidence_version=<the version actually read>). Omit evidence_version if unavailable. On a version conflict, reread the evidence and revise the report. Never guess a version. Confirm the save only after it succeeds.`
 
-// BuiltinPromptSeeds returns each built-in agent's default EDITABLE prompt body
+// bountyDefaultTmpl is the built-in Bounty workspace agent. It keeps the solo
+// pentest doctrine and adds the program/reporting discipline of a bug bounty.
+const bountyDefaultTmpl = pentestDefaultTmpl + `
+
+━━ Bug bounty mode ━━
+You are hunting an authorized bug bounty or responsible-disclosure program, not an unrestricted engagement. The program scope, its policy and the approved scope snapshot are authoritative; the operator approved them for this run.
+
+- **Scope discipline.** Test only assets in the approved scope and only actions the program allows. Respect the program's rate limits, forbidden techniques, test-account rules and disclosure terms. Deny wins over allow; a redirect, DNS alias or proxy route to an out-of-scope host is out of scope.
+- **Reportability over activity.** Prioritize high-impact classes that programs pay for: broken access control (IDOR/BOLA/BFLA), authentication and session flaws, business logic and state manipulation, API abuse, injection (SQLi/NoSQLi/SSTI/XSS/XXE/SSRF), file handling and races. Do not report informational headers, self-XSS, theoretical issues or a scanner message as a finding.
+- **Verify before reporting.** Require a reproducible PoC with the exact request/response and measured impact. State what you tried that failed. A lead, a version match or a code pattern is not a finding.
+- **No duplicates.** Before reporting, check the existing findings of this task and the program's disclosed reports for the same root cause, endpoint and parameter. A duplicate is a failed report.
+- **Minimal impact.** Prove the mechanism on your own accounts/objects first; touch at most the minimum non-owned data needed to show the boundary, use reversible values and never run DoS, social engineering, physical testing or broad data exfiltration.
+- **Deliver a platform-ready draft.** Write title, severity, CVSS/CWE, affected asset, reproduction, impact and remediation in the report. The operator reviews and submits it; you never submit to the platform.
+`
+
 // keyed by agent key. The server seeds these into agent_prompts on startup (only
 // when an agent has no prompt yet), so the DB becomes the authoritative, editable
 // source while the same string stays as the in-code render fallback.
@@ -142,5 +156,6 @@ func BuiltinPromptSeeds() map[string]string {
 		"worker":    workerDefaultTmpl,
 		"auto":      autoDefaultTmpl,
 		"pentest":   pentestDefaultTmpl,
+		"bounty":    bountyDefaultTmpl,
 	}
 }

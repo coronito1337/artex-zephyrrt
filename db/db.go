@@ -709,6 +709,10 @@ var builtinAgents = []builtinAgent{
 	// full pentest chain alone from recon to wrap-up, planning, executing and
 	// verifying by itself. Interactive shell is on by default.
 	{"pentest", "Penetration Testing", "assistant", "Solo pentest agent: single-handedly walks the full chain from recon → attack surface → deep exploitation → verification → wrap-up, with its own planning, execution, and adversarial verification.", nil, true, intp(0)},
+	// Bounty: built-in "solo bug bounty" agent. Driven from the Bounty workspace
+	// or the chat page; it keeps the solo pentest chain and adds program scope,
+	// policy, duplicate and platform-report discipline.
+	{"bounty", "Bug Bounty Hunter", "assistant", "Solo bug bounty hunter: scope and policy discipline, high-impact triage, reproducible evidence without duplicates, and a platform-ready report draft.", nil, true, intp(0)},
 }
 
 // seedBuiltins inserts the fixed built-in agents and their variable catalog (idempotent).
@@ -872,15 +876,18 @@ ON CONFLICT DO NOTHING`, r.kind, r.pattern, r.note); err != nil {
 // android-surface / android-device already established. finding-evidence is
 // the one exception that reaches beyond those two — see its own comment below.
 var builtinSkillVisibility = map[string][]string{
-	"api-recon":       {"pentest", "worker"},
-	"android-surface": {"pentest", "worker"},
-	"android-device":  {"pentest", "worker"},
-	"greybox-source":  {"pentest", "worker"},
-	"ai-app-security": {"pentest", "worker"},
-	"api-security":    {"pentest", "worker"},
-	"bbot-recon":      {"pentest", "worker"},
-	"codeaudit":       {"pentest", "worker"},
-	"edr-bypass-re":   {"pentest", "worker"},
+	"bugbounty-hunter":    {"bounty", "pentest", "worker", "planner"},
+	"bounty-scope-policy": {"bounty", "worker", "planner"},
+	"bounty-reporting":    {"bounty", "worker", "planner"},
+	"api-recon":           {"pentest", "worker"},
+	"android-surface":     {"pentest", "worker"},
+	"android-device":      {"pentest", "worker"},
+	"greybox-source":      {"pentest", "worker"},
+	"ai-app-security":     {"pentest", "worker"},
+	"api-security":        {"pentest", "worker"},
+	"bbot-recon":          {"pentest", "worker"},
+	"codeaudit":           {"pentest", "worker"},
+	"edr-bypass-re":       {"pentest", "worker"},
 	// finding-evidence also goes to planner and mainagent: planner is the one
 	// that judges whether a goal is already covered before adding more intents,
 	// and mainagent is the human-machine interface that reports progress/findings
@@ -896,6 +903,16 @@ var builtinSkillVisibility = map[string][]string{
 	"patch-diff":              {"pentest", "worker"},
 	"rea":                     {"pentest", "worker"},
 	"third-party-code-review": {"pentest", "worker"},
+}
+
+// bountySkillExtras gives the Bounty agent the pentest knowledge it needs
+// without exposing unrelated infrastructure skills.
+var bountySkillExtras = []string{
+	"pentest-web-methodology", "web-payloads-advanced", "web-exploitation",
+	"api-recon", "api-security", "owasp-top10-2025", "common-vulnerabilities",
+	"vulnerability-playbooks", "finding-evidence", "mobile-security-playbooks",
+	"oob-blind-testing", "decoy-honeypot-detection", "bbot-recon",
+	"nuclei-scan", "recon-oneliners", "black-box-engagement", "ai-app-security",
 }
 
 // seedBuiltinSkillVisibility binds the shipped built-in skills to their default
@@ -916,6 +933,14 @@ SELECT id, $2, true FROM agents WHERE key=$1
 ON CONFLICT (agent_id, skill_name) DO NOTHING`, key, skillName); err != nil {
 				return fmt.Errorf("skill %s → agent %s: %w", skillName, key, err)
 			}
+		}
+	}
+	for _, skillName := range bountySkillExtras {
+		if _, err := d.Exec(`
+INSERT INTO agent_skill_visibility(agent_id, skill_name, enabled)
+SELECT id, $1, true FROM agents WHERE key='bounty'
+ON CONFLICT (agent_id, skill_name) DO NOTHING`, skillName); err != nil {
+			return fmt.Errorf("skill %s → bounty: %w", skillName, err)
 		}
 	}
 	return nil

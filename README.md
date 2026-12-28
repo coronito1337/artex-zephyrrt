@@ -28,6 +28,9 @@ OOB and reverse-shell control, a loot inventory and a USD cost view.
 - **It explores, it doesn't chat.** Goal decomposition, intent dispatch, worker execution and
   write-back form a closed loop that keeps advancing until the goal is proven.
 - **Company → projects.** A company groups pentests; each project is one isolated engagement.
+- **Bounty workspace.** HackerOne and Bugcrowd programs keep versioned scope and policy
+  snapshots, per-user platform tokens, bounty runs and platform-ready report drafts, separate
+  from the pentest Projects, Tasks and Findings views. See [docs/bounty.md](docs/bounty.md).
 - **Project-scoped everything.** URLs, IPs, domains, credentials, OOB data, findings and loot
   stay inside the project, never shared across projects under the same company.
 - **Onboarding from documents.** A new project can take a folder of engagement files, extract text

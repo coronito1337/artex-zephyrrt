@@ -1487,6 +1487,7 @@ func (e *Engine) plannerGateContext(ctx context.Context, t *Task, wait time.Dura
 	if t.ctf() {
 		ctx = agent.WithCTFMode(ctx)
 	}
+	ctx = e.withBountyMode(ctx, t)
 	if sg := e.statefulGuardForTask(t); sg != nil {
 		ctx = intercept.WithStatefulGuard(ctx, sg)
 	}
@@ -2316,6 +2317,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	if t.ctf() {
 		workCtx = agent.WithCTFMode(workCtx)
 	}
+	workCtx = e.withBountyMode(workCtx, t)
 	if sg := e.statefulGuardForTask(t); sg != nil {
 		workCtx = intercept.WithStatefulGuard(workCtx, sg)
 		workCtx = intercept.WithStatefulActorSummary(workCtx, t.ID, iid, intentSummaryOf(intent))

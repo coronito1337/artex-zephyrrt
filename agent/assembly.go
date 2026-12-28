@@ -23,6 +23,7 @@ type DeferredInfo struct {
 	FindingGuidance          string            // derived from the final permitted tools, including DB overrides
 	BuiltinNote              string            // how to use deferred built-in tools ("" when none is deferred)
 	SkillIndex               string            // names-only skill index for the system prompt ("" when no skills)
+	BountyGuidance           string            // program rules for a Bounty-workspace run ("" outside bounty)
 	Deferred                 []string          // all MCP tool names (schema withheld)
 	GlobalNames              []string          // MCP names to list in the system-prompt block
 	Unlock                   *actool.UnlockSet // shared call-gate; nil when no MCP tools

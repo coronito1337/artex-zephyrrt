@@ -1,6 +1,7 @@
 import {
   Activity,
   Bug,
+  Crosshair,
   FolderOpen,
   LayoutDashboard,
   type LucideIcon,
@@ -133,6 +134,7 @@ export const sidebarItems: NavGroup[] = [
         match: ["/dashboard", "/costs"],
       },
       { id: "projects", title: t("Projects"), url: "/projects", icon: FolderOpen },
+      { id: "bounty", title: t("Bounty"), url: "/bounty", icon: Crosshair },
       { id: "tasks", title: t("Tasks"), url: "/function/tasks", icon: Target, match: ["/function/tasks"] },
       {
         id: "findings",

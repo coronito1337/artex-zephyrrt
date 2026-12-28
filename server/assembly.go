@@ -350,8 +350,13 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func(context.Context
 		}
 		slices.Sort(allNames)
 		slices.Sort(globalNames)
+		bountyGuidance := ""
+		if p, ok := agent.BountyModeFrom(ctx); ok {
+			bountyGuidance = agent.BountyGuidanceBlock(p)
+		}
 		def := agent.DeferredInfo{
 			SSRFVerificationGuidance: ssrfGuidance,
+			BountyGuidance:           bountyGuidance,
 			Deferred:                 allNames,
 			GlobalNames:              globalNames,
 			Unlock:                   unlock,

@@ -1,0 +1,59 @@
+# Bounty workspace
+
+The Bounty workspace hunts authorized bug bounty and disclosure programs. It is separate from the pentest Projects view: a program owns a hidden internal project, and its tasks, findings, evidence and costs use the normal engine without appearing in the pentest lists. The agent and skill system is shared.
+
+## Program model
+
+| Object | Meaning |
+|---|---|
+| Program | Platform, handle, policy, current scope snapshot and reports |
+| Scope snapshot | Immutable fetch of in/out-of-scope entries and the policy text |
+| Approved snapshot | The snapshot whose entries are materialized into `project_scope` |
+| Run | A normal task with `task_mode=bounty`, linked to the program's project |
+| Report | Platform submission draft, status, ids and payouts for one finding |
+
+The program page creates a project with `kind='bounty'`. The pentest Projects, Tasks and Findings lists filter that kind out; the program page reads the project's runs and findings directly. Deleting a program deletes its project and data after its runs are deleted.
+
+## Accounts and scope
+
+Platform accounts are per user. HackerOne uses HTTP Basic (`username:token`); Bugcrowd uses `Authorization: Token …` on the US or EU hacking platform. Tokens are sealed in `secure_blobs` and only a masked hint is returned to the browser.
+
+Sync is explicit from the program page, and the daily check (every hour, at most one fetch per program per 24 h) only fetches; it never tests a target. A fetch writes a **pending** snapshot. The approved snapshot remains enforced until an operator approves the diff; removed entries are denied immediately after approval. Deny rules win over allow rules.
+
+Scope mapping:
+
+- domains and `*.` wildcards become `project_scope` domain rules (a wildcard is stored on the registrable/declared host and covers its subdomains);
+- IPs and CIDRs become IP/CIDR rules;
+- URL assets with no path become host rules; path-bearing URLs become exact `url` rules;
+- mobile, source, hardware and "other" entries are kept for the operator but are not materialized as network rules.
+
+Path-level URL rules are exact in the target gate. A program whose scope is only a path prefix needs the operator to add the intended host/URL rules; the brief carries the instruction.
+
+## Platform APIs
+
+- HackerOne Hacker API: `/v1/hackers/programs`, `/programs/{handle}`, `/structured_scopes`, `/bounty_table`, `/scope_exclusions`, `/weaknesses`; report creation at `POST /v1/hackers/reports`.
+- Bugcrowd Hacker API: `/v1/engagements`, `/{id}/scope`, `/{id}/brief`, `/submissions`; draft submission is not available yet. US and EU are separate base URLs and tokens.
+
+Both are rate limited; the adapters honor `Retry-After`, cap response size and never fetch a user-supplied host.
+
+## Agent and policy
+
+A program run uses `task_mode=bounty`. The planner and worker receive a code-owned **BountyGuidance** block (program, approved snapshot, policy excerpt, confirmed flags) and the `bugbounty-hunter`, `bounty-scope-policy` and `bounty-reporting` skills. The `bounty` built-in assistant is available for interactive work.
+
+The agent is told to prioritize reportable high-impact classes, verify with a reproducible PoC, measure impact, avoid duplicates and never submit. The operator-confirmed policy flags (automated scanning, brute force, max requests/second) are advisory in the prompt; the project scope, target gate, egress policy and interception rules are the enforced boundary. A run starts with `coverage_enabled=false`, `target_gate=true` and Turbo off by default.
+
+## Reports and submission
+
+`Create report` on a finding copies its report body into a `bounty_reports` draft. The operator edits title, severity, CWE, asset, CVSS, body and impact, then can:
+
+- copy the Markdown;
+- submit to HackerOne with the program's numeric `weakness_id` and `structured_scope_id` (and required custom fields);
+- record the platform report id/status and payouts.
+
+Bugcrowd reports are exported for manual submission until its draft API is available. The agent never calls a submission endpoint.
+
+## Limitations
+
+- Mobile/source/hardware scopes are tracked but not automatically tested; supply the asset and use the normal skills/tools.
+- Path-prefix scope is not a first-class matcher yet; exact URL rules and the program brief cover it.
+- Duplicate detection is local plus the program's disclosed reports; it is not a guarantee.

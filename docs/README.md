@@ -9,6 +9,7 @@ the fresh-deploy path, and the README covers configuration.
 ## Operating a deployment
 
 - [ZephyrRT operations](OPS.md)
+- [Bounty workspace](bounty.md)
 - [Local ZephyrRT systemd deployment](local-systemd-deployment.md)
 - [Task archive storage](task-archive-storage.md)
 - [LLM data retention](llm-data-retention.md)

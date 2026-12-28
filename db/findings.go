@@ -286,6 +286,10 @@ type FindingFilter struct {
 	// Empty = do not filter by company. An AssetScope of c:<id> means the same.
 	Company string
 
+	// ExcludeBounty hides findings under a Bounty-workspace project from the
+	// pentest views. The Bounty program page reads its findings directly.
+	ExcludeBounty bool
+
 	// The three below are resolved from AssetScope by applyAssetScope; callers
 	// do not set them.
 	assetIDs  []int64 // all asset ids in the subtree
@@ -381,6 +385,12 @@ func (f FindingFilter) where() (string, []any) {
 				SELECT 1 FROM tasks t JOIN projects p ON p.id = t.project_id
 				WHERE t.id = f.task_id AND p.company_id = $%d
 			)))`, anchored, len(args)))
+	}
+	if f.ExcludeBounty {
+		conds = append(conds, `NOT EXISTS (
+			SELECT 1 FROM tasks tb JOIN projects pb ON pb.id = tb.project_id
+			WHERE tb.id = f.task_id AND pb.kind = 'bounty'
+		)`)
 	}
 	if query := strings.TrimSpace(f.Query); query != "" {
 		args = append(args, likeContains(query))
@@ -759,7 +769,7 @@ func (d *DB) FindingStats() (*FindingStats, error) {
 // company = whole table. A company view leaves out archived (cold) tasks: their
 // aggregates carry no asset or company attribution.
 func (d *DB) FindingStatsForCompany(company string) (*FindingStats, error) {
-	f, err := d.resolveCompany(FindingFilter{Company: company})
+	f, err := d.resolveCompany(FindingFilter{Company: company, ExcludeBounty: true})
 	if err != nil {
 		return nil, err
 	}

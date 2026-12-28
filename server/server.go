@@ -438,6 +438,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		go s.runTrafficRetention(s.ctx)
 		s.seedPythonInterpreter()     // custom script tool: detect the python interpreter at boot and store it (only when empty)
 		go newScheduler(s).Run(s.ctx) // P3 trigger scheduling (scheduled/finding/goal events), custom agents only
+		s.startBountySync(s.ctx)      // daily scope/policy refresh for Bounty programs
 		// Vulnerability IM push delivery engine. Sits beside the Scheduler but independent: push latency demands (3s)
 		// differ from the triggers' business cadence, and neither's failures drag the other down — a stuck push must not affect agent triggers.
 		go newNotifier(s).Run(s.ctx)
@@ -1433,6 +1434,7 @@ func (s *Server) apiRoutes() *apiMux {
 	s.handle(mux, "POST /api/sync/scopesentry/sync", perm.Authenticated, s.syncSSRun)
 	// Projects, clients, scope, discovery, OOB and skill refresh.
 	s.registerProjectOOBRoutes(mux)
+	s.registerBountyRoutes(mux)
 	s.registerSkillRefreshRoutes(mux)
 	// Skill CRUD (filesystem)
 	s.handle(mux, "GET /api/skills", perm.Authenticated, s.fsListSkills)
@@ -1677,6 +1679,16 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 		active = t.ID
 	}
 	list := s.m.List()
+	// Bounty programs are a separate workspace; their tasks do not appear in the
+	// pentest Tasks list. The Bounty program page reads them directly.
+	bountyProjects := map[int64]bool{}
+	if s.m.pg != nil {
+		if programs, err := s.m.pg.ListBountyPrograms(r.Context()); err == nil {
+			for _, p := range programs {
+				bountyProjects[p.ProjectID] = true
+			}
+		}
+	}
 	metrics, err := s.m.PG().TaskListMetricsAll()
 	if err != nil {
 		log.Printf("[tasks] list metrics query failed — metrics zeroed: %v", err)
@@ -1688,6 +1700,9 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 	companyID, companyErr := strconv.ParseInt(companyParam, 10, 64)
 	dtos := make([]TaskDTO, 0, len(list))
 	for _, t := range list {
+		if bountyProjects[t.ProjectID] {
+			continue
+		}
 		if companyParam != "" && (companyErr != nil || !slices.Contains(t.lifecycleSnapshot().CompanyIDs, companyID)) {
 			continue
 		}

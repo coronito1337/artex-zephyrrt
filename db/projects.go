@@ -38,16 +38,19 @@ type Client struct {
 
 // Project is the engagement and isolation boundary.
 type Project struct {
-	ID               int64           `json:"id"`
-	ClientID         *int64          `json:"client_id"`
-	ClientName       string          `json:"client_name,omitempty"`
-	CompanyID        *int64          `json:"company_id"`
-	CompanyName      string          `json:"company_name,omitempty"`
-	Name             string          `json:"name"`
-	Slug             string          `json:"slug"`
-	Description      string          `json:"description"`
-	Documentation    string          `json:"documentation"`
-	Status           string          `json:"status"`
+	ID            int64  `json:"id"`
+	ClientID      *int64 `json:"client_id"`
+	ClientName    string `json:"client_name,omitempty"`
+	CompanyID     *int64 `json:"company_id"`
+	CompanyName   string `json:"company_name,omitempty"`
+	Name          string `json:"name"`
+	Slug          string `json:"slug"`
+	Description   string `json:"description"`
+	Documentation string `json:"documentation"`
+	Status        string `json:"status"`
+	// Kind separates a pentest engagement from the internal project that backs
+	// a bounty program. The pentest views list only kind=pentest.
+	Kind             string          `json:"kind"`
 	EngagementMode   string          `json:"engagement_mode"`
 	EngagementStage  string          `json:"engagement_stage"`
 	ScopePolicy      string          `json:"scope_policy"`
@@ -242,7 +245,7 @@ func (d *DB) DeleteClient(ctx context.Context, id int64) error {
 // ---------- projects ----------
 
 const projectCols = `p.id, p.client_id, COALESCE(c.name,''), p.company_id, COALESCE(co.name,''), p.name, p.slug, p.description, p.documentation, p.status,
- p.engagement_mode, p.engagement_stage, p.scope_policy, p.retention_days, p.authorization_ref,
+ p.kind, p.engagement_mode, p.engagement_stage, p.scope_policy, p.retention_days, p.authorization_ref,
  p.roe::text, p.window_start, p.window_end, p.scope_approved_at, p.closed_at, p.settings::text,
  p.created_by, p.created_at, p.updated_at, p.archived_at`
 
@@ -252,7 +255,7 @@ func scanProject(scan func(...any) error) (*Project, error) {
 	var roe, settings string
 	var ws, we, sa, ca, ar sql.NullTime
 	if err := scan(&p.ID, &clientID, &p.ClientName, &companyID, &p.CompanyName, &p.Name, &p.Slug, &p.Description, &p.Documentation, &p.Status,
-		&p.EngagementMode, &p.EngagementStage, &p.ScopePolicy, &p.RetentionDays, &p.AuthorizationRef,
+		&p.Kind, &p.EngagementMode, &p.EngagementStage, &p.ScopePolicy, &p.RetentionDays, &p.AuthorizationRef,
 		&roe, &ws, &we, &sa, &ca, &settings, &createdBy, &p.CreatedAt, &p.UpdatedAt, &ar); err != nil {
 		return nil, err
 	}
@@ -301,10 +304,10 @@ func (d *DB) ListProjects(ctx context.Context) ([]*Project, error) {
 // ListProjectsByCompany returns projects, optionally restricted to one company.
 // A company owns many projects; each project is one pentest engagement.
 func (d *DB) ListProjectsByCompany(ctx context.Context, companyID *int64) ([]*Project, error) {
-	query := `SELECT ` + projectCols + ` ` + projectFrom
+	query := `SELECT ` + projectCols + ` ` + projectFrom + ` WHERE p.kind='pentest'`
 	args := []any{}
 	if companyID != nil && *companyID > 0 {
-		query += ` WHERE p.company_id=$1`
+		query += ` AND p.company_id=$1`
 		args = append(args, *companyID)
 	}
 	query += ` ORDER BY p.created_at DESC, p.id DESC`
@@ -350,6 +353,12 @@ func (d *DB) CreateProject(ctx context.Context, p *Project) (*Project, error) {
 	if p.EngagementMode == "" {
 		p.EngagementMode = "grey_box"
 	}
+	if p.Kind == "" {
+		p.Kind = "pentest"
+	}
+	if p.Kind != "pentest" && p.Kind != "bounty" {
+		return nil, errors.New("project kind must be pentest or bounty")
+	}
 	if p.EngagementStage == "" {
 		p.EngagementStage = "scoping"
 	}
@@ -388,12 +397,12 @@ func (d *DB) CreateProject(ctx context.Context, p *Project) (*Project, error) {
 		var id int64
 		err := d.QueryRowContext(ctx, `
 INSERT INTO projects(client_id, company_id, name, slug, description, documentation, status, engagement_mode, engagement_stage,
-    scope_policy, retention_days, authorization_ref, roe, window_start, window_end, settings, created_by)
-VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15::jsonb, $16)
+    scope_policy, retention_days, authorization_ref, roe, window_start, window_end, settings, created_by, kind)
+VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15::jsonb, $16, $17)
 RETURNING id`,
 			clientID, companyID, p.Name, slug, p.Description, p.Documentation, p.EngagementMode, p.EngagementStage,
 			p.ScopePolicy, p.RetentionDays, p.AuthorizationRef, string(p.Roe), p.WindowStart, p.WindowEnd,
-			string(p.Settings), createdBy).Scan(&id)
+			string(p.Settings), createdBy, p.Kind).Scan(&id)
 		if err == nil {
 			return d.GetProject(ctx, id)
 		}
