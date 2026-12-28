@@ -717,7 +717,19 @@ var builtinAgents = []builtinAgent{
 
 // seedBuiltins inserts the fixed built-in agents and their variable catalog (idempotent).
 func (d *DB) seedBuiltins() error {
+	bountyOn := BountyEnabled()
+	if !bountyOn {
+		// The feature flag is install-level. Removing the built-in row (its
+		// prompt, vars and visibility cascade) keeps it out of the agent picker;
+		// switching the flag back on recreates it with the default prompt.
+		if _, err := d.Exec(`DELETE FROM agents WHERE key='bounty' AND builtin`); err != nil {
+			return fmt.Errorf("remove disabled bounty agent: %w", err)
+		}
+	}
 	for _, a := range builtinAgents {
+		if a.key == "bounty" && !bountyOn {
+			continue
+		}
 		var agentID int64
 		err := d.QueryRow(`
 INSERT INTO agents(key, name, description, role, builtin, enabled, interactive_shell, run_seconds)

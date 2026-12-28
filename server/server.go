@@ -80,8 +80,9 @@ type Server struct {
 
 	proxyChecks sync.Map // ids of the proxy pool entries being checked
 
-	skillDir string // root directory for skill subdirectories
-	jwtKey   []byte // HS256 signing key loaded from / generated into keyDir/jwt.key
+	skillDir      string // root directory for skill subdirectories
+	bountyEnabled bool   // install-level ARTEX_BOUNTY feature flag
+	jwtKey        []byte // HS256 signing key loaded from / generated into keyDir/jwt.key
 
 	scrubSecrets bool // drop ARTEX_PG_DSN and the API keys from the environment once read (binary only)
 
@@ -297,7 +298,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	if err != nil {
 		log.Fatalf("[auth] JWT key: %v", err)
 	}
-	s := &Server{m: m, engine: NewEngine(m), ctx: ctx, skillDir: skillDir, jwtKey: key, chatBusy: map[string]bool{},
+	s := &Server{m: m, engine: NewEngine(m), ctx: ctx, skillDir: skillDir, bountyEnabled: db.BountyEnabled(), jwtKey: key, chatBusy: map[string]bool{},
 		chatCancel: map[string]context.CancelCauseFunc{}, chatTurn: map[string]uint64{}, triggerQ: map[string][]triggeredRun{},
 		triggerActive: map[string]int{}, triggerCfg: map[string]triggerBehavior{},
 		profChatAgents: map[int64]*agent.ChatAgent{},
@@ -438,7 +439,9 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		go s.runTrafficRetention(s.ctx)
 		s.seedPythonInterpreter()     // custom script tool: detect the python interpreter at boot and store it (only when empty)
 		go newScheduler(s).Run(s.ctx) // P3 trigger scheduling (scheduled/finding/goal events), custom agents only
-		s.startBountySync(s.ctx)      // daily scope/policy refresh for Bounty programs
+		if s.bountyEnabled {
+			s.startBountySync(s.ctx) // daily scope/policy refresh for Bounty programs
+		}
 		// Vulnerability IM push delivery engine. Sits beside the Scheduler but independent: push latency demands (3s)
 		// differ from the triggers' business cadence, and neither's failures drag the other down — a stuck push must not affect agent triggers.
 		go newNotifier(s).Run(s.ctx)
@@ -1434,7 +1437,10 @@ func (s *Server) apiRoutes() *apiMux {
 	s.handle(mux, "POST /api/sync/scopesentry/sync", perm.Authenticated, s.syncSSRun)
 	// Projects, clients, scope, discovery, OOB and skill refresh.
 	s.registerProjectOOBRoutes(mux)
-	s.registerBountyRoutes(mux)
+	if s.bountyEnabled {
+		s.registerBountyRoutes(mux)
+	}
+	s.handle(mux, "GET /api/features", perm.Authenticated, s.features)
 	s.registerSkillRefreshRoutes(mux)
 	// Skill CRUD (filesystem)
 	s.handle(mux, "GET /api/skills", perm.Authenticated, s.fsListSkills)
@@ -1559,6 +1565,10 @@ func (s *Server) handlerFor(mux *apiMux) http.Handler {
 	root.Handle("/api/", api)
 	webui := s.webuiHandler()
 	root.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if !s.bountyEnabled && (r.URL.Path == "/bounty" || strings.HasPrefix(r.URL.Path, "/bounty/")) {
+			http.Redirect(w, r, "/dashboard", http.StatusFound)
+			return
+		}
 		// Document-only headers; the shared ones come from securityHeaders.
 		consoleHeaders(w.Header())
 		webui.ServeHTTP(w, r)

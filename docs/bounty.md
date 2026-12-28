@@ -61,3 +61,11 @@ Bugcrowd reports are exported for manual submission until its draft API is avail
 - Mobile/source/hardware scopes are tracked but not automatically tested; supply the asset and use the normal skills/tools.
 - Shell HTTP tools still use host/IP/CIDR egress; `url_prefix` and exact URL rules apply to browser and custom-tool URL checks. The target gate continues to enforce host-level target approval.
 - Duplicate detection is local plus the program's disclosed reports; it is not a guarantee.
+
+## Disabling the workspace
+
+Set ARTEX_BOUNTY=off in .env (or the process environment) and restart.
+The Bounty routes, daily sync, navigation entry and the built-in ounty
+agent are not created; /bounty redirects to the dashboard. Existing
+ounty_* tables and any saved programs/accounts remain, so setting
+ARTEX_BOUNTY=on again restores the workspace without a schema change.

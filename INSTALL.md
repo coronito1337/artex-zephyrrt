@@ -26,6 +26,11 @@ add it later in the UI.
   **System, LLM**.
 - Ports 8787 (console) and 8788 (recording proxy) free on the host.
 
+The Bounty workspace is enabled by default. For a pentest-only install, set
+`ARTEX_BOUNTY=off` in `.env`; the Bounty panel, API, daily sync and built-in
+agent are then absent, while the Bounty tables stay in the database for a later
+re-enable. See [docs/bounty.md](docs/bounty.md).
+
 ## Option 1: one-click script, recommended
 
 ```bash

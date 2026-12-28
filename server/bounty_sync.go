@@ -9,7 +9,7 @@ import (
 // startBountySync checks every hour for programs whose daily sync is due. It
 // only fetches scope/policy; approval is always an operator action.
 func (s *Server) startBountySync(ctx context.Context) {
-	if s == nil || s.m == nil || s.m.pg == nil {
+	if s == nil || s.m == nil || s.m.pg == nil || !s.bountyEnabled {
 		return
 	}
 	go func() {

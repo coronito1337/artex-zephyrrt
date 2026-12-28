@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/sidebar";
 import { ZephyrLogo } from "@/components/zephyr-logo";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { apiFetch } from "@/lib/api-fetch";
 import { sidebarItems } from "@/navigation/sidebar/sidebar-items";
 
 import { CompanySwitcher } from "./company-switcher";
@@ -42,10 +43,30 @@ function AppSidebarInner(props: React.ComponentProps<typeof Sidebar>) {
   }, [pathname, searchParams, setOpenMobile]);
 
   const currentUser = useCurrentUser();
+  const [bountyEnabled, setBountyEnabled] = useState(true);
+  useEffect(() => {
+    let cancelled = false;
+    void apiFetch("/features")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((value: { bounty?: boolean } | null) => {
+        if (!cancelled && value?.bounty === false) setBountyEnabled(false);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const navItems = useMemo(
+    () =>
+      bountyEnabled
+        ? sidebarItems
+        : sidebarItems.map((group) => ({ ...group, items: group.items.filter((item) => item.id !== "bounty") })),
+    [bountyEnabled],
+  );
 
   return (
     <Sidebar {...props} variant="sidebar" collapsible="icon">
-      <SidebarHeader className="gap-2 border-b border-sidebar-border p-2.5 group-data-[collapsible=icon]:p-2">
+      <SidebarHeader className="gap-2 border-sidebar-border border-b p-2.5 group-data-[collapsible=icon]:p-2">
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton asChild className="h-9 rounded-[8px] px-1.5 hover:bg-transparent">
@@ -62,9 +83,9 @@ function AppSidebarInner(props: React.ComponentProps<typeof Sidebar>) {
         <CompanySwitcher />
       </SidebarHeader>
       <SidebarContent>
-        <NavMain items={sidebarItems} />
+        <NavMain items={navItems} />
       </SidebarContent>
-      <SidebarFooter className="border-t border-sidebar-border p-2.5 group-data-[collapsible=icon]:p-2">
+      <SidebarFooter className="border-sidebar-border border-t p-2.5 group-data-[collapsible=icon]:p-2">
         <NavUser user={currentUser} />
       </SidebarFooter>
     </Sidebar>
