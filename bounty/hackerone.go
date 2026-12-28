@@ -87,20 +87,16 @@ func (h *HackerOne) Fetch(ctx context.Context, handle string) (*Snapshot, error)
 		return nil, fmt.Errorf("HackerOne handle is required")
 	}
 	escaped := url.PathEscape(handle)
-	var attrs map[string]any
-	if data, _, err := httpDo(ctx, http.MethodGet, fmt.Sprintf("%s/hackers/programs/%s", h.base(), escaped), nil, h.auth); err != nil {
+	data, _, err := httpDo(ctx, http.MethodGet, fmt.Sprintf("%s/hackers/programs/%s", h.base(), escaped), nil, h.auth)
+	if err != nil {
 		return nil, err
-	} else {
-		var doc struct {
-			Data struct {
-				ID         string         `json:"id"`
-				Attributes map[string]any `json:"attributes"`
-			} `json:"data"`
-		}
-		if err := decodeJSON(data, &doc); err != nil {
-			return nil, err
-		}
-		attrs = doc.Data.Attributes
+	}
+	attrs, err := decodeHackerOneProgram(data)
+	if err != nil {
+		return nil, err
+	}
+	if len(attrs) == 0 {
+		return nil, fmt.Errorf("HackerOne returned no program attributes for %s", handle)
 	}
 	program := programFromHackerOne(attrs, handle)
 	if program.Handle == "" {
@@ -113,6 +109,35 @@ func (h *HackerOne) Fetch(ctx context.Context, handle string) (*Snapshot, error)
 	}
 	snap := &Snapshot{Program: program, Entries: entries, Raw: map[string]any{"program": attrs, "scopes": rawScopes}}
 
+	// The program object's policy can be empty (and the field is missing on
+	// some responses); policy_versions carries the same text plus the
+	// introduction, safe-harbor and disclosure details. The newest version is
+	// the current policy.
+	policyVersion, _ := h.fetchPolicyVersion(ctx, escaped)
+	if policyVersion != nil {
+		snap.Raw["policy_version"] = policyVersion
+	}
+
+	var exclusions []hackerOneExclusion
+	seenExclusions := map[string]bool{}
+	addExclusion := func(category, details string) {
+		category, details = strings.TrimSpace(category), strings.TrimSpace(details)
+		if category == "" && details == "" {
+			return
+		}
+		key := strings.ToLower(category) + "\x00" + strings.ToLower(details)
+		if seenExclusions[key] {
+			return
+		}
+		seenExclusions[key] = true
+		exclusions = append(exclusions, hackerOneExclusion{Category: category, Details: details})
+	}
+	if policyVersion != nil {
+		for _, raw := range list(policyVersion["scope_exclusions"]) {
+			m := obj(raw)
+			addExclusion(str(m["category"]), str(m["details"]))
+		}
+	}
 	if data, _, err := httpDo(ctx, http.MethodGet, fmt.Sprintf("%s/hackers/programs/%s/scope_exclusions", h.base(), escaped), nil, h.auth); err == nil {
 		var doc struct {
 			Data []struct {
@@ -121,25 +146,20 @@ func (h *HackerOne) Fetch(ctx context.Context, handle string) (*Snapshot, error)
 		}
 		if decodeJSON(data, &doc) == nil {
 			for _, item := range doc.Data {
-				category := str(item.Attributes["category"])
-				details := str(item.Attributes["details"])
-				if category == "" && details == "" {
-					continue
-				}
-				entries = append(entries, Entry{
-					Kind: "other", Effect: "deny", AssetType: "exclusion",
-					Value: category, Notes: details,
-					Normalized: map[string]any{"category": category, "details": details},
-				})
-				if program.PolicyText != "" {
-					program.PolicyText += "\n\n"
-				}
-				program.PolicyText += "Excluded category: " + category + ". " + details
+				addExclusion(str(item.Attributes["category"]), str(item.Attributes["details"]))
 			}
 			snap.Raw["scope_exclusions"] = doc.Data
-			snap.Entries = entries
 		}
 	}
+	program.PolicyText = hackerOnePolicyText(attrs, policyVersion, exclusions)
+	for _, ex := range exclusions {
+		entries = append(entries, Entry{
+			Kind: "other", Effect: "deny", AssetType: "exclusion",
+			Value: ex.Category, Notes: ex.Details,
+			Normalized: map[string]any{"category": ex.Category, "details": ex.Details},
+		})
+	}
+	snap.Entries = entries
 
 	if data, _, err := httpDo(ctx, http.MethodGet, fmt.Sprintf("%s/hackers/programs/%s/bounty_table", h.base(), escaped), nil, h.auth); err == nil {
 		var doc map[string]any
@@ -156,6 +176,138 @@ func (h *HackerOne) Fetch(ctx context.Context, handle string) (*Snapshot, error)
 	}
 	snap.Program = program
 	return snap, nil
+}
+
+// decodeHackerOneProgram accepts both envelopes the live API has returned for
+// Get Program: the documented {"data": {..., "attributes": {...}}} object and
+// a bare program object {"id": ..., "type": "program", "attributes": {...}}.
+// The latter left the adapter with nil attributes and an empty policy.
+func decodeHackerOneProgram(data []byte) (map[string]any, error) {
+	var wrapped struct {
+		Data struct {
+			Attributes map[string]any `json:"attributes"`
+		} `json:"data"`
+	}
+	if err := decodeJSON(data, &wrapped); err != nil {
+		return nil, err
+	}
+	if len(wrapped.Data.Attributes) > 0 {
+		return wrapped.Data.Attributes, nil
+	}
+	var direct struct {
+		Attributes map[string]any `json:"attributes"`
+	}
+	if err := decodeJSON(data, &direct); err != nil {
+		return nil, err
+	}
+	return direct.Attributes, nil
+}
+
+// fetchPolicyVersion reads the newest policy version. Some program responses
+// leave the policy attribute empty, and the versioned endpoint also carries the
+// introduction, safe-harbor and disclosure fields the agent needs.
+func (h *HackerOne) fetchPolicyVersion(ctx context.Context, escaped string) (map[string]any, error) {
+	u := fmt.Sprintf("%s/hackers/programs/%s/policy_versions?page[size]=100&page[number]=1", h.base(), escaped)
+	data, _, err := httpDo(ctx, http.MethodGet, u, nil, h.auth)
+	if err != nil {
+		return nil, err
+	}
+	var doc struct {
+		Data []struct {
+			ID         string         `json:"id"`
+			Attributes map[string]any `json:"attributes"`
+		} `json:"data"`
+	}
+	if err := decodeJSON(data, &doc); err != nil {
+		return nil, err
+	}
+	if len(doc.Data) == 0 || len(doc.Data[0].Attributes) == 0 {
+		return nil, nil
+	}
+	pv := doc.Data[0].Attributes
+	if doc.Data[0].ID != "" {
+		pv["id"] = doc.Data[0].ID
+	}
+	return pv, nil
+}
+
+type hackerOneExclusion struct {
+	Category string
+	Details  string
+}
+
+// hackerOnePolicyText builds the human-readable policy block the bounty agent
+// follows. The policy body comes from the newest policy version when present,
+// otherwise from the program object; introduction, safe harbor, disclosure and
+// excluded categories are appended so no rule is dropped.
+func hackerOnePolicyText(program, version map[string]any, exclusions []hackerOneExclusion) string {
+	src := program
+	if version != nil {
+		src = version
+	}
+	policy := strings.TrimSpace(str(src["policy"]))
+	if policy == "" {
+		policy = strings.TrimSpace(str(program["policy"]))
+	}
+	introduction := strings.TrimSpace(str(src["introduction"]))
+	if introduction == "" {
+		introduction = strings.TrimSpace(str(program["introduction"]))
+	}
+	var parts []string
+	if introduction != "" {
+		parts = append(parts, introduction)
+	}
+	if policy != "" {
+		parts = append(parts, policy)
+	}
+	var harbor []string
+	if boolValue(src["protected_by_gold_standard_safe_harbor"]) || boolValue(src["gold_standard_safe_harbor"]) {
+		harbor = append(harbor, "Gold Standard Safe Harbor")
+	}
+	if boolValue(src["protected_by_ai_safe_harbor"]) || boolValue(src["ai_safe_harbor"]) {
+		harbor = append(harbor, "AI Safe Harbor")
+	}
+	if len(harbor) > 0 {
+		parts = append(parts, "Safe harbor: "+strings.Join(harbor, " and ")+".")
+	}
+	if boolValue(src["has_open_scope"]) || boolValue(src["open_scope"]) {
+		parts = append(parts, "Open scope: reports on assets outside the listed scope are accepted.")
+	}
+	if boolValue(src["pays_within_one_month"]) {
+		parts = append(parts, "Bounties are paid within one month.")
+	}
+	if v := strings.TrimSpace(str(src["disclosure_declaration"])); v != "" {
+		parts = append(parts, "Disclosure declaration: "+v+".")
+	}
+	for _, raw := range list(src["platform_standards_exclusions"]) {
+		m := obj(raw)
+		name := strings.TrimSpace(str(m["platform_standard"]))
+		if name == "" {
+			continue
+		}
+		line := "Excluded platform standard: " + name
+		if j := strings.TrimSpace(str(m["justification"])); j != "" {
+			line += ". " + j
+		}
+		parts = append(parts, line)
+	}
+	var exemplary []string
+	for _, raw := range list(src["exemplary_standards_exclusions"]) {
+		if s := strings.TrimSpace(str(raw)); s != "" {
+			exemplary = append(exemplary, s)
+		}
+	}
+	if len(exemplary) > 0 {
+		parts = append(parts, "Excluded exemplary standards: "+strings.Join(exemplary, ", ")+".")
+	}
+	for _, ex := range exclusions {
+		line := "Excluded category: " + ex.Category
+		if ex.Details != "" {
+			line += ". " + ex.Details
+		}
+		parts = append(parts, line)
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 func (h *HackerOne) fetchScopes(ctx context.Context, escaped string) ([]Entry, []any, error) {

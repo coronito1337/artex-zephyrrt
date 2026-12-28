@@ -31,7 +31,7 @@ A `url_prefix` rule matches the prefix URL and its descendant paths on a path-se
 
 ## Platform APIs
 
-- HackerOne Hacker API: `/v1/hackers/programs`, `/programs/{handle}`, `/structured_scopes`, `/bounty_table`, `/scope_exclusions`, `/weaknesses`; report creation at `POST /v1/hackers/reports`.
+- HackerOne Hacker API: `/v1/hackers/programs`, `/programs/{handle}`, `/structured_scopes`, `/policy_versions`, `/bounty_table`, `/scope_exclusions`, `/weaknesses`; report creation at `POST /v1/hackers/reports`. The program object is accepted both bare and wrapped in `data` (the live API has returned both), and the newest policy version supplies the policy body, introduction, safe harbor, disclosure declaration and excluded categories when the program's `policy` attribute is empty. A program response without attributes is an error rather than a silent empty policy.
 - Bugcrowd Hacker API: `/v1/engagements`, `/{id}/scope`, `/{id}/brief`, `/submissions`; draft submission is not available yet. US and EU are separate base URLs and tokens.
 
 Both are rate limited; the adapters honor `Retry-After`, cap response size and never fetch a user-supplied host.

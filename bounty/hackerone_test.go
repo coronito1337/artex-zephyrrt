@@ -82,6 +82,92 @@ func TestHackerOneFetchNormalizesScope(t *testing.T) {
 	}
 }
 
+// TestHackerOneFetchReadsPolicyFromTopLevelProgramAndVersions covers the live
+// API shape: Get Program returns the program object at the top level (no
+// "data" wrapper), and the policy text lives in the newest policy version.
+func TestHackerOneFetchReadsPolicyFromTopLevelProgramAndVersions(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/hackers/programs/acme", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"id":"9","type":"program","attributes":{
+			"handle":"acme","name":"Acme","policy":null,
+			"introduction":"We build tools for security teams.",
+			"disclosure_declaration":"Standard",
+			"gold_standard_safe_harbor":false,
+			"ai_safe_harbor":true,
+			"open_scope":true
+		}}`))
+	})
+	mux.HandleFunc("/hackers/programs/acme/policy_versions", func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("page[number]"); got != "1" {
+			t.Fatalf("page = %q", got)
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"42","type":"policy-version","attributes":{
+			"policy":"# Rules\nTest only in scope.",
+			"introduction":"Welcome.",
+			"has_open_scope":false,
+			"pays_within_one_month":true,
+			"protected_by_gold_standard_safe_harbor":true,
+			"protected_by_ai_safe_harbor":false,
+			"disclosure_declaration":"Standard",
+			"platform_standards_exclusions":[{"platform_standard":"IDOR","justification":"Public ids."}],
+			"scope_exclusions":[{"category":"Self-XSS","details":"not accepted"}]
+		}}]}`))
+	})
+	mux.HandleFunc("/hackers/programs/acme/structured_scopes", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[]}`))
+	})
+	mux.HandleFunc("/hackers/programs/acme/scope_exclusions", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[{"attributes":{"category":"Self-XSS","details":"not accepted"}}]}`))
+	})
+	mux.HandleFunc("/hackers/programs/acme/bounty_table", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"data":{"attributes":{"low":50}}}`))
+	})
+	mux.HandleFunc("/hackers/programs/acme/weaknesses", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[]}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	h := &HackerOne{Account: Account{Username: "alice", Token: "tok"}, BaseURL: srv.URL}
+	snap, err := h.Fetch(context.Background(), "acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.Program.Name != "Acme" || snap.Program.Handle != "acme" {
+		t.Fatalf("program = %+v", snap.Program)
+	}
+	text := snap.Program.PolicyText
+	for _, want := range []string{
+		"Welcome.", "# Rules\nTest only in scope.",
+		"Safe harbor: Gold Standard Safe Harbor.",
+		"Bounties are paid within one month.",
+		"Disclosure declaration: Standard.",
+		"Excluded platform standard: IDOR. Public ids.",
+		"Excluded category: Self-XSS. not accepted",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("policy text missing %q:\n%s", want, text)
+		}
+	}
+	// The policy version and the scope_exclusions endpoint list the same
+	// exclusion: it must appear once in the text and once in the entries.
+	if got := strings.Count(text, "Excluded category: Self-XSS"); got != 1 {
+		t.Fatalf("exclusion repeated %d times:\n%s", got, text)
+	}
+	denials := 0
+	for _, e := range snap.Entries {
+		if e.Kind == "other" && e.Value == "Self-XSS" && e.Effect == "deny" {
+			denials++
+		}
+	}
+	if denials != 1 {
+		t.Fatalf("exclusion entries = %d: %+v", denials, snap.Entries)
+	}
+	if _, ok := snap.Raw["policy_version"]; !ok {
+		t.Fatalf("raw policy version missing: %+v", snap.Raw)
+	}
+}
+
 func TestHackerOneSubmitReport(t *testing.T) {
 	var got map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
