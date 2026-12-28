@@ -151,6 +151,7 @@ export const sidebarItems: NavGroup[] = [
         icon: Crosshair,
         subItems: [
           { id: "bounty-programs", title: t("Programs"), url: "/bounty", icon: Crosshair },
+          { id: "bounty-tasks", title: t("Tasks"), url: "/bounty/tasks", icon: Target },
           { id: "bounty-accounts", title: t("Platform accounts"), url: "/bounty#accounts", icon: KeyRound },
         ],
       },

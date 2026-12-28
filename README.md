@@ -176,7 +176,8 @@ docker compose logs artex | grep "Setup token"
   decide what may be tested, the matching skill decides how to test that asset type, and its prompt
   decides target selection, hypothesis validation, duplicate checks, report drafting and
   timeboxing. It ships with web search enabled and a 3600-second run budget. Program runs still get
-  the code-owned Bounty guidance block.
+  the code-owned Bounty guidance block. **Bounty → Tasks** lists every run across the user's
+  programs with status, findings and token spend, and links to the normal task detail.
 - **The run can choose one model for every agent.** The start form can pin an LLM profile. On a
   Bounty run, that profile applies to the planner, workers, goal decomposer and reporter even when
   those agents have their own global bindings. Without a pin, the normal agent binding → task chain

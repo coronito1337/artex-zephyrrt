@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -219,6 +220,39 @@ func (s *Server) bountyVersionDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"version": v, "diff": diff})
+}
+
+func (s *Server) bountyListTasks(w http.ResponseWriter, r *http.Request) {
+	userID, ok := bountyUserID(r)
+	if !ok {
+		writeErr(w, 401, "not signed in")
+		return
+	}
+	programs, err := s.m.pg.ListBountyProgramsByUser(r.Context(), userID)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	projects := make(map[int64]bool, len(programs))
+	for _, p := range programs {
+		projects[p.ProjectID] = true
+	}
+	metrics, err := s.m.pg.TaskListMetricsAll()
+	if err != nil {
+		log.Printf("[bounty] task list metrics query failed — metrics zeroed: %v", err)
+	}
+	archiveBlockers, _ := s.m.pg.TaskArchiveBlockers()
+	tasks := make([]TaskDTO, 0)
+	for _, t := range s.m.List() {
+		if !projects[t.ProjectID] {
+			continue
+		}
+		dto := taskDTO(t, s.resolvedTaskStatus(t))
+		applyTaskArchiveBlocker(&dto, archiveBlockers)
+		s.applyTaskMetrics(&dto, t, metrics[t.ExpID])
+		tasks = append(tasks, dto)
+	}
+	writeJSON(w, 200, map[string]any{"tasks": tasks})
 }
 
 func (s *Server) bountyListRuns(w http.ResponseWriter, r *http.Request) {
