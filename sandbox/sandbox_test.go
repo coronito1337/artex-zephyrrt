@@ -366,7 +366,7 @@ type composeProject struct {
 // the host environment removed, then appends extra env entries.
 func composeRendered(t *testing.T, extra ...string) composeProject {
 	t.Helper()
-	return renderComposeFiles(t, []string{"../docker-compose.yml", "../docker-compose.sandbox.yml"}, extra...)
+	return renderComposeFiles(t, []string{"../docker-compose.yml", "../deploy/compose/docker-compose.sandbox.yml"}, extra...)
 }
 
 func renderComposeFiles(t *testing.T, files []string, extra ...string) composeProject {
@@ -478,14 +478,14 @@ func TestComposeDocumentedOverlaysRender(t *testing.T) {
 		service string
 	}{
 		{"base", []string{"../docker-compose.yml"}, "artex"},
-		{"desktop", []string{"../docker-compose.yml", "../docker-compose.desktop.yml"}, "artex"},
-		{"ghcr-desktop", []string{"../docker-compose.ghcr.yml", "../docker-compose.desktop.yml"}, "artex"},
-		{"orbstack", []string{"../docker-compose.yml", "../docker-compose.desktop.yml", "../docker-compose.orbstack.yml"}, "artex-data-init"},
-		{"egress", []string{"../docker-compose.yml", "../docker-compose.egress.yml"}, "egress-guard"},
-		{"ghidra", []string{"../docker-compose.yml", "../docker-compose.ghidra.yml"}, "ghidra"},
-		{"jepa", []string{"../docker-compose.yml", "../docker-compose.jepa.yml"}, "jepa"},
-		{"ghcr-jepa", []string{"../docker-compose.ghcr.yml", "../docker-compose.jepa.yml"}, "jepa"},
-		{"selinux", []string{"../docker-compose.yml", "../docker-compose.selinux.yml"}, "artex"},
+		{"desktop", []string{"../docker-compose.yml", "../deploy/compose/docker-compose.desktop.yml"}, "artex"},
+		{"ghcr-desktop", []string{"../docker-compose.ghcr.yml", "../deploy/compose/docker-compose.desktop.yml"}, "artex"},
+		{"orbstack", []string{"../docker-compose.yml", "../deploy/compose/docker-compose.desktop.yml", "../deploy/compose/docker-compose.orbstack.yml"}, "artex-data-init"},
+		{"egress", []string{"../docker-compose.yml", "../deploy/compose/docker-compose.egress.yml"}, "egress-guard"},
+		{"ghidra", []string{"../docker-compose.yml", "../deploy/compose/docker-compose.ghidra.yml"}, "ghidra"},
+		{"jepa", []string{"../docker-compose.yml", "../deploy/compose/docker-compose.jepa.yml"}, "jepa"},
+		{"ghcr-jepa", []string{"../docker-compose.ghcr.yml", "../deploy/compose/docker-compose.jepa.yml"}, "jepa"},
+		{"selinux", []string{"../docker-compose.yml", "../deploy/compose/docker-compose.selinux.yml"}, "artex"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -506,7 +506,7 @@ func TestGHCRComposeLandlockSettings(t *testing.T) {
 
 // The compatibility overlay can mask a missing key in the base file.
 func TestComposeLandlockSettings(t *testing.T) {
-	for _, file := range []string{"docker-compose.yml", "docker-compose.ghcr.yml", "docker-compose.sandbox.yml"} {
+	for _, file := range []string{"docker-compose.yml", "docker-compose.ghcr.yml", "deploy/compose/docker-compose.sandbox.yml"} {
 		raw, err := os.ReadFile("../" + file)
 		if err != nil {
 			t.Fatal(err)

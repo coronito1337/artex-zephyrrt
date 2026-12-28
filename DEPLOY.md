@@ -1,6 +1,6 @@
-# ARTEX engagement console — fresh deployment
+# ZephyrRT engagement console — fresh deployment
 
-This is the ARTEX fork used for engagement work: company-filtered projects,
+This is the ZephyrRT fork used for engagement work: company-filtered projects,
 project-scoped engagement data, OOB callbacks, task-owned reverse shells,
 loot inventory and USD costs.
 
@@ -77,7 +77,7 @@ A task’s **Reverse shells** tab then provisions a task-owned probe; the stager
 sends `OOB1:<token>` and the session auto-binds to the task.
 
 For a custom external listener, set **Reverse-shell endpoint → Custom host:port**
-in **System → OOB**. ARTEX will show the callback address to the task but cannot
+in **System → OOB**. ZephyrRT will show the callback address to the task but cannot
 auto-attribute or attach a console to a listener it does not host.
 
 ## 4. Projects, companies and scope

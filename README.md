@@ -14,7 +14,7 @@ findings, OOB data and costs.
 [![Go](https://img.shields.io/github/go-mod/go-version/coronito1337/artex-zephyrrt?color=6b34db)](go.mod)
 [![Fork of ARTEX](https://img.shields.io/badge/fork-of%20ARTEX-6b34db)](https://github.com/BaaRai/ARTEX)
 
-[Quick start](#quick-start) · [ZephyrRT changes](#zephyrrt-changes) · [Deploy guide](DEPLOY.md) · [Screenshots](#screenshots) · [How it works](#how-it-works) · [Installation](#installation) · [Configuration](#configuration) · [Security](SECURITY.md)
+[Quick start](#quick-start) · [ZephyrRT changes](#zephyrrt-changes) · [Deploy guide](DEPLOY.md) · [Docs](docs/README.md) · [Screenshots](#screenshots) · [How it works](#how-it-works) · [Installation](#installation) · [Configuration](#configuration) · [Security](SECURITY.md)
 
 </div>
 
@@ -79,7 +79,7 @@ docker compose logs artex | grep "Setup token"
 
 > **On Docker Desktop for Windows or macOS**, add the Desktop overlay so agent isolation holds:
 > run the two build commands above, then start with
-> `docker compose -f docker-compose.yml -f docker-compose.desktop.yml up -d`. Without it the
+> `docker compose -f docker-compose.yml -f deploy/compose/docker-compose.desktop.yml up -d`. Without it the
 > `artex` container crash-loops on the isolation self-test. See
 > [Docker Desktop on Windows and macOS](#docker-desktop-on-windows-and-macos).
 
@@ -667,7 +667,7 @@ cannot write to them; on Docker Desktop it cannot: Windows/WSL forces the bind m
 `root:root 0755` inside the container but does not enforce it, so uid 10001 can still create files.
 (That is also why the `chmod -R go-w` workaround helps on WSL but does nothing on a Mac.)
 
-Layer `docker-compose.desktop.yml` over the base file to swap those three host bind mounts for
+Layer `deploy/compose/docker-compose.desktop.yml` over the base file to swap those three host bind mounts for
 Docker-managed named volumes, which live inside the VM's own filesystem where the server's
 permission hardening takes effect, so isolation stays **enabled** (no `-dev-insecure-no-isolation`):
 
@@ -677,9 +677,9 @@ encrypted secrets, seed the named `keys` and `data` volumes **before the first `
 an empty `keys` volume:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.desktop.yml create artex
-docker compose -f docker-compose.yml -f docker-compose.desktop.yml cp ./keys/. artex:/app/keys
-docker compose -f docker-compose.yml -f docker-compose.desktop.yml cp ./data/. artex:/app/data
+docker compose -f docker-compose.yml -f deploy/compose/docker-compose.desktop.yml create artex
+docker compose -f docker-compose.yml -f deploy/compose/docker-compose.desktop.yml cp ./keys/. artex:/app/keys
+docker compose -f docker-compose.yml -f deploy/compose/docker-compose.desktop.yml cp ./data/. artex:/app/data
 ```
 
 Then start the stack:
@@ -688,21 +688,21 @@ Then start the stack:
 # From this checkout — the build-only sandbox images need an explicit build (#900):
 docker compose build artex artex-runner
 docker compose --profile build-only build artex-worker artex-egress-proxy
-docker compose -f docker-compose.yml -f docker-compose.desktop.yml up -d
+docker compose -f docker-compose.yml -f deploy/compose/docker-compose.desktop.yml up -d
 # or, from the prebuilt image (use -f docker-compose.ghcr.yml in the migration commands above too):
-docker compose -f docker-compose.ghcr.yml -f docker-compose.desktop.yml up -d
+docker compose -f docker-compose.ghcr.yml -f deploy/compose/docker-compose.desktop.yml up -d
 ```
 
 Keep the same `-f` pair for every later `docker compose` command (`logs`, `up -d artex`, `down`,
-`cp`): `-f docker-compose.yml -f docker-compose.desktop.yml` for local builds, or
-`-f docker-compose.ghcr.yml -f docker-compose.desktop.yml` when running the prebuilt GHCR image. The
+`cp`): `-f docker-compose.yml -f deploy/compose/docker-compose.desktop.yml` for local builds, or
+`-f docker-compose.ghcr.yml -f deploy/compose/docker-compose.desktop.yml` when running the prebuilt GHCR image. The
 named volumes persist across rebuilds, but `data` and `keys` are no longer directly browsable at the
 project path — inspect or back them up with
-`docker compose -f docker-compose.yml -f docker-compose.desktop.yml cp artex:/app/data ./data` (and
+`docker compose -f docker-compose.yml -f deploy/compose/docker-compose.desktop.yml cp artex:/app/data ./data` (and
 the same for `/app/keys`, substituting `-f docker-compose.ghcr.yml` for GHCR). `/app/skills` is seeded
 from the image's baked skills the first time the volume is created; with a local checkout you can
 refresh it with
-`docker compose -f docker-compose.yml -f docker-compose.desktop.yml cp ./skills/. artex:/app/skills`,
+`docker compose -f docker-compose.yml -f deploy/compose/docker-compose.desktop.yml cp ./skills/. artex:/app/skills`,
 while GHCR-only installs without a checkout can either stop the stack (`down`) and remove the
 `skills` volume so the next start re-seeds built-in skills from the new image, or bind-mount a host
 directory of custom skills. **Native-Linux installs on a Linux filesystem do not need this overlay**
@@ -723,7 +723,7 @@ An optional sidecar adds Ghidra's `analyzeHeadless` behind the built-in `ghidra_
 list strings and rank the attack surface. Binaries are analyzed, never executed.
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.ghidra.yml up -d
+docker compose -f docker-compose.yml -f deploy/compose/docker-compose.ghidra.yml up -d
 ```
 
 The opt-in overlay starts the digest-pinned `ghidra-headless-rest` image on an isolated
@@ -861,14 +861,17 @@ For environment-based setup, set `ARTEX_LLM_PROVIDER=bedrock-gateway`,
 model provider. The credential is a GitHub token, not a model API key: paste a fine-grained token
 (`github_pat_`) or an OAuth token (`gho_`/`ghu_`), or use **Sign in with GitHub**, which runs the
 OAuth device flow and keeps the resulting token on the server — the browser only ever receives a
-one-time handle and a mask. The sign-in needs a GitHub OAuth App client ID (registered once under
-GitHub → Settings → Developer settings → OAuth Apps; no callback URL is used). Classic personal
-access tokens (`ghp_`) are refused, because Copilot does not accept them.
+one-time handle and a mask. The flow uses GitHub's own Copilot application, so no OAuth App has to be
+registered: **Start sign-in** shows a code and the link to `github.com/login/device`. An operator who
+needs a different application sets `ARTEX_COPILOT_CLIENT_ID`, or uses *Use a different GitHub app* in
+the sign-in panel. Classic personal access tokens (`ghp_`) are refused, because Copilot does not
+accept them.
 
 ARTEX exchanges the GitHub token for a short-lived Copilot API token and refreshes it on expiry or
 on an unexpected 401; the GitHub token itself is never sent to the model endpoint. The base URL
-defaults to `https://api.githubcopilot.com` and the **↻** button lists the models the account may
-use.
+defaults to `https://api.githubcopilot.com`; the model picker next to **Model** lists the models the
+account may use, with their context windows, and falls back to the bundled catalogue only when the
+endpoint cannot supply a list.
 
 Copilot prices every model differently — GPT-6 Luna is $0.10 input / $0.50 output per 1M tokens,
 GPT-6.3 Astra $8.00 / $40.00, and the cached-input, cache-write rates spread the same way — so
@@ -1039,7 +1042,7 @@ panel ask the optional `artex-jepa` sidecar to score the traffic a task's record
 from secret-free structural descriptions. It never widens scope or forbids a request, and a slow or
 dead sidecar never blocks a task. The model starts untrained: record transitions with
 `ARTEX_JEPA_RECORD=true` and train it first, or download a published checkpoint. Start it with
-the `docker-compose.jepa.yml` overlay (or `jepa.enabled` in Helm); see [docs/jepa.md](docs/jepa.md).
+the `deploy/compose/docker-compose.jepa.yml` overlay (or `jepa.enabled` in Helm); see [docs/jepa.md](docs/jepa.md).
 
 **Common flags**: `./start.sh -addr :8787 -proxy :8788` (`-addr` frontend/API, `-proxy` traffic
 recording proxy).
@@ -1230,13 +1233,13 @@ scripts/backup.sh --with-data          # db dump + host data/ archive, keep 14
 scripts/backup.sh --keep 7             # db only, keep 7
 ```
 
-> **With `docker-compose.desktop.yml` (named volumes):** `--with-data` archives the host `./data`
+> **With `deploy/compose/docker-compose.desktop.yml` (named volumes):** `--with-data` archives the host `./data`
 > directory, not the Docker-managed `data` volume. Back up the named volume directly via
-> `docker compose -f docker-compose.yml -f docker-compose.desktop.yml cp artex:/app/data ./data`
-> (use `-f docker-compose.ghcr.yml -f docker-compose.desktop.yml` for GHCR), or archive it with
+> `docker compose -f docker-compose.yml -f deploy/compose/docker-compose.desktop.yml cp artex:/app/data ./data`
+> (use `-f docker-compose.ghcr.yml -f deploy/compose/docker-compose.desktop.yml` for GHCR), or archive it with
 > `docker run --rm -v <project>_data:/from:ro -v "$PWD/backups":/to alpine tar -czf /to/artex-data.tar.gz -C /from .`
 > (where `<project>_data` is the Compose project's `data` volume — inspect volume names with
-> `docker compose -f docker-compose.yml -f docker-compose.desktop.yml config --volumes` and
+> `docker compose -f docker-compose.yml -f deploy/compose/docker-compose.desktop.yml config --volumes` and
 > `docker volume ls`; back up the project's `keys` volume the same way).
 
 With the `postgres` service running and the target database empty, restore the dump:
@@ -1276,9 +1279,9 @@ Daily cron example (03:20, operator crontab):
 > upgrades the same way, but the `skills` volume is seeded from the image only when it is first
 > created, so a newer image's updated built-in skills do not reach an existing volume. After
 > upgrading, either refresh it from a local checkout with `docker compose -f docker-compose.yml -f
-> docker-compose.desktop.yml cp ./skills/. artex:/app/skills`, or — for GHCR installs without a
+> deploy/compose/docker-compose.desktop.yml cp ./skills/. artex:/app/skills`, or — for GHCR installs without a
 > checkout — stop the stack first (`docker compose -f docker-compose.ghcr.yml -f
-> docker-compose.desktop.yml down`, or `-f docker-compose.yml` for local builds) before removing the
+> deploy/compose/docker-compose.desktop.yml down`, or `-f docker-compose.yml` for local builds) before removing the
 > volume (`docker volume rm <project>_skills`, checking the project's volume name via `docker compose ... config --volumes` / `docker volume ls`) so the next start re-seeds built-in skills from the new
 > image (alternatively, bind-mount a host directory of custom skills).
 
@@ -1576,7 +1579,7 @@ docker compose -f docker-compose.ghcr.yml --profile build-only pull
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-`docker-compose.sandbox.yml` remains as a compatibility overlay for existing
+`deploy/compose/docker-compose.sandbox.yml` remains as a compatibility overlay for existing
 commands; it is no longer required.
 
 See [`docs/SANDBOX.md`](docs/SANDBOX.md) for the runner API, per-task internal

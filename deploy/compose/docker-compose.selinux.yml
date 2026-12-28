@@ -4,7 +4,7 @@
 # mounts it read-only into every task worker, which a private label would deny.
 #
 # Usage:
-#   docker compose -f docker-compose.yml -f docker-compose.selinux.yml up -d
+#   docker compose -f docker-compose.yml -f deploy/compose/docker-compose.selinux.yml up -d
 services:
   artex:
     volumes: !override

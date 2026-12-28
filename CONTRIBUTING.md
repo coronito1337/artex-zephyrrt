@@ -1,13 +1,20 @@
 # Contributing
 
-[English](CONTRIBUTING.md) · [Deutsch](CONTRIBUTING.de.md) · [日本語](CONTRIBUTING.ja.md) · [Русский](CONTRIBUTING.ru.md)
-
 ## First contribution
 
 - **Share feedback.** Check [open issues](https://github.com/BaaRai/ARTEX/issues) for the same problem or proposal and add any new details there. For a new idea, explain what you were trying to do and what would make it easier.
 - **Report a problem.** Include a short reproduction and the relevant environment. For a UI issue, a sanitized screenshot and the browser version can help. Remove credentials, private URLs, and sensitive task data before posting.
 - **Report a security issue.** Do not open a public issue for a vulnerability; follow [SECURITY.md](SECURITY.md) to report it privately.
 - **Send a small change.** A documentation correction or a focused UI improvement is a good place to start. Check [open pull requests](https://github.com/BaaRai/ARTEX/pulls) for overlapping work and refer to the relevant issue in your PR so readers can find the discussion.
+
+## Where things live
+
+[`docs/README.md`](docs/README.md) indexes every design and operations document by
+topic. For the code, start with [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (package
+map and the goal → finding walkthrough) and the provider wiring in
+`agent/provider.go`; the usage and cost ledger is `db/llm_usage.go`, the profile UI is
+`web/src/app/(main)/system/llm/`, and the Compose entrypoints and their optional
+overlays are described in [`deploy/compose/README.md`](deploy/compose/README.md).
 
 ## Pull requests
 
@@ -62,4 +69,4 @@ old and new digests in the PR so reviewers can verify the change.
 
 ## Security
 
-- Do not open a public issue for a vulnerability in ARTEX itself. Follow the [private reporting instructions](SECURITY.md#reporting-a-vulnerability).
+- Do not open a public issue for a vulnerability in ZephyrRT itself. Follow the [private reporting instructions](SECURITY.md#reporting-a-vulnerability).

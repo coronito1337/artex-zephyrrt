@@ -1,4 +1,4 @@
-# Platform design: Projects, OOB nodes, and black-box engagements on ARTEX
+# Platform design: Projects, OOB nodes, and black-box engagements on ZephyrRT
 
 - **Status:** Draft for review (revised 3 — adds skill refresh job)
 - **Date:** 2026-12-26
@@ -8,7 +8,7 @@
   2. A Burp-Collaborator-style, self-hostable OOB node usable on the operator's machine or on a remote host (e.g. an AWS EC2 instance), with arbitrary listener ports/protocols.
   3. A black-box engagement workflow built on top of projects, scope, recon, tasks, findings, and OOB.
   4. Reverse-shell callback capture and a guarded interactive session console on OOB nodes.
-  5. Methodology knowledge registered as versioned ARTEX skills (black-box engagement, OOB blind testing, reverse-shell callbacks, OWASP Top 10:2025, common vulnerabilities).
+  5. Methodology knowledge registered as versioned ZephyrRT skills (black-box engagement, OOB blind testing, reverse-shell callbacks, OWASP Top 10:2025, common vulnerabilities).
   6. A system-scoped skill-refresh job that keeps existing skills current with reviewed vulnerability/attack-vector intelligence without touching project data.
 - **Decisions locked in this revision**
   - Single-operator deployment initially (no multi-user RBAC in the first phases).
@@ -27,14 +27,14 @@
 
 ## 1. Summary
 
-ARTEX currently organises work around **companies**. Companies own scope and assets; tasks can attach to one or more companies; assets are globally unique rows. OOB exists as two disconnected in-memory prototypes (`oob_probe` HTTP listener and global `dnslog` Interactsh client). Both are lost on restart and cannot be isolated per project.
+ZephyrRT currently organises work around **companies**. Companies own scope and assets; tasks can attach to one or more companies; assets are globally unique rows. OOB exists as two disconnected in-memory prototypes (`oob_probe` HTTP listener and global `dnslog` Interactsh client). Both are lost on restart and cannot be isolated per project.
 
 The target platform changes this as follows:
 
 1. **Projects are the engagement and isolation boundary.** A project owns scope, assets, tasks, findings, credentials, traffic, OOB resources, and reports. **Clients** are an optional grouping layer above projects (client → many projects) with no scope, assets, findings, or credentials of their own. Nothing secret or engagement-specific is inherited from a client or shared between sibling projects.
 2. **OOB is a node + control-plane architecture.**
    - **`artex-oob` node** is a standalone service the operator runs on their own machine, a LAN box, or a remote cloud instance. It terminates callbacks on configured DNS/HTTP/SMTP/LDAP/raw TCP/UDP ports and buffers interactions locally in SQLite/files.
-   - **ARTEX panel** registers one or more nodes: self-hosted `artex_node` instances and existing Interactsh-compatible services. It allocates project/task/intent-scoped probes, polls/normalises interactions from nodes, and feeds them into traffic correlation, planner wake-up, findings evidence, and UI.
+   - **ZephyrRT panel** registers one or more nodes: self-hosted `artex_node` instances and existing Interactsh-compatible services. It allocates project/task/intent-scoped probes, polls/normalises interactions from nodes, and feeds them into traffic correlation, planner wake-up, findings evidence, and UI.
    - Because the panel polls the node's admin API, the panel can sit behind NAT on a laptop while the node is a public AWS instance; a local node works the same way over loopback.
    - Any port can be opened on an `artex_node` in the panel UI: each listener has `port`, `transport (tcp/udp)`, `mode (http/https/dns/smtp/smtps/ldap/ldaps/tls/raw)`, and TLS flag. Unknown protocols are captured in raw mode.
    - **All project zones live under one base OOB domain** delegated to the node (e.g. `<project>.<base-oob-domain>`); there are no custom project domains in the initial release. An Interactsh-compatible provider issues its own probe hosts, which the panel maps to the same project-scoped probe records.
@@ -45,7 +45,7 @@ The target platform changes this as follows:
 
 6. **Methodology skills stay current via a guarded refresh job.** A system-level background job polls operator-configured public security sources, drafts cited notes for existing skills into one managed block at the end of `SKILL.md`, and stages diffs for operator approval (opt-in trusted-source auto-apply). Every change is versioned and rollback-able; the job touches no project/client data, and intel notes never override scope, RoE, or evidence rules (`docs/architecture/skill-refresh.md`).
 
-This is a fork/extension of ARTEX in the same repository, not an external wrapper: isolation and workflow must be enforced inside its stores, engine, tools, recorder, and UI.
+This is a fork/extension of ZephyrRT in the same repository, not an external wrapper: isolation and workflow must be enforced inside its stores, engine, tools, recorder, and UI.
 
 ---
 
@@ -60,7 +60,7 @@ This is a fork/extension of ARTEX in the same repository, not an external wrappe
 | OOB HTTP probe | `oob.Store` in memory: 1024 global / 128 per task probes, 256 interactions, HTTP listener, random HMAC secret each process; env-gated `ARTEX_OOB_*` (`oob/`, `server/oob.go`) | Replace with node-backed, project-scoped persistent probes; keep redaction/task correlation ideas. |
 | OOB correlation | `traffic` scans outgoing URL/headers/body for active tokens of the same task and binds `origin_exchange_id` (`traffic/observer.go:188`, `traffic/oob.go`); passive signal `OOB_INTERACTION_CONFIRMED` | Extend to project probes; persist origin binding. |
 | DNSLog | Single global `dnslog_config`; Interactsh client; in-memory sessions (128 max / 16 per owner / 1 h TTL); 15 s background poller; hits recorded as activity + fact; planner woken via `NotifyOOB` (`server/dnslog.go`, `server/dnslog_oob.go`) | Reuse the delivery pattern; keep Interactsh as an optional provider adapter. |
-| Identity | `users`/`user_sessions` tables exist (migration `0029_users.sql`) but login is still a single ARTEX account/JWT; no per-resource RBAC | Stay single-operator for now; no `project_members` in the initial schema. |
+| Identity | `users`/`user_sessions` tables exist (migration `0029_users.sql`) but login is still a single ZephyrRT account/JWT; no per-resource RBAC | Stay single-operator for now; no `project_members` in the initial schema. |
 | Scope gating | `task_scope`, `task_scope_egress`, `intercept` target gate, scope approvals (`server/orchestrate`, `db/task_scope.go`, `db/company_scope.go`) | Reuse for project scope and black-box discovery approvals; add exclusions (`deny`) and a candidate queue. |
 
 ---
@@ -116,7 +116,7 @@ erDiagram
 
 ## 4. Data model
 
-DDL below is a design sketch. Final migrations follow ARTEX's append-only numbered migration rules (`db/migrations/`, next free number after `0049`); this design adds `0050`–`0053`.
+DDL below is a design sketch. Final migrations follow ZephyrRT's append-only numbered migration rules (`db/migrations/`, next free number after `0049`); this design adds `0050`–`0053`.
 
 ### 4.1 Clients, projects, and engagement metadata (`0050_projects.sql`)
 
@@ -376,7 +376,7 @@ CREATE TABLE oob_interactions (
     headers          JSONB NOT NULL DEFAULT '{}'::jsonb,  -- allowlisted + redacted
     body_sha256      BYTEA,
     body_size        INTEGER,
-    body_ref         TEXT,                          -- encrypted evidence blob in ARTEX store (shell_session: recorded transcript)
+    body_ref         TEXT,                          -- encrypted evidence blob in ZephyrRT store (shell_session: recorded transcript)
     summary          TEXT NOT NULL DEFAULT '',
     dedupe_key       TEXT,
     expires_at       TIMESTAMPTZ NOT NULL,         -- observed_at + projects.retention_days (default 7); ignored while bound to a finding
@@ -420,7 +420,7 @@ CREATE TABLE oob_shell_sessions (
     transcript_state  TEXT NOT NULL DEFAULT 'pending'
                       CHECK (transcript_state IN ('pending','available','truncated','expired','purged')),
     transcript_sha256 BYTEA,
-    transcript_ref    TEXT,                             -- encrypted evidence blob in ARTEX store
+    transcript_ref    TEXT,                             -- encrypted evidence blob in ZephyrRT store
     transcript_size   BIGINT,
     recorded_input    BOOLEAN NOT NULL DEFAULT FALSE,
     expires_at        TIMESTAMPTZ NOT NULL,             -- (ended_at or started_at) + project retention; live/pinned exempt
@@ -461,7 +461,7 @@ CREATE TABLE finding_oob_bindings (
 );
 ```
 
-**Node-local storage** (inside `artex-oob`, not in ARTEX's Postgres): SQLite in WAL mode plus a bounded encrypted blob directory. Tables: `listeners` (actual bound sockets/errors), `events` (monotonic cursor id, token label, protocol, observed_at, remote addr/port, normalized metadata, body blob reference), `sessions` (interactive shell session id, listener, token hash/SNI label, state, byte counters, transcript blob reference), and `session_chunks` (per-session output sequence/ring buffer for resumable console attach). The node enforces its own queue limits (e.g. max 50,000 events or 512 MiB, and a 7-day maximum spool TTL), rate limits, and body caps; it prunes acknowledged/expired events after the panel's cursor passes them. Shell sessions/transcripts have separate caps (Section 6.4a) and are pruned once the panel has ingested a closed session's final transcript and its retention/ack expires. Panel Postgres is the canonical, project-scoped store and applies the 7-day default project retention. A node never needs database access to ARTEX.
+**Node-local storage** (inside `artex-oob`, not in ZephyrRT's Postgres): SQLite in WAL mode plus a bounded encrypted blob directory. Tables: `listeners` (actual bound sockets/errors), `events` (monotonic cursor id, token label, protocol, observed_at, remote addr/port, normalized metadata, body blob reference), `sessions` (interactive shell session id, listener, token hash/SNI label, state, byte counters, transcript blob reference), and `session_chunks` (per-session output sequence/ring buffer for resumable console attach). The node enforces its own queue limits (e.g. max 50,000 events or 512 MiB, and a 7-day maximum spool TTL), rate limits, and body caps; it prunes acknowledged/expired events after the panel's cursor passes them. Shell sessions/transcripts have separate caps (Section 6.4a) and are pruned once the panel has ingested a closed session's final transcript and its retention/ack expires. Panel Postgres is the canonical, project-scoped store and applies the 7-day default project retention. A node never needs database access to ZephyrRT.
 
 ### 4.4 Black-box discovery data (`0052_blackbox_workflow.sql` or folded into `0050`)
 
@@ -527,19 +527,19 @@ System-scoped tables (`skill_refresh_sources`, `skill_refresh_source_items`, `sk
 
 ### 6.1 Deployment modes (Burp-Collaborator-like)
 
-An OOB node is a standalone `artex-oob` binary (Docker image too) with its own data directory. It does not need ARTEX's Postgres. Supported provider kinds are built-in `artex_node` and `interactsh` (compatible services).
+An OOB node is a standalone `artex-oob` binary (Docker image too) with its own data directory. It does not need ZephyrRT's Postgres. Supported provider kinds are built-in `artex_node` and `interactsh` (compatible services).
 
 - **Own machine / localhost**: node runs on the operator's machine or a LAN host. For targets that must reach it from the internet, expose it through a public IP/port-forward/tunnel; for local/lab targets loopback or LAN is enough. All project endpoints still sit under the node's one base OOB domain.
-- **Remote host (e.g. AWS EC2)**: node runs on a public instance and is authoritative for the single base OOB domain (e.g. `oob.example.net`): the domain's NS records point to the node's public IP. ARTEX panel connects to the node's admin API over HTTPS; the panel itself can be behind NAT because it **pulls** from the node.
-- **Interactsh-compatible service**: `kind='interactsh'` adapter wraps an existing Interactsh-compatible server (the one used today by `dnslog`) and uses its provider-issued callback hosts. External services do not support arbitrary listeners/ports; in ARTEX their interactions still map to project-scoped probes, findings, and the same UI. No Burp Collaborator adapter is planned.
+- **Remote host (e.g. AWS EC2)**: node runs on a public instance and is authoritative for the single base OOB domain (e.g. `oob.example.net`): the domain's NS records point to the node's public IP. ZephyrRT panel connects to the node's admin API over HTTPS; the panel itself can be behind NAT because it **pulls** from the node.
+- **Interactsh-compatible service**: `kind='interactsh'` adapter wraps an existing Interactsh-compatible server (the one used today by `dnslog`) and uses its provider-issued callback hosts. External services do not support arbitrary listeners/ports; in ZephyrRT their interactions still map to project-scoped probes, findings, and the same UI. No Burp Collaborator adapter is planned.
 - **One base domain, many project subdomains**: `artex-oob` is authoritative for the base OOB domain; all project endpoints are `<project-subdomain>.<base-oob-domain>` and probes are under that endpoint. No custom/delegated project domains in v1.
 
 Setup flow:
 
 1. On the node host: `artex-oob init` (generates admin token, node key for sealing local blobs, and `base_domain`, e.g. `oob.example.net`) then `artex-oob serve`.
 2. Public DNS: delegate NS for `oob.example.net` to the node's public IP; the node's authoritative DNS synthesizes records for project subdomains. Security group/firewall allows DNS (UDP/TCP 53), the admin port, and whichever listener ports are enabled.
-3. In ARTEX: System → OOB Nodes → **Add node** with name, admin API URL, admin token, and base OOB domain; panel calls `GET /v1/health`, seals the token in `oob_nodes.auth_sealed`, and marks the node online. An existing `dnslog_config` can seed an `interactsh` node instead.
-4. In ARTEX: manage listeners on the node (add/edit port, transport, mode, TLS); panel pushes desired config to the node admin API and shows actual bind status/errors (privileged ports need `CAP_NET_BIND_SERVICE`/root; in-use ports report an error).
+3. In ZephyrRT: System → OOB Nodes → **Add node** with name, admin API URL, admin token, and base OOB domain; panel calls `GET /v1/health`, seals the token in `oob_nodes.auth_sealed`, and marks the node online. An existing `dnslog_config` can seed an `interactsh` node instead.
+4. In ZephyrRT: manage listeners on the node (add/edit port, transport, mode, TLS); panel pushes desired config to the node admin API and shows actual bind status/errors (privileged ports need `CAP_NET_BIND_SERVICE`/root; in-use ports report an error).
 5. Creating a project auto-creates a project-subdomain endpoint on the default active `artex_node` (or the operator selects a node), e.g. `p-7k3m2a9f.oob.example.net`; the node obtains the per-project wildcard certificate via ACME DNS-01 on its own zone. Probe allocation then needs no node round-trip: the panel mints tokens locally and workers use the endpoint domain + listener snapshot.
 
 ### 6.2 OOB node admin API (pull model)
@@ -622,7 +622,7 @@ A reverse shell is accepted only on an `artex_node` listener with `interactive=T
 
 **Recording, evidence, and deletion**
 
-- The node records output always, and operator input only when the listener has `record_input=TRUE`. When a session ends the panel fetches the transcript once, stores it in ARTEX's encrypted blob store with sha256, and finalises the session as an `oob_interactions` row with `interaction_kind='shell_session'`, `protocol='tcp'` or `'tls'`, the session's attribution, `body_ref` = transcript, a summary, and `node_event_id='session:<session_id>'`. The interaction row may exist earlier (created at attribution) and is updated on finalisation; an unattributed/quarantined session gets an interaction row only after operator claim. `oob_shell_sessions.interaction_id` links them.
+- The node records output always, and operator input only when the listener has `record_input=TRUE`. When a session ends the panel fetches the transcript once, stores it in ZephyrRT's encrypted blob store with sha256, and finalises the session as an `oob_interactions` row with `interaction_kind='shell_session'`, `protocol='tcp'` or `'tls'`, the session's attribution, `body_ref` = transcript, a summary, and `node_event_id='session:<session_id>'`. The interaction row may exist earlier (created at attribution) and is updated on finalisation; an unattributed/quarantined session gets an interaction row only after operator claim. `oob_shell_sessions.interaction_id` links them.
 - Quarantine sessions have no project/probe/task and no interaction row; only System → OOB → Quarantine lists them, with claim/purge actions and a 7-day retention default.
 - Findings bind a session through `finding_oob_bindings` on its interaction row: binding pins metadata + transcript against the 7-day prune. Bind only after the session is closed and its transcript is available (or truncated with explicit note); open sessions can only be pinned after termination — so close/kill the shell before reporting. A `lost`/missing transcript cannot be sole proof.
 - Deletion/purge in Section 6.9 covers sessions and transcripts: live sessions must be terminated before deletion; pinned sessions require unbind-and-delete (bumps finding evidence version). Deleting an interaction cascades to its session; blobs are removed first. Quarantine rows are purged separately under System and never expose other projects' data.
@@ -636,7 +636,7 @@ A reverse shell is accepted only on an `artex_node` listener with `interactive=T
 - For each returned event:
   1. Resolve the endpoint by longest-suffix match of the event's Host/SNI/query name against `oob_endpoints.domain` (cached; `node.base_domain` identifies the node's zone) and extract the token label immediately below the endpoint domain (or from `/o/<token>/...`). Interactsh events map by provider session/correlation id. Look up `oob_probes` by `sha256(token)`; unknown or mismatched tokens are ignored and counted. This preserves project isolation: a token only maps to its own project and endpoint.
   2. Verify the probe belongs to that endpoint/project, is active/closed (not expired), the endpoint is active, and the node matches the endpoint's node. Reject/ignore mismatches.
-  3. Redact/normalise protocol fields (reuse and expand `oob.RedactCallbackPath`, header allowlist, `truncateDNSLogUTF8`, NUL/control stripping). Compute `remote_pseudonym` (HMAC of remote IP keyed per project/task, like existing `AnonymizeRemoteIP`) and keep raw `remote_addr` only for operator raw view. Write bounded body bytes into ARTEX's encrypted evidence blob store and record `body_ref`, `body_sha256`, `body_size`.
+  3. Redact/normalise protocol fields (reuse and expand `oob.RedactCallbackPath`, header allowlist, `truncateDNSLogUTF8`, NUL/control stripping). Compute `remote_pseudonym` (HMAC of remote IP keyed per project/task, like existing `AnonymizeRemoteIP`) and keep raw `remote_addr` only for operator raw view. Write bounded body bytes into ZephyrRT's encrypted evidence blob store and record `body_ref`, `body_sha256`, `body_size`.
   4. In one Postgres transaction: `INSERT oob_interactions ... ON CONFLICT (node_id, node_event_id) DO NOTHING` with `expires_at = observed_at + project.retention_days`; insert `oob_outbox` row if probe has a `task_id`; `UPDATE oob_probes SET last_interaction_at`; advance `oob_nodes.sync_cursor` and `last_poll_at`. Idempotent across retries and multiple panel restarts.
   5. `pg_notify('oob_events', project_id)` (optional wake-up for dispatcher/SSE). If panel crashes mid-transaction, cursor rolls back and events are re-fetched idempotently.
 - Batch limits (e.g. 500 events/poll) and backpressure; body blobs fetched lazily if not inline. Node events are only deleted after cursor advancement/retention policy; node must tolerate re-fetch after missed polls.
@@ -680,9 +680,9 @@ Evolve `oob_probe` (seeded for `worker`, `planner`, `pentest`, `assistant`; sche
 ### 6.8 Security, abuse, and operations
 
 - **Node hardening**: public listeners are unauthenticated by nature; token entropy + per-token/per-endpoint/per-source rate limits, connection caps, body/header/line/time limits, DNS response-rate limiting, no recursion/relay/proxy, malformed input recovery. Admin API on separate port with bearer token (TLS for non-loopback; restrict security group to operator/VPN). Node runs with minimal privileges except required low-port capability; data dir permissions private.
-- **Data protection**: bodies can contain exfiltrated client secrets. Node seals local blobs with its node key; admin API uses TLS; panel stores canonical bodies encrypted with ARTEX secret key/evidence store. Raw `remote_addr` and raw bodies are operator-only; agent/planner/UI default uses pseudonym + redacted summary. Back up node key/data dir and ARTEX `keys/` consistently.
+- **Data protection**: bodies can contain exfiltrated client secrets. Node seals local blobs with its node key; admin API uses TLS; panel stores canonical bodies encrypted with ZephyrRT secret key/evidence store. Raw `remote_addr` and raw bodies are operator-only; agent/planner/UI default uses pseudonym + redacted summary. Back up node key/data dir and ZephyrRT `keys/` consistently.
 - **Interactive reverse-shell access**: an interactive listener is an opt-in, high-risk capability. Public listeners stay unauthenticated but grant no control: the node console stream exists only on the admin API, authenticated with the node admin token (TLS on non-loopback) and tied to a session id. Panel attach/claim/terminate endpoints enforce project ownership, stage/window, RoE, scope (allow minus deny, deny never overridable), attribution confirmation, single-console locking, and rate/frame caps; every action is audited. Quarantine sessions are isolated from all project APIs. In v1 only the operator types into a console; no agent has shell input capability. Terminate on probe close, listener disable, project close, and window end.
-- **Untrusted content boundary**: callback data and shell transcripts stay inside ARTEX's data envelope; strip NUL/control/bidi characters for display and never render callback or terminal content as HTML. Live terminal disables OSC 52/clipboard, hyperlinks, window ops and title changes. Never execute callback content or follow callback-supplied URLs; the node never executes anything from a shell other than forwarding bytes.
+- **Untrusted content boundary**: callback data and shell transcripts stay inside ZephyrRT's data envelope; strip NUL/control/bidi characters for display and never render callback or terminal content as HTML. Live terminal disables OSC 52/clipboard, hyperlinks, window ops and title changes. Never execute callback content or follow callback-supplied URLs; the node never executes anything from a shell other than forwarding bytes.
 - **Retention and deletion**: see Section 6.9 (7-day default for interactions, shell sessions/transcripts and captured traffic; UI delete/purge; pinned finding evidence).
 - **Observability**: node `/v1/health` and metrics (events by protocol, drops, listener errors, queue depth, TLS cert expiry, live/detached sessions, refused/evicted sessions, transcript bytes, WS clients); panel metrics for poll lag, session/outbox backlog, ingest failures, expired/deleted counts, attach/terminate counts; UI system page shows node status/listeners/quarantine.
 
@@ -692,7 +692,7 @@ Evolve `oob_probe` (seeded for `worker`, `planner`, `pentest`, `assistant`; sche
 
 - `projects.retention_days` defaults to **7** (range 1–365 in the initial schema). It applies to **raw OOB interaction records/bodies** (`oob_interactions` and their blobs), **reverse-shell sessions and transcripts** (`oob_shell_sessions` + transcript blobs), and **captured traffic exchanges/raw blobs** for that project.
 - At ingest, `oob_interactions.expires_at = observed_at + projects.retention_days`; for shell-session interactions `observed_at = ended_at` (or `started_at` for a session without an end). `oob_shell_sessions.expires_at` is set to `(ended_at or started_at) + retention`; live sessions are exempt while connected. Quarantine sessions expire 7 days after node ingest (deployment default). Existing captured-traffic rows get an effective expiry from capture time + project retention. New projects use 7 days; the value is shown in project settings and OOB/Traffic page headers.
-- **Pinned evidence is exempt while bound**: an interaction referenced by `finding_oob_bindings` is not auto-pruned; its linked shell session and transcript are also pinned. Traffic snapshots bound to a finding via `finding_traffic_bindings` follow ARTEX's existing evidence-snapshot retention/pinning. When a finding is deleted or unbound, the interaction/session becomes eligible for the normal prune on the next run (a short grace period is acceptable; document it in the UI).
+- **Pinned evidence is exempt while bound**: an interaction referenced by `finding_oob_bindings` is not auto-pruned; its linked shell session and transcript are also pinned. Traffic snapshots bound to a finding via `finding_traffic_bindings` follow ZephyrRT's existing evidence-snapshot retention/pinning. When a finding is deleted or unbound, the interaction/session becomes eligible for the normal prune on the next run (a short grace period is acceptable; document it in the UI).
 - Node-local spool: acknowledged events are deleted from the node as the cursor advances; closed session transcripts are deleted from the node after the panel acknowledges ingest and the node spool TTL expires (max 7 days). Unacknowledged events/sessions are bounded by queue/session limits. Deleting an interaction/session in the panel does not rewind the node cursor, so it is not re-ingested.
 
 **Automatic pruning**
@@ -772,7 +772,7 @@ Evolve `oob_probe` (seeded for `worker`, `planner`, `pentest`, `assistant`; sche
 
 ### 7.4 Knowledge and methodology skills
 
-Draft skill directories are created in the repo under `skills/` (ARTEX loads skills from the configured skills directory, default `BaseDir()/skills`, each `<name>/SKILL.md` in agentskills.io frontmatter format; the directory name matches `name`). They are versioned, code-reviewed, and mounted read-only into worker containers like existing skills. The embedded knowledge pack (`knowledge/data/wstg.json`, `cwe.json`, `attack.json`) stays the taxonomy source; the skills add the task workflow and OWASP Top 10:2025 (which the pack does not yet embed). The reverse-shell callbacks skill covers the interactive-session console and stager templates.
+Draft skill directories are created in the repo under `skills/` (ZephyrRT loads skills from the configured skills directory, default `BaseDir()/skills`, each `<name>/SKILL.md` in agentskills.io frontmatter format; the directory name matches `name`). They are versioned, code-reviewed, and mounted read-only into worker containers like existing skills. The embedded knowledge pack (`knowledge/data/wstg.json`, `cwe.json`, `attack.json`) stays the taxonomy source; the skills add the task workflow and OWASP Top 10:2025 (which the pack does not yet embed). The reverse-shell callbacks skill covers the interactive-session console and stager templates.
 
 | Skill | Files | Purpose / when it triggers | Key contents |
 | --- | --- | --- | --- |
@@ -788,11 +788,11 @@ Integration notes:
 - Skill index budget (`agent/deferred.go: skillIndexMax = 1200`) bounds only the **names-only** system-prompt block (`SkillIndexBlock`), not skill descriptions: names are comma-separated and cut on a name boundary with `(+N more, all listed in the Skill tool)`. The shipped 22 skill names use 318 characters; adding the five new names brings this to 426/1200, so no index change is required. Descriptions live in the `Skill` tool description (`reg.Tool()`); keep them concise to limit tool-schema tokens. If deployments install many/long-named skills, raise `skillIndexMax` or keep the overflow pointer (which changes only how many names are shown in the system prompt).
 - Agents are told explicitly: no shell input tool exists; `oob_probe(sessions)` is read-only; reverse-shell console attach is an operator action in the UI.
 - **Skill refresh (`docs/architecture/skill-refresh.md`, migration `0053_skill_refresh.sql`):** a system-level job polls configured public sources and appends/replaces one managed `<!-- artex:threat-intel:start v1 --> … <!-- artex:threat-intel:end -->` block at the end of an existing `SKILL.md`. Frontmatter, existing instructions, scripts, and reference files are never touched. The block states that notes supplement the skill, never override scope/RoE/safety/evidence rules, and are not proof of vulnerability. System → Skills → Updates shows sources, pending diffs/citations, history/revisions, and rollback; auto-apply is off by default and opt-in only for operator-flagged trusted sources. The job uses a global model profile, has no tools, reads no project data, and does not change skill names, descriptions, or the skill index. See [`skill-refresh.md`](skill-refresh.md) for data model, API/UI, tests, and ops (writable skill volume/export).
-- Skill source licensing: `owasp-top10-2025` is adapted from OWASP Top 10:2025 (CC BY-SA 4.0) and keeps attribution; the other skills are original ARTEX project content referencing OWASP WSTG/CWE. If an OWASP Top 10 JSON is added to the embedded knowledge pack later, generate it from the official repo with the same attribution/source metadata as `knowledge/data/sources.json`.
+- Skill source licensing: `owasp-top10-2025` is adapted from OWASP Top 10:2025 (CC BY-SA 4.0) and keeps attribution; the other skills are original ZephyrRT project content referencing OWASP WSTG/CWE. If an OWASP Top 10 JSON is added to the embedded knowledge pack later, generate it from the official repo with the same attribution/source metadata as `knowledge/data/sources.json`.
 
 ---
 
-## 8. Migration from current ARTEX
+## 8. Migration from current ZephyrRT
 
 Goal: zero data loss, deterministic mapping. Run during a write freeze with backups of Postgres, `data/`, and `keys/`.
 
@@ -861,7 +861,7 @@ No migration for existing in-memory OOB sessions; the `dnslog` provider config c
 2. **Per-project certificate automation.** Wildcard certs for `*.<project>.<base-domain>` require the node to be authoritative for the base domain (ACME DNS-01) and may hit ACME issuance/renewal rate limits if many projects are activated at once. Mitigations: issue on endpoint activation, reuse/renew certs before expiry, allow operator-provided certs, stagger bulk project creates. This is a build-phase concern for Phase 2.
 3. **Discovery source availability, cost and freshness.** Each provider has its own API keys, quotas, terms and stale data; "any relevant source" is implemented through adapters that are enabled when credentials exist, and uncovered sources are reported as coverage gaps. Third-party records are untrusted provenance and must never grant scope by themselves. Rate-limit and per-provider budgets are needed so recon tasks stay within RoE.
 4. **Raw TCP/UDP attribution.** Tokenless protocols can only be correlated heuristically via a recent DNS lookup from the same source. For blind reverse shells, ensure payload templates use hostname-based callbacks or a first DNS lookup; UI/agents must clearly mark `dns_ip_time` attribution as weaker and requiring operator confirmation.
-5. **Capture sensitivity/compliance.** Callback bodies and reverse-shell transcripts (and opt-in input recordings) may contain client secrets. Even with 7-day default retention and UI deletion, backups keep deleted data until rotated; node keys, ARTEX keys, operator raw-view audit, and data residency must be handled before remote/shared nodes carry client data. Keep `record_input` off unless needed and redact report excerpts.
+5. **Capture sensitivity/compliance.** Callback bodies and reverse-shell transcripts (and opt-in input recordings) may contain client secrets. Even with 7-day default retention and UI deletion, backups keep deleted data until rotated; node keys, ZephyrRT keys, operator raw-view audit, and data residency must be handled before remote/shared nodes carry client data. Keep `record_input` off unless needed and redact report excerpts.
 6. **Legacy multi-company tasks/shared assets.** Sample production data before fixing migration rules; if many tasks span companies or assets are shared across many tasks/projects, consider blocking auto-migration and providing a guided split.
 7. **Single-operator assumption.** Fine for now; project isolation is still enforced in code. If multi-user becomes needed, add `project_members` + role guards at the already project-nested APIs without schema changes to tenant tables.
 8. **Prompt/tool compatibility and skill budget.** Replacing `dnslog`/`oob_probe`, adding `propose_scope_candidate`, adding the `sessions` action/stager templates, and adding five skills requires seeded tool migrations/refresh flags, prompt updates, and a skill-index check. The 1200-character `skillIndexMax` (`agent/deferred.go`) bounds only the names-only system-prompt block (22 shipped names = 318 chars; +5 new names = 426, well within budget); descriptions live in the `Skill` tool description and should stay concise to limit tool-schema tokens. Raising `skillIndexMax` is safe if many custom skills are installed; it only increases cached system-prompt size. Existing installations may have operator-edited tool bindings; follow `SeedTool`/`RefreshToolDefaults` patterns and keep `dnslog` as an alias for one release.

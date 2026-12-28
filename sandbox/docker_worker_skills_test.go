@@ -283,9 +283,9 @@ func TestComposeRunnerSharesPanelSkills(t *testing.T) {
 	// dir needs a shared label (z) that any container can read, never the
 	// panel-private one (Z).
 	for file, want := range map[string]struct{ panelOpts, runnerOpts string }{
-		"docker-compose.yml":         {"", "ro"},
-		"docker-compose.desktop.yml": {"", "ro"},
-		"docker-compose.selinux.yml": {"z", "ro,z"},
+		"docker-compose.yml":                        {"", "ro"},
+		"deploy/compose/docker-compose.desktop.yml": {"", "ro"},
+		"deploy/compose/docker-compose.selinux.yml": {"z", "ro,z"},
 	} {
 		t.Run(file, func(t *testing.T) {
 			services := load(file)

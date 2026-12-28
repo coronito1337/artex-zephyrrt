@@ -10,6 +10,6 @@ MIT License — Copyright (c) 2026 Joas A Santos & Red Team Leaders. Permission 
 
 The `pentest-web-methodology`, `pentest-internal-network`, `pentest-mobile`, `bugbounty-hunter` and `web-payloads-advanced` skills adapt community prompt libraries and checklists. Their content is intended for authorized security testing only.
 
-## ARTEX
+## ZephyrRT
 
-ARTEX is a separate project distributed under AGPL-3.0 at https://github.com/BaaRai/ARTEX. This kit does not redistribute ARTEX source code; it installs additive skills, tools, rules and configuration into an existing ARTEX checkout.
+ZephyrRT is a separate project distributed under AGPL-3.0 at https://github.com/BaaRai/ARTEX. This kit does not redistribute ZephyrRT source code; it installs additive skills, tools, rules and configuration into an existing ZephyrRT checkout.

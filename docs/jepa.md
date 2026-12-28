@@ -2,7 +2,7 @@
 
 `artex-jepa` is an optional control-plane sidecar that holds a small predictive "world model" (a JEPA-style network in PyTorch). For a task, the panel sends it secret-free canonical descriptions of the HTTP exchanges its recording proxy captured, and receives numbers back: how surprising an answer was, how uncertain the model was, how likely a request is to change nothing or to be refused. It is a scorer only.
 
-This is an optional service, and it is off by default. Without it ARTEX runs exactly as before: with `ARTEX_JEPA_MODE` unset or `off` the panel never calls the service.
+This is an optional service, and it is off by default. Without it ZephyrRT runs exactly as before: with `ARTEX_JEPA_MODE` unset or `off` the panel never calls the service.
 
 **The model starts untrained.** Without a checkpoint the service answers "untrained" with neutral zeros and the panel acts on nothing. A fresh install does nothing useful until transitions have been recorded and a model has been trained on them (see [Collecting data and training](#collecting-data-and-training)), or until a published checkpoint has been downloaded (see [Starting from published weights](#starting-from-published-weights)).
 
@@ -51,7 +51,7 @@ An invalid value is a startup error.
 2. Start the overlay:
 
    ```bash
-   docker compose -f docker-compose.yml -f docker-compose.jepa.yml up -d --build
+   docker compose -f docker-compose.yml -f deploy/compose/docker-compose.jepa.yml up -d --build
    ```
 
 `Dockerfile.jepa` installs the Python dependencies from `jepa_service/requirements.lock` with `pip install --require-hashes --only-binary :all:`: every file is checked against a pinned hash and nothing is compiled. That file is the export of `jepa_service/uv.lock`, in which PyTorch is the CPU build on Linux. [jepa_service/README.md](../jepa_service/README.md#dependencies-and-locks) says how to change a dependency.
@@ -60,7 +60,7 @@ The overlay builds that image as `artex-jepa:local`, the way `docker-compose.yml
 
 ```bash
 # .env: ARTEX_JEPA_IMAGE=ghcr.io/baarai/artex-jepa:<tag>
-docker compose -f docker-compose.ghcr.yml -f docker-compose.jepa.yml up -d
+docker compose -f docker-compose.ghcr.yml -f deploy/compose/docker-compose.jepa.yml up -d
 ```
 
 Use the tag of the panel image (`ARTEX_IMAGE_TAG`): the two come from the same commit. The variable also names the image of the one-off jobs below. With `--build`, Compose builds `Dockerfile.jepa` under the name the variable gives instead of pulling it.
@@ -106,27 +106,27 @@ Traffic capture must be on, otherwise there is nothing to record (see [Limits](#
 **Train.** Training is a one-off job:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.jepa.yml run --rm jepa-train
+docker compose -f docker-compose.yml -f deploy/compose/docker-compose.jepa.yml run --rm jepa-train
 ```
 
 It runs `python -m jepa_service.train --data /archive --out /data/jepa/model.safetensors` from the same image. The job sees only the archive directory (`./data/jepa`, read-only) and the `jepa-model` checkpoint volume, and has no network (`network_mode: none`). The panel writes the archive as root, readable by its owner only, so the job runs as uid 0, with every capability dropped: it reads what root owns and nothing else. The trainer writes the checkpoint with mode 0600; the job runs in the group of the service (10002) and ends with `chmod 0640`, which is how the service, uid 10002, reads it. Build the image first (`up --build`), unless `ARTEX_JEPA_IMAGE` names a released one. Arguments after the service name go to the trainer. To continue from the current model:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.jepa.yml run --rm jepa-train --resume /data/jepa/model.safetensors
+docker compose -f docker-compose.yml -f deploy/compose/docker-compose.jepa.yml run --rm jepa-train --resume /data/jepa/model.safetensors
 ```
 
-On an SELinux host that uses `docker-compose.selinux.yml`, the data directory carries a label private to the panel container, and the training job cannot read the archive.
+On an SELinux host that uses `deploy/compose/docker-compose.selinux.yml`, the data directory carries a label private to the panel container, and the training job cannot read the archive.
 
 **Reload.** The service loads the checkpoint at start. After training, either restart it:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.jepa.yml restart jepa
+docker compose -f docker-compose.yml -f deploy/compose/docker-compose.jepa.yml restart jepa
 ```
 
 or ask it to load the new checkpoint with `POST /v1/reload` and the bearer token, from the panel container (the only one that reaches it):
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.jepa.yml exec artex \
+docker compose -f docker-compose.yml -f deploy/compose/docker-compose.jepa.yml exec artex \
   sh -c 'curl -fsS -X POST -H "Authorization: Bearer $ARTEX_JEPA_TOKEN" http://jepa:8790/v1/reload'
 ```
 
@@ -143,7 +143,7 @@ A checkpoint cannot run code, but it is still a model someone else trained. Run 
 A published checkpoint, for example a release asset of the project, saves the first training run. It is downloaded by a one-off command, never by the service:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.jepa.yml run --rm jepa-fetch \
+docker compose -f docker-compose.yml -f deploy/compose/docker-compose.jepa.yml run --rm jepa-fetch \
   --url <https URL of the checkpoint> --sha256 <its SHA-256, 64 hexadecimal characters>
 ```
 
@@ -205,4 +205,4 @@ The counters and the calibration are gathered in memory and added to their table
 
 ## Turning it off
 
-Set `ARTEX_JEPA_MODE=off` (or leave it unset) and the panel never calls the service; `ARTEX_JEPA_RECORD=false` (the default) stops the archive. To remove the sidecar, run the base compose file without `docker-compose.jepa.yml` (`docker compose up -d --remove-orphans` also removes the `jepa` container), or set `jepa.enabled: false` in Helm. The `jepa-model` volume, the checkpoint claim (kept on uninstall) and `./data/jepa` stay until you delete them.
+Set `ARTEX_JEPA_MODE=off` (or leave it unset) and the panel never calls the service; `ARTEX_JEPA_RECORD=false` (the default) stops the archive. To remove the sidecar, run the base compose file without `deploy/compose/docker-compose.jepa.yml` (`docker compose up -d --remove-orphans` also removes the `jepa` container), or set `jepa.enabled: false` in Helm. The `jepa-model` volume, the checkpoint claim (kept on uninstall) and `./data/jepa` stay until you delete them.

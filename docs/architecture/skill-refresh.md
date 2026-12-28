@@ -4,11 +4,11 @@
 - **Date:** 2026-12-26
 - **Companion:** [`projects-and-oob.md`](projects-and-oob.md) (projects, OOB, black-box workflow, methodology skills)
 - **Migration:** `0053_skill_refresh.sql` (next free after `0050_projects`, `0051_project_oob`, `0052_blackbox_workflow`)
-- **Code baseline:** ARTEX `skills/` loaded from `SkillDir()` (`config.SkillDir`, `server/assembly.go`), skill management in `server/server_mgmt.go`, background-service pattern in `server/dreamer_background.go`, encrypted blobs and `settings` table.
+- **Code baseline:** ZephyrRT `skills/` loaded from `SkillDir()` (`config.SkillDir`, `server/assembly.go`), skill management in `server/server_mgmt.go`, background-service pattern in `server/dreamer_background.go`, encrypted blobs and `settings` table.
 
 ## 1. Goal and non-goals
 
-**Goal.** Keep existing ARTEX skills current with newly disclosed vulnerabilities, exploitation conditions, and attack vectors so agents plan and test with up-to-date, actionable methodology — without retraining, image rebuilds, or operators hand-editing skills after every disclosure.
+**Goal.** Keep existing ZephyrRT skills current with newly disclosed vulnerabilities, exploitation conditions, and attack vectors so agents plan and test with up-to-date, actionable methodology — without retraining, image rebuilds, or operators hand-editing skills after every disclosure.
 
 A system-scoped background job:
 
@@ -64,7 +64,7 @@ Per-source fields: name, URL, kind, enabled, trust tier (`official`/`vendor`/`re
 **Fetch guard (SSRF/egress safe):**
 
 - Only `http`/`https`; configured URLs only, public IPs only (no loopback, RFC1918, link-local, CGNAT, multicast, metadata addresses); re-resolve and re-check every redirect (max 5); TLS verification on; 15 s request timeout; 2 MiB response cap; per-host rate limit and `429/Retry-After` backoff; conditional GET; size-bounded item count per poll.
-- Never recursively crawl links found in content. Item URLs are stored as citations, not fetched. Source fetch runs through the deployment's egress path; no ARTEX internal endpoints are reachable.
+- Never recursively crawl links found in content. Item URLs are stored as citations, not fetched. Source fetch runs through the deployment's egress path; no ZephyrRT internal endpoints are reachable.
 - Non-text/unsupported content types are rejected. HTML is stripped to plain text; scripts, styles, comments, and hidden elements are dropped before storage.
 
 ### 3.2 Source items and triage
@@ -286,7 +286,7 @@ CREATE TABLE skill_revisions (
 );
 ```
 
-- `skill_refresh_sources.auth_sealed` uses ARTEX secret sealing (same as provider credentials); APIs return only `has_auth: true/false`. `expires_at` for an item is `fetched_at + item_ttl_days`; `evidence_excerpt` on a decided proposal and the revision snapshot survive item expiry.
+- `skill_refresh_sources.auth_sealed` uses ZephyrRT secret sealing (same as provider credentials); APIs return only `has_auth: true/false`. `expires_at` for an item is `fetched_at + item_ttl_days`; `evidence_excerpt` on a decided proposal and the revision snapshot survive item expiry.
 - Cite mapping: `ref_key` is generated in order (`S1`, `S2`, ...) from the items actually cited; rendering and validator share the same mapping.
 - The `skill_refresh.settings` key is absent by default; `DefaultSettings` enables automatic checks and the first startup seeds the curated default source set once (`skill_refresh.default_sources_seeded.v1`). Baseline revisions are created lazily on first enable/run and by skill write hooks.
 
