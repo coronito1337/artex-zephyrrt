@@ -23,7 +23,7 @@
 #   ./reset-password.sh -p 'New-Passphrase!'     # local, new password given directly (at least 12 characters)
 #   ./reset-password.sh --dsn postgres://u:p@h:5432/artex
 #   ./reset-password.sh -H 127.0.0.1 -P 5433 -U autopentest -W pass -d artex
-#   ./reset-password.sh -m docker                # docker deployment (reads POSTGRES_* from .env)
+#   ./reset-password.sh -m docker                # docker deployment (reads the container's POSTGRES_* environment)
 #   ./reset-password.sh -m docker -c pg-container-name --exec docker
 #
 # Security: new password via env var + psql \getenv (never in argv), auto-escaped
@@ -47,7 +47,7 @@ ASSUME_YES=0
 die() { echo "error: $*" >&2; exit 1; }
 info() { echo "· $*" >&2; }
 
-usage() { sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0; }
+usage() { awk 'NR == 1 { next } /^set / { exit } { sub(/^# ?/, ""); print }' "$0"; exit 0; }
 
 # ---- Argument parsing -------------------------------------------------------
 while [[ $# -gt 0 ]]; do
@@ -336,19 +336,17 @@ else
   command -v docker >/dev/null 2>&1 || die "docker not found"
   CONTAINER="${CONTAINER:-postgres}"
 
-  # Detect an available Compose v2 command (prefer CLI plugin, fall back to standalone v2)
+  # Detect an available Compose command: the CLI plugin first, then the
+  # standalone command. Compose v1.29 supports exec -T -e just like v2, and is
+  # still the only docker-compose on some hosts.
   declare -a COMPOSE_CMD=()
   detect_compose() {
-    local ver
     if docker compose version >/dev/null 2>&1; then
       COMPOSE_CMD=(docker compose)
       return 0
     elif command -v docker-compose >/dev/null 2>&1; then
-      ver="$(docker-compose --version 2>/dev/null || true)"
-      if [[ "$ver" =~ version[[:space:]]+v?([2-9]|[1-9][0-9]+)\. ]]; then
-        COMPOSE_CMD=(docker-compose)
-        return 0
-      fi
+      COMPOSE_CMD=(docker-compose)
+      return 0
     fi
     return 1
   }
@@ -360,19 +358,43 @@ else
     else
       EXEC_KIND="docker"
     fi
+  elif [[ "$EXEC_KIND" != "compose" && "$EXEC_KIND" != "docker" ]]; then
+    die "--exec must be compose or docker"
   elif [[ "$EXEC_KIND" == "compose" ]]; then
-    detect_compose || die "--exec compose was specified, but neither 'docker compose' nor standalone 'docker-compose' v2 was detected"
+    detect_compose || die "--exec compose was specified, but neither 'docker compose' nor standalone 'docker-compose' was detected"
   fi
 
-  # psql credentials inside the container: command line first, then POSTGRES_* from .env, then compose defaults (artex)
-  if [[ -f .env ]]; then
-    # shellcheck disable=SC1091
-    set -a; . ./.env; set +a
+  # Build the exec command once, then read the database identity from the
+  # running container. Do not source .env: it is Compose syntax, not shell
+  # syntax, and valid values there (parentheses, #, spaces) can break `source`
+  # before any query is sent.
+  declare -a EXEC_PREFIX
+  if [[ "$EXEC_KIND" == "compose" ]]; then
+    EXEC_PREFIX=("${COMPOSE_CMD[@]}" exec -T)
+  else
+    EXEC_PREFIX=(docker exec -i)
   fi
-  DUSER="${USER:-${POSTGRES_USER:-artex}}"
-  DNAME="${DBNAME:-${POSTGRES_DB:-artex}}"
+  "${EXEC_PREFIX[@]}" "$CONTAINER" sh -c true >/dev/null 2>&1 \
+    || die "cannot exec into container $CONTAINER (check -c/--container and --exec)"
+
+  container_env() {
+    local key="$1"
+    "${EXEC_PREFIX[@]}" "$CONTAINER" sh -c 'printenv "$1" 2>/dev/null || true' sh "$key" | tr -d '\r' | head -n 1
+  }
+
+  # psql identity inside the container: command line first, then the
+  # container's POSTGRES_* environment, then the Compose defaults (artex).
+  DUSER="${USER:-}"
+  [[ -n "$DUSER" ]] || DUSER="$(container_env POSTGRES_USER)"
+  DUSER="${DUSER:-artex}"
+  DNAME="${DBNAME:-}"
+  [[ -n "$DNAME" ]] || DNAME="$(container_env POSTGRES_DB)"
+  DNAME="${DNAME:-artex}"
+
+  # The postgres image trusts local socket connections inside its own
+  # container, so PGPASSWORD is normally unnecessary. An explicit -W or an
+  # inherited PGPASSWORD is still forwarded for custom pg_hba configurations.
   [[ -n "$DBPASS" ]] && export PGPASSWORD="$DBPASS"
-  [[ -z "${PGPASSWORD:-}" && -n "${POSTGRES_PASSWORD:-}" ]] && export PGPASSWORD="$POSTGRES_PASSWORD"
   # Like in local mode, PGDATABASE keeps a name holding "=" a plain name.
   export PGDATABASE="$DNAME"
 
@@ -382,18 +404,16 @@ else
     [[ "$ans" == "y" || "$ans" == "Y" ]] || die "cancelled"
   fi
 
-  # -e with a name only (no value) → inherited from the current environment, so the password never appears in the docker command argv.
-  declare -a EXEC_CMD
-  if [[ "$EXEC_KIND" == "compose" ]]; then
-    EXEC_CMD=("${COMPOSE_CMD[@]}" exec -T -e ARTEX_RESET_NEWPASS -e PGPASSWORD -e PGDATABASE "$CONTAINER"
-              psql -U "$DUSER" -v ON_ERROR_STOP=1 -q)
-  else
-    EXEC_CMD=(docker exec -i -e ARTEX_RESET_NEWPASS -e PGPASSWORD -e PGDATABASE "$CONTAINER"
-              psql -U "$DUSER" -v ON_ERROR_STOP=1 -q)
-  fi
+  # -e with a name only (no value) → inherited from the current environment, so
+  # the password never appears in the docker command argv.
+  declare -a EXEC_ENV=(-e ARTEX_RESET_NEWPASS)
+  [[ -n "${PGPASSWORD:-}" ]] && EXEC_ENV+=(-e PGPASSWORD)
+  EXEC_ENV+=(-e PGDATABASE)
+  declare -a EXEC_CMD=("${EXEC_PREFIX[@]}" "${EXEC_ENV[@]}" "$CONTAINER"
+                       psql -U "$DUSER" -v ON_ERROR_STOP=1 -q)
 
   if ! printf '%s\n' "$SQL" | "${EXEC_CMD[@]}" >/dev/null; then
-    die "write failed. Check the container name (-c), the database account (POSTGRES_* in .env), and that the role has pgcrypto permission."
+    die "write failed. Check the container name (-c), the database account (-U or the container's POSTGRES_USER/POSTGRES_DB), and that the role has pgcrypto permission."
   fi
 fi
 

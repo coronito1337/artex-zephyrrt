@@ -46,11 +46,18 @@ while :; do
 	"$BIN" "$@" &
 	child=$!
 
+	# A stop can arrive between the check above and this assignment. Do not let
+	# that leave a freshly started server waiting with no supervisor exit path.
+	if [ "$stopping" -eq 1 ]; then
+		kill -TERM "$child" 2>/dev/null || true
+	fi
+
 	# A signal interrupts wait and makes it return >128. At that point the child is still shutting down gracefully;
-	# wait must be called once more to get its real exit code.
+	# wait must be called once more to get its real exit code. When stopping is already set, the first wait is enough:
+	# the child was signalled above and the loop exits after it.
 	wait "$child"
 	code=$?
-	if [ "$code" -gt 128 ]; then
+	if [ "$code" -gt 128 ] && [ "$stopping" -eq 0 ]; then
 		wait "$child"
 		code=$?
 	fi

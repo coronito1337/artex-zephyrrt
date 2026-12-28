@@ -22,6 +22,15 @@ chmod +x "$tmp/bin/psql"
 
 fail=0
 
+# Help must stop at the comment header, not print shell code.
+if "$script" --help > "$tmp/help" 2>&1 && ! grep -q '^set -euo' "$tmp/help" && grep -q 'Usage examples:' "$tmp/help"; then
+  echo "PASS: help prints only the usage header"
+else
+  echo "FAIL: help prints only the usage header"
+  sed 's/^/  help: /' "$tmp/help"
+  fail=1
+fi
+
 # run_reset <dir> [VAR=value...] [-- reset-password.sh args...]: run the script
 # from <dir> with a clean database environment plus the given variables.
 run_reset() {
@@ -360,6 +369,15 @@ done
 cat > "$tmp/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 [ "${1:-}" = compose ] && exit 1
+all="$*"
+if [[ "$all" == *" printenv "* ]]; then
+  case "${!#}" in
+    POSTGRES_USER) printf 'containeruser\n' ;;
+    POSTGRES_DB) printf 'containerdb\n' ;;
+  esac
+  exit 0
+fi
+if [[ "$all" == *" true" ]]; then exit 0; fi
 cat > /dev/null
 {
   printf 'args=%s\n' "$*"
@@ -370,9 +388,55 @@ STUB
 chmod +x "$tmp/bin/docker"
 mkdir -p "$tmp/docker-mode"
 run_reset "$tmp/docker-mode" -- -m docker --exec docker -c pg -U dockuser -W dockpass -d 'dbname=other host=elsewhere' || true
-rm -f "$tmp/bin/docker"
 expect "docker mode database name is not a connection string" \
   'args=exec -i -e ARTEX_RESET_NEWPASS -e PGPASSWORD -e PGDATABASE pg psql -U dockuser -v ON_ERROR_STOP=1 -q' \
   'PGDATABASE=dbname=other host=elsewhere' 'PGPASSWORD=dockpass'
+
+# 29. The container's POSTGRES_* values supply the identity when neither -U nor
+# -d is given.
+rm -f "$tmp/psql.log"
+run_reset "$tmp/docker-mode" -- -m docker --exec docker -c pg || true
+expect "docker mode reads identity from the container" \
+  'args=exec -i -e ARTEX_RESET_NEWPASS -e PGDATABASE pg psql -U containeruser -v ON_ERROR_STOP=1 -q' \
+  'PGDATABASE=containerdb' 'PGPASSWORD='
+
+# 30. Docker mode does not source .env. A value with an unmatched parenthesis is
+# valid Compose syntax but invalid shell syntax, and must not stop the script.
+cat > "$tmp/docker-mode/.env" <<'ENV'
+POSTGRES_USER=wronguser
+POSTGRES_DB=wrongdb
+ARTEX_TARGET_USER_AGENT=(not-shell-syntax
+ENV
+rm -f "$tmp/psql.log"
+run_reset "$tmp/docker-mode" -- -m docker --exec docker -c pg || true
+expect "docker mode ignores shell-invalid .env" \
+  'args=exec -i -e ARTEX_RESET_NEWPASS -e PGDATABASE pg psql -U containeruser -v ON_ERROR_STOP=1 -q' \
+  'PGDATABASE=containerdb'
+# 31. Standalone Compose v1 is accepted too; it supports exec -T -e, and is
+# still the only docker-compose installed on some hosts.
+cat > "$tmp/bin/docker-compose" <<'STUB'
+#!/usr/bin/env bash
+if [ "${1:-}" = "--version" ]; then
+  echo 'docker-compose version 1.29.2, build unknown'
+  exit 0
+fi
+all="$*"
+if [[ "$all" == *" true" ]]; then exit 0; fi
+cat > /dev/null
+{
+  printf 'args=%s\n' "$*"
+  printf 'PGDATABASE=%s\n' "${PGDATABASE:-}"
+  printf 'PGPASSWORD=%s\n' "${PGPASSWORD:-}"
+} > "$PSQL_LOG"
+STUB
+chmod +x "$tmp/bin/docker-compose"
+mkdir -p "$tmp/compose-v1"
+touch "$tmp/compose-v1/docker-compose.yml"
+rm -f "$tmp/psql.log"
+run_reset "$tmp/compose-v1" -- -m docker -c pg -U composeuser -d composedb || true
+expect "standalone Compose v1 is auto-detected" \
+  'args=exec -T -e ARTEX_RESET_NEWPASS -e PGDATABASE pg psql -U composeuser -v ON_ERROR_STOP=1 -q' \
+  'PGDATABASE=composedb'
+rm -f "$tmp/bin/docker" "$tmp/bin/docker-compose"
 
 exit "$fail"
