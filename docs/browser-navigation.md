@@ -34,7 +34,7 @@ browser installed, then start the mock frontend:
 
 ```sh
 cd web
-NEXT_PUBLIC_MOCK=1 npm run dev -- --hostname 127.0.0.1 --port 18791
+NEXT_PUBLIC_MOCK=1 npx next dev --hostname 127.0.0.1 --port 18791
 ```
 
 In another terminal:

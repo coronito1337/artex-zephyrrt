@@ -1366,11 +1366,12 @@ CGO_ENABLED=0 go build -tags embedui -o artex ./cmd/artex
 ## Development
 
 ```bash
-./dev.sh    # backend(:8787) + traffic proxy(:8788) + frontend next dev(:5173) → http://localhost:5173
+./dev.sh    # backend(:8789) + traffic proxy(:8788) + frontend next dev(:8787) → http://localhost:8787
 ```
 
-- Backend: `go run ./cmd/artex` (without `-tags embedui`, the frontend is not embedded)
-- Frontend: `cd web && npm run dev` (`/api` is reverse-proxied to the backend, with hot reload)
+- Backend: `go run ./cmd/artex -addr :8789` (development; without `-tags embedui` the frontend is not embedded, and `:8787` is the built binary's default)
+- Frontend: `cd web && npm run dev` (UI on :8787, `/api` reverse-proxied to :8789, with hot reload)
+- Install the frontend dependencies once with `(cd web && npm ci)`. Stop the Compose stack first: it publishes 8787 and 8788 too.
 - Tests: `go test ./...`
 - Reproduce the fast CI checks locally: `./scripts/verify.sh` (add `--full` for `-race` and the static web build; add `--security` for `govulncheck`)
 - Security scan: install `govulncheck` and run `./scripts/verify.sh --security` (CI runs this on every push and pull request)

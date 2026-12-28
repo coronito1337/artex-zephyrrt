@@ -25,8 +25,8 @@ startup logs or screenshots.
 From source (no embedded UI):
 
 ```bash
-go run ./cmd/artex                       # backend only, 127.0.0.1:8787
-cd web && npm run dev                    # UI on :5173, /api proxied to the backend
+go run ./cmd/artex -addr :8789           # backend only (dev; the binary defaults to :8787)
+cd web && npm run dev                    # UI on :8787, /api proxied to :8789
 # or: ./dev.sh                           # both, plus the traffic proxy on :8788
 ```
 
