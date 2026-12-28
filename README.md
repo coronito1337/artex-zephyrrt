@@ -14,7 +14,7 @@ findings, OOB data and costs.
 [![Go](https://img.shields.io/github/go-mod/go-version/coronito1337/artex-zephyrrt?color=6b34db)](go.mod)
 [![Fork of ARTEX](https://img.shields.io/badge/fork-of%20ARTEX-6b34db)](https://github.com/BaaRai/ARTEX)
 
-[Quick start](#quick-start) · [ZephyrRT changes](#zephyrrt-changes) · [Deploy guide](DEPLOY.md) · [Docs](docs/README.md) · [Screenshots](#screenshots) · [How it works](#how-it-works) · [Installation](#installation) · [Configuration](#configuration) · [Security](SECURITY.md)
+[Quick start](#quick-start) · [Install guide](INSTALL.md) · [ZephyrRT changes](#zephyrrt-changes) · [Deploy guide](DEPLOY.md) · [Docs](docs/README.md) · [Screenshots](#screenshots) · [How it works](#how-it-works) · [Installation](#installation) · [Configuration](#configuration) · [Security](SECURITY.md)
 
 </div>
 
@@ -518,15 +518,17 @@ worker remains confined to the intent it claimed.
 > Requires **PostgreSQL**; exploration requires an **LLM** (`ANTHROPIC_API_KEY` or
 > `OPENAI_API_KEY`, also configurable in the UI).
 
-> **ZephyrRT is deployed from this checkout with the secure Compose stack.** See
-> [DEPLOY.md](DEPLOY.md). The upstream one-click installer and GHCR options below are retained
-> as ARTEX engine references; they target upstream ARTEX, not this fork.
+> **ZephyrRT is installed from this checkout with the secure Compose stack.** The short path is
+> [Quick start](#quick-start); [INSTALL.md](INSTALL.md) has the full guide (one-click script,
+> Compose by hand, Docker Desktop, troubleshooting) and [DEPLOY.md](DEPLOY.md) the production
+> deployment. This fork publishes no GHCR images or release zips yet; the upstream `0.7.1`
+> image and binaries are kept at the end as a reference.
 
 ### Option 1: one-click install script (recommended)
 
 ```bash
-git clone https://github.com/BaaRai/ARTEX.git
-cd ARTEX
+git clone https://github.com/coronito1337/artex-zephyrrt.git
+cd artex-zephyrrt
 ./install.sh
 ```
 
@@ -541,14 +543,14 @@ The UI listens on `127.0.0.1` by default. To reach it from another machine (or f
 ARTEX runs inside WSL), set `ARTEX_BIND_ADDR=0.0.0.0` in `.env` (the setup token still protects the
 first-run claim), or keep loopback and use a reverse proxy or SSH tunnel.
 
-### Option 2: Docker (Compose checkout build or prebuilt GHCR image)
+### Option 2: Docker Compose (checkout build)
 
 Build from a checkout with Docker Compose:
 
 ```bash
-git clone https://github.com/BaaRai/ARTEX.git
-cd ARTEX
-cp .env.example .env            # set POSTGRES_PASSWORD, optionally ANTHROPIC_API_KEY
+git clone https://github.com/coronito1337/artex-zephyrrt.git
+cd artex-zephyrrt
+cp .env.example .env            # set POSTGRES_PASSWORD and ARTEX_RUNNER_TOKEN, optionally an LLM key
 docker compose build artex artex-runner
 docker compose --profile build-only build artex-worker artex-egress-proxy
 docker compose up -d
@@ -564,96 +566,6 @@ get.docker.com include it; distro packages and Homebrew's docker CLI (Colima) ma
 `docker buildx version` fails, install `docker-buildx-plugin` or `docker-buildx`, or on macOS
 `brew install docker-buildx`. Without it the build stops at the first stage with
 `failed to parse platform`.
-
-The release workflow publishes a multi-arch image (`linux/amd64`, `linux/arm64`) to GitHub
-Container Registry on each `v*` tag, with tags `:latest`, `:v<version>`, and `:<version>`.
-`0.7.1` is published and the `docker pull` below works without GHCR credentials; the release
-workflow verifies that every published image pulls anonymously and fails the job otherwise.
-
-The standalone container requires an existing PostgreSQL database reachable from the container.
-Set the `ARTEX_PG_*` variables below. The example uses Docker Desktop's
-`host.docker.internal` to reach PostgreSQL on the host. On native Linux Docker Engine, add
-`--add-host=host.docker.internal:host-gateway` to `docker run` for a host database, or use
-the reachable hostname of your database server.
-
-```bash
-docker pull ghcr.io/baarai/artex:latest
-
-mkdir -p data keys
-docker run -d --name artex \
-  --security-opt no-new-privileges:true \
-  -p 127.0.0.1:8787:8787 \
-  -p 127.0.0.1:8788:8788 \
-  -e ARTEX_PG_HOST=host.docker.internal \
-  -e ARTEX_PG_PORT=5432 \
-  -e ARTEX_PG_USER=artex \
-  -e ARTEX_PG_PASSWORD='yourpass' \
-  -e ARTEX_PG_DBNAME=artex \
-  -e ARTEX_PG_SSLMODE=disable \
-  -e ARTEX_JWT_KEY_DIR=/app/keys \
-  -v "$PWD/data:/app/data" \
-  -v "$PWD/keys:/app/keys" \
-  ghcr.io/baarai/artex:latest
-# → http://localhost:8787  (docker logs artex | grep "Setup token")
-```
-
-In `docker-compose.yml` and `docker-compose.ghcr.yml`, `POSTGRES_PASSWORD` is passed to ARTEX as
-its own variable. The server percent-encodes it into the connection URL, so a password may contain
-`/`, `?`, `%`, `@`, `:` or spaces. In `.env`, quote a value that contains `#`, and write `$$` for a
-literal `$`. The `ARTEX_PG_*` variables take the password raw; quote it in a shell.
-
-The image includes a scanner toolchain (`nmap`, `nuclei`, `httpx`, `katana`, `ffuf`, `dalfox`,
-`sqlmap`, `ripgrep`, `curl`, `npm`, …), baked nuclei templates
-(`$NUCLEI_TEMPLATES_DIR=/opt/nuclei-templates`), bundled ffuf wordlists
-(`$WORDLISTS_DIR=/opt/wordlists`: `common.txt`, `api.txt`, `subdomains.txt`,
-`params.txt` — see `wordlists/README.md`; bigger upstream sets via
-`wordlists/fetch-seclists.sh`) and built-in `/app/skills`. The GHCR Compose file below
-persists `./keys` and `./data`; it does not mount a host `skills/` directory, so the image's
-built-in skills are used.
-
-#### Compose stack from the prebuilt image
-
-`docker-compose.ghcr.yml` runs the same ARTEX + PostgreSQL stack from the released image, with no
-checkout build. It pins `0.7.1` unless `ARTEX_IMAGE_TAG` overrides it. Download the file and
-`.env.example` for the initial installation:
-
-```bash
-curl -fsSLO https://raw.githubusercontent.com/BaaRai/ARTEX/main/docker-compose.ghcr.yml
-curl -fsSLO https://raw.githubusercontent.com/BaaRai/ARTEX/main/.env.example
-cp .env.example .env            # set POSTGRES_PASSWORD, ARTEX_RUNNER_TOKEN (openssl rand -hex 32)
-docker compose -f docker-compose.ghcr.yml --profile build-only pull
-# --profile build-only also pulls artex-worker and artex-egress-proxy. The runner
-# starts them per task; without them the stack looks healthy but the first task fails.
-docker compose -f docker-compose.ghcr.yml up -d
-# → http://localhost:8787  (docker compose -f docker-compose.ghcr.yml logs artex | grep "Setup token")
-```
-
-Before an image upgrade, merge changes from the target release's
-`docker-compose.ghcr.yml` into your local copy. Preserve your `.env` and local
-overrides. For Landlock, the `artex-runner` environment needs
-`ARTEX_LANDLOCK: ${ARTEX_LANDLOCK:-enforce}`. Pulling images alone leaves
-older Compose files unchanged. The runner's startup log shows the configured
-mode. [Interactive results](docs/LANDLOCK.md#interactive-sessions) include
-`landlock_warning` when the worker reports degraded enforcement. Set
-`ARTEX_LANDLOCK=required` if workers must refuse to run without Landlock.
-
-Changing the mode replaces existing workers at each task's next command.
-For immediate enforcement, stop and remove the affected workers during the
-upgrade. Their background processes and interactive sessions otherwise
-keep the old policy. See the [Landlock upgrade steps](docs/LANDLOCK.md#upgrading).
-
-```bash
-docker compose -f docker-compose.ghcr.yml --profile build-only pull
-# --profile build-only also updates artex-worker and artex-egress-proxy, which the
-# runner starts per task; a plain pull leaves the old sandbox images in place.
-docker compose -f docker-compose.ghcr.yml up -d
-```
-
-`ARTEX_IMAGE_TAG` defaults to `0.7.1` in `docker-compose.ghcr.yml`; set it to a newer tag (for
-example `ARTEX_IMAGE_TAG=v0.7.2`) to pin explicitly, or to `latest` to float. To use
-custom skills, copy them into a host directory and add `- ./skills:/app/skills` to the `artex`
-volumes, which overrides the built-in `/app/skills`, and `- ./skills:/app/skills:ro` to the
-`artex-runner` volumes, so sandboxed commands read the same skills.
 
 #### Docker Desktop on Windows and macOS
 
@@ -733,34 +645,9 @@ The opt-in overlay starts the digest-pinned `ghidra-headless-rest` image on an i
 no agent is given these tools. See [`docs/ghidra.md`](docs/ghidra.md) for the
 trust boundary, tool list, resource use and troubleshooting.
 
-### Option 3: prebuilt binaries (Releases)
+### Option 3: build the single binary from source
 
-Download the zip for your platform from [Releases](https://github.com/BaaRai/ARTEX/releases). It
-contains `artex`, `start.sh` (`start.bat` on Windows), `skills/` and `config.example.json`:
-
-```bash
-cp config.example.json config.json   # fill in the database connection
-./start.sh                           # → http://localhost:8787
-```
-
-Start with `start.sh` / `start.bat`, not `./artex`: it is a daemon script that restarts the process
-after a backoff. To keep it in the background: `nohup ./start.sh >artex.log 2>&1 &`.
-
-#### Verifying a release
-
-Each release attaches `SHA256SUMS` and a CycloneDX SBOM, `artex-<tag>.cdx.json` (Go modules in the
-linux/amd64 binary, the frontend `package-lock.json`, `go.mod`/`go.sum`), next to the zips. The zips
-also carry a GitHub build provenance attestation. Releases published before this was added have
-neither.
-
-```bash
-sha256sum -c SHA256SUMS                           # add --ignore-missing if you downloaded only some zips
-gh attestation verify <zip> --repo BaaRai/ARTEX   # built by this repository's release workflow
-```
-
-### Option 4: build the single binary from source
-
-Requires Node.js >= 20.9 (Node 22 LTS recommended; the frontend uses Next.js 16) and Go. `./build.sh` checks the Node version up front.
+Requires Node.js >= 20.9 (Node 22 LTS recommended; the frontend uses Next.js 16) and Go 1.26 or newer (the version in `go.mod`).
 
 ```bash
 cd web && npm ci && npm run build:static && cd ..
@@ -771,10 +658,11 @@ CGO_ENABLED=0 go build -tags embedui -o artex ./cmd/artex
 
 Only `-tags embedui` embeds the frontend into the binary.
 
-### Option 5: cross-platform release archives
+### Option 4: cross-platform release archives
 
 `build.sh` builds and embeds the frontend, strips debug info, and writes zips for Linux
-amd64/arm64, macOS amd64/arm64 and Windows amd64 by default:
+amd64/arm64, macOS amd64/arm64 and Windows amd64 by default. It needs Node.js >= 20.9,
+Go 1.26+, `rsync` and `zip`; `--upx` also needs `upx`:
 
 ```bash
 ./build.sh --release
@@ -787,6 +675,129 @@ ARTEX_TARGETS=linux/amd64,windows/amd64 ./build.sh --release
 UPX is disabled by default: self-extracting binaries may be incompatible with some kernels,
 virtualization environments or security policies. Pass `--upx` only after confirming the target
 runtime supports it.
+
+### Upstream ARTEX images and release binaries (reference only)
+
+The fork publishes no GHCR images or release zips yet. The material below describes upstream
+ARTEX `0.7.1`, the engine this fork is based on: it runs the upstream code, not the changes in
+this repository.
+
+#### Upstream GHCR image and standalone container
+
+The upstream release workflow publishes a multi-arch image (`linux/amd64`, `linux/arm64`) to GitHub
+Container Registry on each `v*` tag, with tags `:latest`, `:v<version>`, and `:<version>`.
+Upstream `0.7.1` is published and the `docker pull` below works without GHCR credentials; the
+upstream release workflow verifies that every published image pulls anonymously and fails the job otherwise.
+
+The standalone container requires an existing PostgreSQL database reachable from the container.
+Set the `ARTEX_PG_*` variables below. The example uses Docker Desktop's
+`host.docker.internal` to reach PostgreSQL on the host. On native Linux Docker Engine, add
+`--add-host=host.docker.internal:host-gateway` to `docker run` for a host database, or use
+the reachable hostname of your database server.
+
+```bash
+docker pull ghcr.io/baarai/artex:latest
+
+mkdir -p data keys
+docker run -d --name artex \
+  --security-opt no-new-privileges:true \
+  -p 127.0.0.1:8787:8787 \
+  -p 127.0.0.1:8788:8788 \
+  -e ARTEX_PG_HOST=host.docker.internal \
+  -e ARTEX_PG_PORT=5432 \
+  -e ARTEX_PG_USER=artex \
+  -e ARTEX_PG_PASSWORD='yourpass' \
+  -e ARTEX_PG_DBNAME=artex \
+  -e ARTEX_PG_SSLMODE=disable \
+  -e ARTEX_JWT_KEY_DIR=/app/keys \
+  -v "$PWD/data:/app/data" \
+  -v "$PWD/keys:/app/keys" \
+  ghcr.io/baarai/artex:latest
+# → http://localhost:8787  (docker logs artex | grep "Setup token")
+```
+
+In `docker-compose.yml` and `docker-compose.ghcr.yml`, `POSTGRES_PASSWORD` is passed to ARTEX as
+its own variable. The server percent-encodes it into the connection URL, so a password may contain
+`/`, `?`, `%`, `@`, `:` or spaces. In `.env`, quote a value that contains `#`, and write `$$` for a
+literal `$`. The `ARTEX_PG_*` variables take the password raw; quote it in a shell.
+
+The image includes a scanner toolchain (`nmap`, `nuclei`, `httpx`, `katana`, `ffuf`, `dalfox`,
+`sqlmap`, `ripgrep`, `curl`, `npm`, …), baked nuclei templates
+(`$NUCLEI_TEMPLATES_DIR=/opt/nuclei-templates`), bundled ffuf wordlists
+(`$WORDLISTS_DIR=/opt/wordlists`: `common.txt`, `api.txt`, `subdomains.txt`,
+`params.txt` — see `wordlists/README.md`; bigger upstream sets via
+`wordlists/fetch-seclists.sh`) and built-in `/app/skills`. The GHCR Compose file below
+persists `./keys` and `./data`; it does not mount a host `skills/` directory, so the image's
+built-in skills are used.
+
+#### Compose stack from the upstream prebuilt image
+
+`docker-compose.ghcr.yml` runs the same ARTEX + PostgreSQL stack from the released image, with no
+checkout build. It pins `0.7.1` unless `ARTEX_IMAGE_TAG` overrides it. Download the file and
+`.env.example` for the initial installation:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/BaaRai/ARTEX/main/docker-compose.ghcr.yml
+curl -fsSLO https://raw.githubusercontent.com/BaaRai/ARTEX/main/.env.example
+cp .env.example .env            # set POSTGRES_PASSWORD, ARTEX_RUNNER_TOKEN (openssl rand -hex 32)
+docker compose -f docker-compose.ghcr.yml --profile build-only pull
+# --profile build-only also pulls artex-worker and artex-egress-proxy. The runner
+# starts them per task; without them the stack looks healthy but the first task fails.
+docker compose -f docker-compose.ghcr.yml up -d
+# → http://localhost:8787  (docker compose -f docker-compose.ghcr.yml logs artex | grep "Setup token")
+```
+
+Before an image upgrade, merge changes from the target release's
+`docker-compose.ghcr.yml` into your local copy. Preserve your `.env` and local
+overrides. For Landlock, the `artex-runner` environment needs
+`ARTEX_LANDLOCK: ${ARTEX_LANDLOCK:-enforce}`. Pulling images alone leaves
+older Compose files unchanged. The runner's startup log shows the configured
+mode. [Interactive results](docs/LANDLOCK.md#interactive-sessions) include
+`landlock_warning` when the worker reports degraded enforcement. Set
+`ARTEX_LANDLOCK=required` if workers must refuse to run without Landlock.
+
+Changing the mode replaces existing workers at each task's next command.
+For immediate enforcement, stop and remove the affected workers during the
+upgrade. Their background processes and interactive sessions otherwise
+keep the old policy. See the [Landlock upgrade steps](docs/LANDLOCK.md#upgrading).
+
+```bash
+docker compose -f docker-compose.ghcr.yml --profile build-only pull
+# --profile build-only also updates artex-worker and artex-egress-proxy, which the
+# runner starts per task; a plain pull leaves the old sandbox images in place.
+docker compose -f docker-compose.ghcr.yml up -d
+```
+
+`ARTEX_IMAGE_TAG` defaults to `0.7.1` in `docker-compose.ghcr.yml`; set it to a newer tag (for
+example `ARTEX_IMAGE_TAG=v0.7.2`) to pin explicitly, or to `latest` to float. To use
+custom skills, copy them into a host directory and add `- ./skills:/app/skills` to the `artex`
+volumes, which overrides the built-in `/app/skills`, and `- ./skills:/app/skills:ro` to the
+`artex-runner` volumes, so sandboxed commands read the same skills.
+
+#### Upstream prebuilt binaries (Releases)
+
+Download the zip for your platform from [Releases](https://github.com/BaaRai/ARTEX/releases). It
+contains `artex`, `start.sh` (`start.bat` on Windows), `skills/` and `config.example.json`:
+
+```bash
+cp config.example.json config.json   # fill in the database connection
+./start.sh                           # → http://localhost:8787
+```
+
+Start with `start.sh` / `start.bat`, not `./artex`: it is a daemon script that restarts the process
+after a backoff. To keep it in the background: `nohup ./start.sh >artex.log 2>&1 &`.
+
+#### Verifying an upstream release
+
+Each release attaches `SHA256SUMS` and a CycloneDX SBOM, `artex-<tag>.cdx.json` (Go modules in the
+linux/amd64 binary, the frontend `package-lock.json`, `go.mod`/`go.sum`), next to the zips. The zips
+also carry a GitHub build provenance attestation. Releases published before this was added have
+neither.
+
+```bash
+sha256sum -c SHA256SUMS                           # add --ignore-missing if you downloaded only some zips
+gh attestation verify <zip> --repo BaaRai/ARTEX   # built by the upstream release workflow
+```
 
 ---
 

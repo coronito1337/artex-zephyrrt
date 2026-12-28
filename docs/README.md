@@ -2,8 +2,9 @@
 
 Every document here is in English. For the code itself start with
 [ARCHITECTURE.md](ARCHITECTURE.md); to run a deployment start with
-[OPS.md](OPS.md). The root [README](../README.md) covers installation and
-configuration, and [DEPLOY.md](../DEPLOY.md) the fresh-deploy path.
+[OPS.md](OPS.md). The root [README](../README.md) is the overview,
+[INSTALL.md](../INSTALL.md) has the step-by-step install paths, [DEPLOY.md](../DEPLOY.md)
+the fresh-deploy path, and the README covers configuration.
 
 ## Operating a deployment
 
