@@ -29,8 +29,9 @@ OOB and reverse-shell control, a loot inventory and a USD cost view.
   write-back form a closed loop that keeps advancing until the goal is proven.
 - **Company → projects.** A company groups pentests; each project is one isolated engagement.
 - **Bounty workspace.** HackerOne and Bugcrowd programs keep versioned scope and policy
-  snapshots, per-user platform tokens, bounty runs and platform-ready report drafts, separate
-  from the pentest Projects, Tasks and Findings views. See [docs/bounty.md](docs/bounty.md).
+  snapshots, per-user platform tokens, bounty runs, a scope-agnostic hunter agent, auto-accepted
+  approvals where the operator allows them, and platform-ready report drafts, separate from the
+  pentest Projects, Tasks and Findings views. See [docs/bounty.md](docs/bounty.md).
 - **Project-scoped everything.** URLs, IPs, domains, credentials, OOB data, findings and loot
   stay inside the project, never shared across projects under the same company.
 - **Onboarding from documents.** A new project can take a folder of engagement files, extract text
@@ -157,6 +158,41 @@ docker compose logs artex | grep "Setup token"
   so cookies do not leak between chats or projects.
 - Deleting a project removes its conversations and their session files (tasks still block project
   deletion until they are deleted).
+
+### Bounty workspace
+
+- **Programs are separate from pentests.** A HackerOne or Bugcrowd program owns one hidden
+  `kind='bounty'` project, so its runs, findings, evidence and costs reuse the normal engine but
+  stay out of the pentest Projects, Tasks and Findings lists. Platform tokens are per user and
+  sealed at rest; only a masked hint is returned.
+- **Scope is an approved snapshot.** A sync fetches the program's scope, policy, rewards and
+  exclusions. HackerOne policy text is read from the newest `/policy_versions` record as well as
+  the program object, including the introduction, safe harbor, disclosure and excluded standards;
+  Bugcrowd composes it from the `/brief` fields. The operator reviews a diff and approves it before
+  any entry is materialized into `project_scope`. Deny wins, and removed entries are denied after
+  approval.
+- **The hunter is scope-agnostic.** A Bounty run is a normal task with `task_mode=bounty`. The
+  built-in **Bug Bounty Hunter** separates three authorities: the program block and scope gate
+  decide what may be tested, the matching skill decides how to test that asset type, and its prompt
+  decides target selection, hypothesis validation, duplicate checks, report drafting and
+  timeboxing. It ships with web search enabled and a 3600-second run budget. Program runs still get
+  the code-owned Bounty guidance block.
+- **Approvals can be automatic.** The program's **Auto-accept approvals (new runs)** flag and the
+  per-run start checkbox select the existing Turbo mode. Each run row also has an **Auto-accept**
+  switch that can be changed while the run is live. Block rules, deny rules, persistent changes and
+  human-only approvals still wait for an operator.
+- **Findings use the normal notification flow.** Bounty programs appear in the notification
+  channel project filter, marked **Bounty**, so a Telegram or other channel can receive their
+  findings. Empty project selection means every project; existing events are not replayed when a
+  channel is added.
+- **Reports are drafts.** A finding can become a platform report draft with title, severity,
+  CVSS/CWE, asset, body, impact and platform ids. HackerOne submission is an explicit operator
+  action; Bugcrowd exports for manual submission until its draft API exists. Payouts and award
+  totals are recorded per report, and the program page reports spend, paid and net.
+- **Removal and opt-out are explicit.** **Remove program** deletes the program, its hidden
+  project, approved scope, runs, findings and reports; a live run blocks removal with 409.
+  `ARTEX_BOUNTY=off` removes the Bounty routes, sync, navigation and built-in agent while keeping
+  the tables for a later re-enable.
 
 ### Scheduled triggers and Telegram alerts
 
@@ -444,7 +480,9 @@ worker remains confined to the intent it claimed.
   targets that were not approved. It governs the targets a tool call declares, not a sandboxed
   worker's sockets, which the sandbox egress list decides. Each flip is recorded in the task's
   activity history with the operator, the client address, and the previous and new setting.
-- **Turbo mode**: a per-task switch, off by default, set at creation or from the task overview.
+- **Turbo mode**: a per-task switch, off by default for pentest tasks, set at creation or from the
+  task overview. Bounty runs follow the program's **Auto-accept approvals** flag, can choose it on
+  the start form, and can change it from the program's **Runs** list while the run is live.
   While it is on, the approval requests of that task (target approvals and interception approvals)
   are accepted automatically instead of waiting for an operator. Each one goes through the decision
   an operator's click takes and is recorded with `decided_by: turbo`; a target approval pins the
