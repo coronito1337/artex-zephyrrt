@@ -79,6 +79,11 @@ browser; it is used only to build the callback URI.
 5. The mailbox appears in the workspace. **Test** verifies the connection; **Remove** revokes a
    Google token where supported and deletes the sealed token locally.
 
+The mailbox identity is read from Google's OIDC userinfo endpoint, not the Gmail API. If the Gmail
+API is disabled, the account is still saved with its token and marked **Reconnect**, with the
+provider's message on the row. Enable the Gmail API in the same Google Cloud project, then click
+**Test** instead of repeating the whole consent flow.
+
 The callback page is public by necessity, but it is bound to a random, short-lived login started by
 an authenticated user. The state is single-use, and the PKCE verifier never leaves the server.
 

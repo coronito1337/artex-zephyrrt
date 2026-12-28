@@ -146,12 +146,13 @@ type Client interface {
 }
 
 var (
-	googleAuthURL    = "https://accounts.google.com/o/oauth2/v2/auth"
-	googleTokenURL   = "https://oauth2.googleapis.com/token"
-	googleRevokeURL  = "https://oauth2.googleapis.com/revoke"
-	gmailAPIBase     = "https://gmail.googleapis.com/gmail/v1"
-	microsoftAuthURL = "https://login.microsoftonline.com"
-	graphAPIBase     = "https://graph.microsoft.com/v1.0"
+	googleAuthURL     = "https://accounts.google.com/o/oauth2/v2/auth"
+	googleTokenURL    = "https://oauth2.googleapis.com/token"
+	googleRevokeURL   = "https://oauth2.googleapis.com/revoke"
+	googleUserInfoURL = "https://openidconnect.googleapis.com/v1/userinfo"
+	gmailAPIBase      = "https://gmail.googleapis.com/gmail/v1"
+	microsoftAuthURL  = "https://login.microsoftonline.com"
+	graphAPIBase      = "https://graph.microsoft.com/v1.0"
 
 	oauthHTTPClient = &http.Client{Timeout: 30 * time.Second}
 )
@@ -369,16 +370,26 @@ func postToken(ctx context.Context, endpoint string, form url.Values) (*Token, e
 func Profile(ctx context.Context, provider, accessToken string) (*AccountInfo, error) {
 	switch NormalizeProvider(provider) {
 	case ProviderGmail:
+		// The OIDC userinfo endpoint identifies the account with the basic
+		// openid/email scopes. Reading Gmail itself is validated separately, so a
+		// disabled Gmail API does not lose a token that was just granted.
 		var out struct {
-			EmailAddress string `json:"emailAddress"`
+			Sub           string `json:"sub"`
+			Email         string `json:"email"`
+			EmailVerified bool   `json:"email_verified"`
+			Name          string `json:"name"`
 		}
-		if err := getJSON(ctx, strings.TrimRight(gmailAPIBase, "/")+"/users/me/profile", accessToken, &out); err != nil {
+		if err := getJSON(ctx, googleUserInfoURL, accessToken, &out); err != nil {
 			return nil, err
 		}
-		if strings.TrimSpace(out.EmailAddress) == "" {
-			return nil, errors.New("Gmail did not return an email address")
+		if strings.TrimSpace(out.Email) == "" {
+			return nil, errors.New("Google did not return an email address")
 		}
-		return &AccountInfo{ProviderAccountID: strings.ToLower(out.EmailAddress), Email: out.EmailAddress}, nil
+		id := strings.TrimSpace(out.Sub)
+		if id == "" {
+			id = strings.ToLower(out.Email)
+		}
+		return &AccountInfo{ProviderAccountID: id, Email: out.Email, DisplayName: out.Name}, nil
 	case ProviderOutlook:
 		var out struct {
 			ID                string `json:"id"`
@@ -445,16 +456,46 @@ func getJSON(ctx context.Context, endpoint, accessToken string, dst any) error {
 	if err != nil {
 		return err
 	}
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return ErrUnauthorized
-	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("mail provider HTTP %d: %s", resp.StatusCode, truncate(string(body), 300))
+		return providerStatusError(resp.StatusCode, body)
 	}
 	if err := json.Unmarshal(body, dst); err != nil {
 		return fmt.Errorf("decode mail provider response: %w", err)
 	}
 	return nil
+}
+
+// providerStatusError keeps the provider's own message (for example "Gmail API
+// has not been used in project ... or it is disabled") so the operator can fix
+// the OAuth project. It never includes a request header or token.
+func providerStatusError(status int, body []byte) error {
+	message := providerMessage(body)
+	if message == "" {
+		message = fmt.Sprintf("mail provider HTTP %d", status)
+	}
+	if status == http.StatusUnauthorized {
+		return fmt.Errorf("%w: %s", ErrUnauthorized, message)
+	}
+	return errors.New(message)
+}
+
+func providerMessage(body []byte) string {
+	var out struct {
+		Error struct {
+			Message string `json:"message"`
+			Status  string `json:"status"`
+		} `json:"error"`
+		ErrorDescription string `json:"error_description"`
+		Message          string `json:"message"`
+	}
+	if json.Unmarshal(body, &out) == nil {
+		for _, s := range []string{out.Error.Message, out.ErrorDescription, out.Message} {
+			if strings.TrimSpace(s) != "" {
+				return strings.TrimSpace(s)
+			}
+		}
+	}
+	return truncate(strings.TrimSpace(string(body)), 300)
 }
 
 func truncate(s string, n int) string {

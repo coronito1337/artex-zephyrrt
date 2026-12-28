@@ -76,7 +76,10 @@ function ProviderCard({ config, onSaved }: { config: MailProviderConfig; onSaved
         </div>
         <CardDescription>
           Register an OAuth client in {label} and paste its client ID here. The redirect URI below must be registered
-          exactly.
+          exactly.{" "}
+          {config.provider === "gmail"
+            ? "Enable the Gmail API for the same Google Cloud project before connecting."
+            : "Some Microsoft tenants require an administrator to grant consent for the application."}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">

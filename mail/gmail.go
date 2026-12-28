@@ -85,11 +85,8 @@ func (c *gmailClient) request(ctx context.Context, method, endpoint string, body
 	if err != nil {
 		return err
 	}
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return ErrUnauthorized
-	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("Gmail HTTP %d: %s", resp.StatusCode, truncate(string(data), 300))
+		return providerStatusError(resp.StatusCode, data)
 	}
 	if out != nil {
 		if err := json.Unmarshal(data, out); err != nil {

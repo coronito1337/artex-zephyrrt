@@ -576,8 +576,11 @@ func (s *Server) pgMailOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	info, err := mailx.Profile(ctx, loginCtx.Provider, token.AccessToken)
 	if err != nil {
-		s.finishMailLogin(loginCtx.ID, "error", 0, "could not read the mailbox identity: "+truncateForMail(err.Error(), 200))
-		mailOAuthPage(w, http.StatusBadGateway, "Zephyr could not read the mailbox", "The provider rejected the profile request.", false)
+		detail := truncateForMail(err.Error(), 500)
+		detail += mailAccessHint(loginCtx.Provider, detail)
+		s.finishMailLogin(loginCtx.ID, "error", 0, "could not read the mailbox identity: "+truncateForMail(detail, 400))
+		log.Printf("[mail] %s profile check failed for login %s (granted scopes %q): %v", loginCtx.Provider, loginCtx.ID, token.Scope, err)
+		mailOAuthPage(w, http.StatusBadGateway, "Zephyr could not read the mailbox", detail, false)
 		return
 	}
 	scopes := loginCtx.Scopes
@@ -589,6 +592,17 @@ func (s *Server) pgMailOAuthCallback(w http.ResponseWriter, r *http.Request) {
 		s.finishMailLogin(loginCtx.ID, "error", 0, "the mailbox did not grant a usable mail scope")
 		mailOAuthPage(w, http.StatusBadRequest, "The mailbox did not grant a usable mail scope", "Reconnect and accept the requested permissions.", false)
 		return
+	}
+	status := "connected"
+	lastErr := ""
+	if client, clientErr := mailx.NewClient(loginCtx.Provider, token.AccessToken); clientErr == nil {
+		if _, folderErr := client.Folders(ctx); folderErr != nil {
+			status = "needs_reauth"
+			lastErr = truncateForMail(folderErr.Error(), 500)
+		}
+	} else {
+		status = "needs_reauth"
+		lastErr = clientErr.Error()
 	}
 	if loginCtx.AccountID > 0 {
 		existing, err := s.m.pg.GetMailbox(ctx, loginCtx.AccountID)
@@ -631,9 +645,36 @@ func (s *Server) pgMailOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	if oldRef != "" && oldRef != ref {
 		_ = s.m.pg.DeleteBlob(ctx, oldRef)
 	}
-	s.finishMailLogin(loginCtx.ID, "authorized", mailbox.ID, "")
-	log.Printf("[mail] connected %s mailbox %d for workspace %s", loginCtx.Provider, mailbox.ID, loginCtx.Workspace)
-	mailOAuthPage(w, http.StatusOK, "Mailbox connected", info.Email, true)
+	if status != "connected" {
+		_ = s.m.pg.SetMailboxStatus(ctx, mailbox.ID, status, lastErr)
+		mailbox.Status = status
+		mailbox.LastError = lastErr
+	}
+	s.finishMailLogin(loginCtx.ID, "authorized", mailbox.ID, lastErr)
+	log.Printf("[mail] connected %s mailbox %d for workspace %s (status %s)", loginCtx.Provider, mailbox.ID, loginCtx.Workspace, mailbox.Status)
+	title := "Mailbox connected"
+	detail := info.Email
+	successPage := true
+	if status != "connected" {
+		title = "Mailbox saved, but mail access needs attention"
+		detail = info.Email + " — " + lastErr + mailAccessHint(loginCtx.Provider, lastErr)
+	}
+	mailOAuthPage(w, http.StatusOK, title, detail, successPage)
+}
+
+// mailAccessHint adds the deployment step an operator normally has to take
+// after a provider returns a configuration error. It never echoes a token.
+func mailAccessHint(provider, errText string) string {
+	lower := strings.ToLower(errText)
+	switch {
+	case strings.Contains(lower, "gmail api has not been used") || strings.Contains(lower, "accessnotconfigured"):
+		return " Enable the Gmail API for the Google Cloud project, then click Test on the mailbox."
+	case strings.Contains(lower, "insufficient authentication scopes"):
+		return " Reconnect and accept the Gmail read scope."
+	case strings.Contains(lower, "consent") || strings.Contains(lower, "aadsts65001"):
+		return " A Microsoft tenant administrator may need to grant consent for this application."
+	}
+	return " Fix the provider configuration, then click Test on the mailbox."
 }
 
 func (s *Server) finishMailLogin(id, status string, mailboxID int64, message string) {

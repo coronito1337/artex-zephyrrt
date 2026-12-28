@@ -3,6 +3,7 @@ package mail
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -124,6 +125,45 @@ func TestBuildRFC822RejectsHeaderInjection(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), "To: <victim@example.com>") && !strings.Contains(string(raw), "To: victim@example.com") {
 		t.Fatalf("RFC822 missing To header:\n%s", raw)
+	}
+}
+
+func TestGmailProfileUsesUserInfoInsteadOfGmailAPI(t *testing.T) {
+	oldClient := oauthHTTPClient
+	oldURL := googleUserInfoURL
+	t.Cleanup(func() {
+		oauthHTTPClient = oldClient
+		googleUserInfoURL = oldURL
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer access" {
+			t.Fatalf("authorization header = %q", r.Header.Get("Authorization"))
+		}
+		_, _ = w.Write([]byte(`{"sub":"google-sub","email":"User@Example.test","email_verified":true}`))
+	}))
+	defer srv.Close()
+	googleUserInfoURL = srv.URL
+	oauthHTTPClient = srv.Client()
+	info, err := Profile(context.Background(), ProviderGmail, "access")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.ProviderAccountID != "google-sub" || info.Email != "User@Example.test" {
+		t.Fatalf("profile = %+v", info)
+	}
+}
+
+func TestProviderStatusErrorKeepsProviderMessage(t *testing.T) {
+	err := providerStatusError(http.StatusForbidden, []byte(`{"error":{"code":403,"message":"Gmail API has not been used in project 1 before or it is disabled.","status":"PERMISSION_DENIED"}}`))
+	if err == nil || !strings.Contains(err.Error(), "Gmail API has not been used") {
+		t.Fatalf("provider error = %v", err)
+	}
+	if errors.Is(err, ErrUnauthorized) {
+		t.Fatal("a disabled API was misclassified as an expired token")
+	}
+	unauth := providerStatusError(http.StatusUnauthorized, []byte(`{"error":{"message":"Invalid Credentials"}}`))
+	if !errors.Is(unauth, ErrUnauthorized) || !strings.Contains(unauth.Error(), "Invalid Credentials") {
+		t.Fatalf("401 error = %v", unauth)
 	}
 }
 

@@ -112,8 +112,9 @@ function ConnectDialog({
         const r = await mailApi<MailStatus>(`/mail/oauth/status/${encodeURIComponent(loginID)}`);
         if (cancelled) return;
         if (r.status === "authorized") {
-          setStatus("Mailbox connected");
-          toast.success("Mailbox connected");
+          setStatus(r.error ? `Mailbox saved: ${r.error}` : "Mailbox connected");
+          if (r.error) toast.warning(`Mailbox saved, but mail access needs attention: ${r.error}`);
+          else toast.success("Mailbox connected");
           onConnected();
           onOpenChange(false);
           return;

@@ -115,16 +115,19 @@ func (s *Server) pgTestMailbox(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 502, err.Error())
 		return
 	}
-	info, err := mailx.Profile(r.Context(), mailbox.Provider, token.AccessToken)
+	client, err := mailx.NewClient(mailbox.Provider, token.AccessToken)
 	if err != nil {
-		if errors.Is(err, mailx.ErrUnauthorized) {
-			_ = s.m.pg.SetMailboxStatus(r.Context(), mailbox.ID, "needs_reauth", err.Error())
-		}
+		writeErr(w, 502, err.Error())
+		return
+	}
+	folders, err := client.Folders(r.Context())
+	if err != nil {
+		_ = s.m.pg.SetMailboxStatus(r.Context(), mailbox.ID, "needs_reauth", err.Error())
 		writeErr(w, 502, err.Error())
 		return
 	}
 	_ = s.m.pg.SetMailboxStatus(r.Context(), mailbox.ID, "connected", "")
-	writeJSON(w, 200, map[string]any{"ok": true, "email": info.Email, "provider_account_id": info.ProviderAccountID})
+	writeJSON(w, 200, map[string]any{"ok": true, "email": mailbox.EmailAddress, "folders": len(folders)})
 }
 
 func (s *Server) pgMailFolders(w http.ResponseWriter, r *http.Request) {

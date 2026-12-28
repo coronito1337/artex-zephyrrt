@@ -105,11 +105,8 @@ func (c *outlookClient) request(ctx context.Context, method, endpoint string, bo
 	if err != nil {
 		return err
 	}
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return ErrUnauthorized
-	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("Microsoft Graph HTTP %d: %s", resp.StatusCode, truncate(string(data), 300))
+		return providerStatusError(resp.StatusCode, data)
 	}
 	if out != nil {
 		if err := json.Unmarshal(data, out); err != nil {
