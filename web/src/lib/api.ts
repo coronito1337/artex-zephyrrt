@@ -1306,6 +1306,8 @@ export const api = {
   // Channels are multi-instance resources (several bots of the same kind, each with its own
   // filter rules), so they form their own group instead of the flat settings key/value store.
   notifyMeta: () => get<NotificationMeta>(`/notify/meta`),
+  notifyProjects: () =>
+    get<{ projects: import("@/lib/types").ProjectSummary[] }>(`/notify/projects`).then((r) => arr(r.projects)),
   notifyChannels: () => get<{ channels: NotificationChannel[] }>(`/notify/channels`).then((r) => arr(r.channels)),
   notifyCreateChannel: (payload: {
     name: string;

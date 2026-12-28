@@ -301,8 +301,8 @@ func (d *DB) ListProjects(ctx context.Context) ([]*Project, error) {
 	return d.ListProjectsByCompany(ctx, nil)
 }
 
-// ListProjectsByCompany returns projects, optionally restricted to one company.
-// A company owns many projects; each project is one pentest engagement.
+// ListProjectsByCompany returns pentest projects, optionally restricted to one
+// company. A company owns many projects; each project is one pentest engagement.
 func (d *DB) ListProjectsByCompany(ctx context.Context, companyID *int64) ([]*Project, error) {
 	query := `SELECT ` + projectCols + ` ` + projectFrom + ` WHERE p.kind='pentest'`
 	args := []any{}
@@ -312,6 +312,29 @@ func (d *DB) ListProjectsByCompany(ctx context.Context, companyID *int64) ([]*Pr
 	}
 	query += ` ORDER BY p.created_at DESC, p.id DESC`
 	rows, err := d.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*Project{}
+	for rows.Next() {
+		p, err := scanProject(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// ListNotificationProjects returns every project a notification channel may
+// select, including the hidden project behind a Bounty program. The notify
+// project filter must offer both kinds: a channel limited to pentest projects
+// silently drops every Bounty finding.
+func (d *DB) ListNotificationProjects(ctx context.Context) ([]*Project, error) {
+	rows, err := d.QueryContext(ctx, `SELECT `+projectCols+` `+projectFrom+`
+WHERE p.kind IN ('pentest','bounty')
+ORDER BY p.kind='bounty' DESC, p.created_at DESC, p.id DESC`)
 	if err != nil {
 		return nil, err
 	}

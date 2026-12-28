@@ -168,7 +168,8 @@ docker compose logs artex | grep "Setup token"
   and can push task issues as well as findings. With **Include task issues** on, it warns when a task
   fails, times out, exhausts its run budget, or is paused because its target became unreachable.
   The project filter applies to both findings and task issues (empty = all projects); the issue
-  stream is Telegram-only. Existing channels keep their current finding-only behavior until the
+  stream is Telegram-only. Bounty programs appear in the same project filter, so a channel can
+  receive their findings. Existing channels keep their current finding-only behavior until the
   switch is enabled.
 
 ### OOB, Interactsh and reverse shells

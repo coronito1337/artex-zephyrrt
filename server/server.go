@@ -1350,6 +1350,7 @@ func (s *Server) apiRoutes() *apiMux {
 	// Vulnerability IM push. Channels are "multi-instance + per-instance filter rules" resources, so they get their own group of
 	// REST endpoints instead of being stuffed into the flat /api/settings key-value store.
 	s.handle(mux, "GET /api/notify/meta", perm.Authenticated, s.notifyMeta)
+	s.handle(mux, "GET /api/notify/projects", perm.Authenticated, s.notifyListProjects)
 	s.handle(mux, "GET /api/notify/channels", perm.Authenticated, s.notifyListChannels)
 	s.handle(mux, "POST /api/notify/channels", perm.Authenticated, s.notifyCreateChannel)
 	s.handle(mux, "PATCH /api/notify/channels/{id}", perm.Authenticated, s.notifyUpdateChannel)

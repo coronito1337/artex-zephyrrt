@@ -106,7 +106,7 @@ export default function NotifyPage() {
   const channels = channelsQuery.data ?? [];
   const channelsRead = useReadState(queryKeys.notifyChannels());
   const channelsFresh = channelsRead.fresh;
-  const projectsQuery = useQuery({ queryKey: queryKeys.projects(), queryFn: () => api.projects() });
+  const projectsQuery = useQuery({ queryKey: queryKeys.notifyProjects(), queryFn: () => api.notifyProjects() });
   const projects = projectsQuery.data ?? [];
 
   const reload = () => {
@@ -702,24 +702,37 @@ export default function NotifyPage() {
                   <div className="grid gap-2">
                     <Label>{t("Projects")}</Label>
                     <p className="text-muted-foreground text-xs">
-                      {t("Empty = all projects; when filled, findings and task issues must belong to one of them.")}
+                      {t(
+                        "Empty = all projects; when filled, findings and task issues must belong to one of them. Bounty programs are listed here so their findings can be selected.",
+                      )}
                     </p>
                     <div className="grid max-h-40 gap-1 overflow-auto rounded-md border p-2">
                       {projects.map((project) => {
                         const checked = form.projectIDs.includes(project.id);
                         return (
-                          <label key={project.id} className="flex items-center gap-2 text-sm">
+                          <label
+                            key={project.id}
+                            htmlFor={`notify-project-${project.id}`}
+                            className="flex items-center gap-2 text-sm"
+                          >
                             <Checkbox
+                              id={`notify-project-${project.id}`}
                               checked={checked}
                               onCheckedChange={(v) =>
                                 setF({
-                                  projectIDs: v === true
-                                    ? [...form.projectIDs, project.id]
-                                    : form.projectIDs.filter((id) => id !== project.id),
+                                  projectIDs:
+                                    v === true
+                                      ? [...form.projectIDs, project.id]
+                                      : form.projectIDs.filter((id) => id !== project.id),
                                 })
                               }
                             />
                             <span className="min-w-0 flex-1 truncate">{project.name}</span>
+                            {project.kind === "bounty" && (
+                              <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px]">
+                                {t("Bounty")}
+                              </Badge>
+                            )}
                             <span className="text-muted-foreground font-mono text-xs">#{project.id}</span>
                           </label>
                         );
@@ -735,7 +748,9 @@ export default function NotifyPage() {
                       onCheckedChange={(v) => setF({ onTaskIssues: v })}
                       aria-label={t("Include task issues")}
                     />
-                    {t("Also push task issues: failed, timed out, budget exhausted, or paused for target health (Telegram only)")}
+                    {t(
+                      "Also push task issues: failed, timed out, budget exhausted, or paused for target health (Telegram only)",
+                    )}
                   </div>
                   <div className="flex items-center gap-2 text-sm">
                     <Switch

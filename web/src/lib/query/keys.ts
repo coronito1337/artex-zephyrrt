@@ -57,6 +57,7 @@ export const queryKeys = {
   interceptJudgeUsage: (days: number) => ["interceptJudgeUsage", days] as const,
   assetInterceptRules: () => ["assetInterceptRules"] as const,
   notifyMeta: () => ["notifyMeta"] as const,
+  notifyProjects: () => ["notifyProjects"] as const,
   notifyChannels: () => ["notifyChannels"] as const,
   notifyDeliveriesAll: () => ["notifyDeliveries"] as const,
   notifyDeliveries: (q: { channelId?: number; state?: string; page: number; pageSize: number }) =>

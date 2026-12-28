@@ -149,6 +149,23 @@ func (s *Server) notifyMeta(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// notifyListProjects returns the projects a channel may select, including the
+// hidden project behind each Bounty program. The pentest project API deliberately
+// lists kind='pentest' only; using it here made Bounty findings unselectable and
+// silently filtered every Bounty finding out of a project-scoped channel.
+func (s *Server) notifyListProjects(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	projects, err := pg.ListNotificationProjects(r.Context())
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"projects": projects})
+}
+
 func (s *Server) notifyListChannels(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {

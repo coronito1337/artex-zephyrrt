@@ -976,6 +976,7 @@ export interface ProjectSummary {
   company_name?: string;
   status?: string;
   engagement_stage?: string;
+  kind?: "pentest" | "bounty";
 }
 
 // GET /api/costs — USD spend from the live llm_usage ledger.
