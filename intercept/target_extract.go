@@ -261,6 +261,7 @@ func (l *targetList) scan(s string) {
 	if filtered, ok := blankNonRoutingHeaderValues(s); ok {
 		s = filtered
 	}
+	s = blankCodeNonRoutingHeaderValues(s)
 	l.scanWithDepth(s, 0)
 }
 

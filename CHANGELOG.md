@@ -180,6 +180,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- **An `Origin`/`Referer` value in `py_exec` code is no longer opened as a target approval.** The target scan has no command grammar for Python code, so it read every literal string — including the URL in a header such as `{"Origin": "https://evil.example"}` — and asked the operator to approve a host the request never connects to. Approving it then failed because the name does not resolve, leaving the worker waiting on a request that could never be satisfied. Code header dictionaries now blank the literal values of the same non-routing headers the curl/wget path already skips (`Origin`, `Referer`, `Forwarded`, the `X-Forwarded-*` and real-IP family); routing headers such as `Host` and unknown headers stay scanned, and a value containing a real or escaped line break stays scanned because it could carry a second header.
+
 - **The console's remaining physical Tailwind direction utilities are logical.** The projects, OOB, skills-updates, reverse-shell and loot views and the costs page used `text-left`/`text-right`, `pl-`/`pr-` and `mr-`, which the repository's `test:rtl` rule forbids; they use `text-start`/`text-end`, `ps-`/`pe-` and `me-` now, and that check passes.
 
 - **Two documentation links pointed at test files that no longer exist.** `docs/managed-execution-scope-and-audit.md` linked `server/sandbox_scope_drift_test.go` and `server/sandbox_company_egress_test.go`, neither of which is in the tree; that row now names `server/sandbox.go` and refers to the coverage in the `server` package. A check of every relative Markdown link in the repository (212 links across 693 files) now reports only matches inside code samples, which are not links.
