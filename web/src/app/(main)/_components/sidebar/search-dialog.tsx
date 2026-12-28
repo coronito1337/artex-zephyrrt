@@ -17,12 +17,7 @@ import {
   CommandSeparator,
 } from "@/components/ui/command";
 import { t } from "@/i18n";
-import {
-  dashboardHubTabs,
-  evidenceHubTabs,
-  settingsHubSections,
-  sidebarItems,
-} from "@/navigation/sidebar/sidebar-items";
+import { dashboardHubTabs, settingsHubSections, sidebarItems } from "@/navigation/sidebar/sidebar-items";
 
 type SearchItem = {
   id: string;
@@ -70,12 +65,6 @@ const hubItems: SearchItem[] = [
     url: tab.url,
     icon: tab.icon,
   })),
-  ...evidenceHubTabs.map((tab) => ({
-    id: `evidence-${tab.id}`,
-    group: t("Evidence"),
-    label: tab.title,
-    url: tab.url,
-  })),
   ...settingsHubSections.flatMap((section) =>
     section.items.map((item) => ({
       id: `settings-${item.id}`,
@@ -89,7 +78,7 @@ const hubItems: SearchItem[] = [
 // Primary destinations also appear inside hub groups; keep the workspace list short
 // and let the hubs own the detailed entries.
 const searchItems: SearchItem[] = [
-  ...primaryItems.filter((item) => item.id !== "dashboard" && item.id !== "evidence" && item.id !== "settings"),
+  ...primaryItems.filter((item) => item.id !== "dashboard" && item.id !== "settings"),
   ...hubItems,
 ];
 

@@ -134,7 +134,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
-- **Navigation is grouped by workspace.** Chat, Dashboard, Evidence and Settings stay top-level because they span the whole application. Projects, Tasks and Findings now sit under a collapsible **Pentest** parent, and Bounty **Programs**, **Tasks** and **Platform accounts** under a collapsible **Bounty** parent. The search palette lists the child destinations under their parent group. Parent items open automatically when a child route is active and stay usable in icon-only sidebar mode.
+- **Navigation is grouped by workspace.** Chat, Dashboard and Settings stay top-level because they span the whole application. Projects, Tasks and Findings now sit under a collapsible **Pentest** parent, and Bounty **Programs**, **Tasks** and **Platform accounts** under a collapsible **Bounty** parent. Evidence is no longer a sidebar destination: open evidence from a task's findings and evidence views instead of mixing Pentest and Bounty assets in one cross-project list. The search palette lists the child destinations under their parent group. Parent items open automatically when a child route is active and stay usable in icon-only sidebar mode.
 
 - **Bounty spend appears in the main Costs view while the workspace is enabled.** `CostSummary` includes Bounty projects when `ARTEX_BOUNTY` is on (the default), so the Costs dashboard and its model/project/activity breakdowns show the same LLM ledger as the program page. When the workspace is off, old Bounty rows stay out of the main Costs view. Each program page still shows its own spend, paid and net.
 

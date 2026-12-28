@@ -122,7 +122,7 @@ export const settingsHubSections: HubSection[] = [
   },
 ];
 
-/** Seven primary destinations. Evidence and Settings are hubs wrapping existing routes. */
+/** Primary destinations. Dashboard and Settings are hubs wrapping existing routes. */
 export const sidebarItems: NavGroup[] = [
   {
     id: 1,
@@ -154,13 +154,6 @@ export const sidebarItems: NavGroup[] = [
           { id: "bounty-tasks", title: t("Tasks"), url: "/bounty/tasks", icon: Target },
           { id: "bounty-accounts", title: t("Platform accounts"), url: "/bounty#accounts", icon: KeyRound },
         ],
-      },
-      {
-        id: "evidence",
-        title: t("Evidence"),
-        url: evidenceHubTabs[0].url,
-        icon: Activity,
-        match: evidenceHubTabs.map((tab) => tab.url),
       },
       {
         id: "settings",
