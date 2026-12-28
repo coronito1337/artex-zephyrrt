@@ -335,6 +335,7 @@ export default function CostsPage() {
           <h1 className="text-base font-semibold tracking-tight">Costs</h1>
           <p className="max-w-3xl text-sm text-muted-foreground">
             LLM spend in USD from the live usage ledger, split by model, project, department and activity.
+            Bounty program spend is included while the Bounty workspace is enabled.
           </p>
         </div>
         <div className="flex flex-wrap gap-1">

@@ -192,7 +192,8 @@ docker compose logs artex | grep "Setup token"
 - **Reports are drafts.** A finding can become a platform report draft with title, severity,
   CVSS/CWE, asset, body, impact and platform ids. HackerOne submission is an explicit operator
   action; Bugcrowd exports for manual submission until its draft API exists. Payouts and award
-  totals are recorded per report, and the program page reports spend, paid and net.
+  totals are recorded per report, and the program page reports spend, paid and net. Bounty spend is
+  also included in the main **Costs** dashboard while the workspace is enabled.
 - **Removal and opt-out are explicit.** **Remove program** deletes the program, its hidden
   project, approved scope, runs, findings and reports; a live run blocks removal with 409.
   `ARTEX_BOUNTY=off` removes the Bounty routes, sync, navigation and built-in agent while keeping

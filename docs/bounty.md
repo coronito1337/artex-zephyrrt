@@ -48,7 +48,7 @@ Bounty findings use the normal finding notification events. In **System → Noti
 
 ## Costs and payouts
 
-The program page shows the number of allow/deny entries, open reports, **spend** from the LLM ledger attributed to the program's project, **paid** from recorded payouts, and **net** (paid minus spend). The Bounty list shows the same spend and paid figures per program. Spend uses the same priced `llm_usage` rows as the Costs page, but the global Costs page excludes `kind='bounty'` projects; bounty spend is reported here instead.
+The program page shows the number of allow/deny entries, open reports, **spend** from the LLM ledger attributed to the program's project, **paid** from recorded payouts, and **net** (paid minus spend). The Bounty list shows the same spend and paid figures per program. Spend uses the same priced `llm_usage` rows as the Costs page; while the Bounty workspace is enabled, Bounty projects are also included in the main Costs dashboard.
 
 ## Reports and submission
 

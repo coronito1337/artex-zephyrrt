@@ -189,7 +189,8 @@ WITH priced AS (
 // CostSummary aggregates the live llm_usage ledger. It intentionally does not
 // read project/client names from anything except the tasks row, so a task that
 // was hard-deleted remains visible only as unattributed spend. Bounty-workspace
-// projects are excluded; their spend is shown on the Bounty program page.
+// projects are included while the Bounty feature is enabled; when it is off they
+// stay out of the main Costs view (the program page can still show old spend).
 func (d *DB) CostSummary(ctx context.Context, days int) (*CostSummary, error) {
 	if days < 0 || days > 3650 {
 		days = 0
@@ -201,6 +202,10 @@ func (d *DB) CostSummary(ctx context.Context, days int) (*CostSummary, error) {
 	defer tx.Rollback()
 
 	out := &CostSummary{Days: days, Currency: "USD"}
+	costKindFilter := "TRUE"
+	if !BountyEnabled() {
+		costKindFilter = "project_kind <> 'bounty'"
+	}
 	if err := tx.QueryRowContext(ctx, costedUsageCTE+`
 SELECT COALESCE(SUM(cost_usd), 0)::float8,
        COUNT(*),
@@ -210,7 +215,7 @@ SELECT COALESCE(SUM(cost_usd), 0)::float8,
        COALESCE(SUM(cache_read), 0),
        COALESCE(SUM(cache_write), 0),
        COALESCE(SUM(cost_usd) FILTER (WHERE copilot), 0)::float8
-FROM costed WHERE project_kind <> 'bounty'`, days).Scan(&out.Total.CostUSD, &out.Total.Calls, &out.Total.Tasks,
+FROM costed WHERE `+costKindFilter, days).Scan(&out.Total.CostUSD, &out.Total.Calls, &out.Total.Tasks,
 		&out.Total.InputTokens, &out.Total.OutputTokens, &out.Total.CacheReadTokens, &out.Total.CacheWriteTokens,
 		&out.Total.CopilotCostUSD); err != nil {
 		return nil, fmt.Errorf("cost total: %w", err)
@@ -227,7 +232,7 @@ SELECT model,
        COALESCE(SUM(cost_usd), 0)::float8,
        COALESCE(bool_or(copilot), false),
        COALESCE(SUM(cost_usd) FILTER (WHERE copilot), 0)::float8
-FROM costed WHERE project_kind <> 'bounty'
+FROM costed WHERE `+costKindFilter+`
 GROUP BY model
 ORDER BY SUM(cost_usd) DESC, model`, func(row *CostModelRow, scan func(...any) error) error {
 		return scan(&row.Model, &row.Calls, &row.Tasks, &row.InputTokens, &row.OutputTokens,
@@ -245,7 +250,7 @@ SELECT project_id,
        COUNT(DISTINCT NULLIF(task_id, '')) AS tasks,
        COALESCE(SUM(input_tokens + output_tokens), 0)::bigint,
        COALESCE(SUM(cost_usd), 0)::float8
-FROM costed WHERE project_kind <> 'bounty'
+FROM costed WHERE `+costKindFilter+`
 GROUP BY project_id, project_name, client_id, client_name
 ORDER BY SUM(cost_usd) DESC, project_name`, func(row *CostProjectRow, scan func(...any) error) error {
 		return scan(&row.ProjectID, &row.ProjectName, &row.ClientID, &row.ClientName,
@@ -262,7 +267,7 @@ SELECT client_id,
        COUNT(DISTINCT NULLIF(task_id, '')) AS tasks,
        COALESCE(SUM(input_tokens + output_tokens), 0)::bigint,
        COALESCE(SUM(cost_usd), 0)::float8
-FROM costed WHERE project_kind <> 'bounty'
+FROM costed WHERE `+costKindFilter+`
 GROUP BY client_id, client_name
 ORDER BY SUM(cost_usd) DESC, client_name`, func(row *CostClientRow, scan func(...any) error) error {
 		return scan(&row.ClientID, &row.ClientName, &row.Projects, &row.Calls, &row.Tasks, &row.Tokens, &row.CostUSD)
@@ -277,7 +282,7 @@ SELECT company_id,
        COUNT(DISTINCT NULLIF(task_id, '')) AS tasks,
        COALESCE(SUM(input_tokens + output_tokens), 0)::bigint,
        COALESCE(SUM(cost_usd), 0)::float8
-FROM costed WHERE project_kind <> 'bounty'
+FROM costed WHERE `+costKindFilter+`
 GROUP BY company_id, company_name
 ORDER BY SUM(cost_usd) DESC, company_name`, func(row *CostCompanyRow, scan func(...any) error) error {
 		return scan(&row.CompanyID, &row.CompanyName, &row.Calls, &row.Tasks, &row.Tokens, &row.CostUSD)
@@ -291,7 +296,7 @@ SELECT worker,
        COUNT(DISTINCT NULLIF(task_id, '')) AS tasks,
        COALESCE(SUM(input_tokens + output_tokens), 0)::bigint,
        COALESCE(SUM(cost_usd), 0)::float8
-FROM costed WHERE project_kind <> 'bounty'
+FROM costed WHERE `+costKindFilter+`
 GROUP BY worker
 ORDER BY SUM(cost_usd) DESC, worker`, func(row *CostActivityRow, scan func(...any) error) error {
 		return scan(&row.Worker, &row.Calls, &row.Tasks, &row.Tokens, &row.CostUSD)
@@ -304,7 +309,7 @@ SELECT to_char(ts AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
        COUNT(*) AS calls,
        COALESCE(SUM(input_tokens + output_tokens), 0)::bigint,
        COALESCE(SUM(cost_usd), 0)::float8
-FROM costed WHERE project_kind <> 'bounty'
+FROM costed WHERE `+costKindFilter+`
 GROUP BY day
 ORDER BY day`, func(row *CostDayRow, scan func(...any) error) error {
 		return scan(&row.Date, &row.Calls, &row.Tokens, &row.CostUSD)
@@ -329,7 +334,7 @@ SELECT to_char(ts AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
        cache_read,
        cache_write,
        COALESCE(cost_usd, 0)::float8
-FROM costed WHERE project_kind <> 'bounty'
+FROM costed WHERE `+costKindFilter+`
 ORDER BY ts DESC
 LIMIT 100`, func(row *CostActivityItem, scan func(...any) error) error {
 		return scan(&row.TS, &row.TaskID, &row.ProjectID, &row.ProjectName, &row.ClientID, &row.ClientName,

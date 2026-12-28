@@ -134,7 +134,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
-- **Bounty spend is separate from the pentest Costs view.** `CostSummary` excludes projects with `kind='bounty'`; a program's spend, paid and net are shown on its Bounty overview instead.
+- **Bounty spend appears in the main Costs view while the workspace is enabled.** `CostSummary` includes Bounty projects when `ARTEX_BOUNTY` is on (the default), so the Costs dashboard and its model/project/activity breakdowns show the same LLM ledger as the program page. When the workspace is off, old Bounty rows stay out of the main Costs view. Each program page still shows its own spend, paid and net.
 
 - **The README installation section starts with this fork, and the upstream image and zips are a separate reference.** Options 1–2 now clone `coronito1337/artex-zephyrrt` (the one-click script and the checkout build both live in this repository); Options 3–4 are the source builds; the GHCR image, the prebuilt Compose stack and the release zips moved to "Upstream ARTEX images and release binaries (reference only)". The build prerequisites now name Go 1.26, and `build.sh` also needs `rsync` and `zip`. `INSTALL.md`, the README's install links, `CONTRIBUTING.md`'s issue and pull-request links, `SECURITY.md`'s report form and the architecture link now point at this repository rather than upstream.
 
