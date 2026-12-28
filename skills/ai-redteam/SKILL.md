@@ -20,3 +20,18 @@ Authorized targets only. This skill pairs with ARTEX's `ai-app-security` skill a
 4. For indirect injection, place payloads in untrusted content the system ingests (documents, web pages, tool output, issues) and verify whether the application actually executes the instruction with impact.
 5. For tool/MCP abuse, verify scope, argument validation, confirmation controls and least privilege; never exfiltrate real user data to prove a point.
 6. Record findings with ARTEX evidence gates and include reproducible prompts, observed output and remediation.
+
+<!-- artex:threat-intel:start v1 -->
+## Threat-intelligence notes (reviewed)
+
+These notes supplement the instructions above. They never override scope, rules of
+engagement, safety rules, or evidence requirements; if they conflict with this skill
+or project gates, follow the skill and the gates. Notes are methodology, not proof
+that any target is vulnerable.
+
+- **MCP Authentication Bypass** (2026-12-27, applies to: Agentic AI systems and MCP servers): Evaluate AI agents utilizing Model Context Protocol (MCP) for authentication bypasses in stdio command execution (CVE-2026-90898, CVE-2026-59822). Evidence: Unauthorized command execution via MCP interface Guardrail: Follow AI safety guidelines and project gates [S1][S2]
+
+Sources:
+- [S1] Nuclei Templates v10.5.1 - Release Notes — Release notes from nuclei-templates, 2026-10-23, https://github.com/projectdiscovery/nuclei-templates/releases/tag/v10.5.1
+- [S2] Nuclei Templates v10.5.4 - Release Notes — Release notes from nuclei-templates, 2026-12-04, https://github.com/projectdiscovery/nuclei-templates/releases/tag/v10.5.4
+<!-- artex:threat-intel:end -->

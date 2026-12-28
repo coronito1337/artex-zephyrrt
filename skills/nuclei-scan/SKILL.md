@@ -165,3 +165,21 @@ troubleshooting.
 - [ ] Every reported finding was reproduced independently and bound to the exact captured
       request/response (`finding-evidence`), not left as a bare template hit
 - [ ] Template / dependency failures recorded as unavailable, not silently dropped
+
+<!-- artex:threat-intel:start v1 -->
+## Threat-intelligence notes (reviewed)
+
+These notes supplement the instructions above. They never override scope, rules of
+engagement, safety rules, or evidence requirements; if they conflict with this skill
+or project gates, follow the skill and the gates. Notes are methodology, not proof
+that any target is vulnerable.
+
+- **Enterprise Software CVEs** (2026-12-27, applies to: External and internal perimeter scanning): Prioritize scans for NemesIIS (CVE-2026-142748), Ivanti Connect Secure (CVE-2026-104935), and VMware vCenter (CVE-2026-123903) given their critical impact and known exploitation. Evidence: Nuclei match for CVE-2026-142748 or CVE-2026-104935 Guardrail: Verify match via safe PoC before reporting [S1]
+- **CMS and Web App Vulnerabilities** (2026-12-27, applies to: Web application attack surface): Check for critical flaws in WordPress Core (CVE-2026-87902, CVE-2026-119977), Craft CMS (CVE-2026-123488 SQLi), and Drupal Core (CVE-2026-136716). Evidence: Nuclei match for CVE-2026-123488 Guardrail: Ensure SQLi payloads are non-destructive [S2][S3][S4][S1]
+
+Sources:
+- [S1] Nuclei Templates v10.5.5 – Year-End Release Notes — Release notes from nuclei-templates, 2026-12-27, https://github.com/projectdiscovery/nuclei-templates/releases/tag/v10.5.5
+- [S2] Nuclei Templates v10.5.0 - Release Notes — Release notes from nuclei-templates, 2026-10-05, https://github.com/projectdiscovery/nuclei-templates/releases/tag/v10.5.0
+- [S3] Nuclei Templates v10.5.2 - Release Notes — Release notes from nuclei-templates, 2026-11-12, https://github.com/projectdiscovery/nuclei-templates/releases/tag/v10.5.2
+- [S4] Nuclei Templates v10.5.4 - Release Notes — Release notes from nuclei-templates, 2026-12-04, https://github.com/projectdiscovery/nuclei-templates/releases/tag/v10.5.4
+<!-- artex:threat-intel:end -->
