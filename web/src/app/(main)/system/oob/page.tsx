@@ -551,7 +551,7 @@ export default function OOBNodesPage() {
                   >
                     <button
                       type="button"
-                      className="flex w-full flex-wrap items-center gap-2 text-left"
+                      className="flex w-full flex-wrap items-center gap-2 text-start"
                       onClick={() => setSelectedId(n.id)}
                     >
                       <span className="font-medium">{n.name}</span>
@@ -625,7 +625,7 @@ export default function OOBNodesPage() {
                     )}
                   </div>
                   <div className="overflow-auto">
-                    <table className="w-full text-left text-xs">
+                    <table className="w-full text-start text-xs">
                       <thead>
                         <tr className="border-b text-muted-foreground">
                           <th className="p-1">Port</th>
@@ -770,7 +770,7 @@ export default function OOBNodesPage() {
                 <p className="text-xs text-muted-foreground">Quarantine is empty.</p>
               ) : (
                 <div className="overflow-auto">
-                  <table className="w-full text-left text-xs">
+                  <table className="w-full text-start text-xs">
                     <thead>
                       <tr className="border-b text-muted-foreground">
                         <th className="p-1">Session</th>

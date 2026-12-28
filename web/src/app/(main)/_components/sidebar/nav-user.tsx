@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { ChevronRight, EllipsisVertical, KeyRound, Languages, LogOut, Moon, Sun, UserRound } from "lucide-react";
+import { EllipsisVertical, KeyRound, LogOut, Moon, Sun, UserRound } from "lucide-react";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -13,9 +13,6 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -25,7 +22,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { LOCALES, type Locale, locale, setLocale, t } from "@/i18n";
+import { t } from "@/i18n";
 import { signOut } from "@/lib/api-fetch";
 import { persistPreference } from "@/lib/preferences/preferences-storage";
 import type { ThemeMode } from "@/lib/preferences/theme";
@@ -137,28 +134,6 @@ export function NavUser({
                 {t("Light")}
               </DropdownMenuRadioItem>
             </DropdownMenuRadioGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger>
-                <Languages />
-                {t("Language")}
-                <ChevronRight className="ms-auto" />
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="max-h-80 overflow-y-auto rounded-[10px]">
-                <DropdownMenuRadioGroup
-                  value={locale}
-                  onValueChange={(value) => {
-                    if (value !== locale) setLocale(value as Locale);
-                  }}
-                >
-                  {LOCALES.map((item) => (
-                    <DropdownMenuRadioItem key={item.code} value={item.code}>
-                      {item.label}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => setPwOpen(true)}>
               <KeyRound />

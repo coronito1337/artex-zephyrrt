@@ -484,7 +484,6 @@ jobs:
       - run: npm run test:sse
       - run: npm run test:auth
       - run: npm run test:tamper-hooks
-      - run: npm run test:i18n
       - run: npm run test:theme-colors
       - run: npm run test:progress
       - run: npm run test:navigation

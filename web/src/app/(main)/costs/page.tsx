@@ -107,13 +107,13 @@ function ModelTable({ rows }: { rows: CostModelRow[] }) {
   if (rows.length === 0) return <EmptyRow>No model spend in this range.</EmptyRow>;
   return (
     <div className="overflow-auto">
-      <table className="w-full text-left text-xs">
+      <table className="w-full text-start text-xs">
         <thead>
           <tr className="border-b text-muted-foreground">
             <th className="p-1.5">Model</th>
-            <th className="p-1.5 text-right">Calls</th>
-            <th className="p-1.5 text-right">Tokens</th>
-            <th className="p-1.5 text-right">Cost</th>
+            <th className="p-1.5 text-end">Calls</th>
+            <th className="p-1.5 text-end">Tokens</th>
+            <th className="p-1.5 text-end">Cost</th>
             <th className="w-24 p-1.5">Share</th>
           </tr>
         </thead>
@@ -121,9 +121,9 @@ function ModelTable({ rows }: { rows: CostModelRow[] }) {
           {rows.map((r) => (
             <tr key={r.model} className="border-b align-middle">
               <td className="p-1.5 font-mono">{r.model}</td>
-              <td className="p-1.5 text-right tabular-nums">{r.calls.toLocaleString()}</td>
-              <td className="p-1.5 text-right tabular-nums">{formatTokens(r.input_tokens + r.output_tokens)}</td>
-              <td className="p-1.5 text-right font-mono tabular-nums">
+              <td className="p-1.5 text-end tabular-nums">{r.calls.toLocaleString()}</td>
+              <td className="p-1.5 text-end tabular-nums">{formatTokens(r.input_tokens + r.output_tokens)}</td>
+              <td className="p-1.5 text-end font-mono tabular-nums">
                 {fmtUSD(r.cost_usd)}
                 {r.copilot && (
                   <span className="ms-1 text-[10px] text-muted-foreground">
@@ -147,12 +147,12 @@ function ProjectTable({ rows }: { rows: CostProjectRow[] }) {
   if (rows.length === 0) return <EmptyRow>No project spend in this range.</EmptyRow>;
   return (
     <div className="overflow-auto">
-      <table className="w-full text-left text-xs">
+      <table className="w-full text-start text-xs">
         <thead>
           <tr className="border-b text-muted-foreground">
             <th className="p-1.5">Project</th>
-            <th className="p-1.5 text-right">Tasks</th>
-            <th className="p-1.5 text-right">Cost</th>
+            <th className="p-1.5 text-end">Tasks</th>
+            <th className="p-1.5 text-end">Cost</th>
             <th className="w-20 p-1.5">Share</th>
           </tr>
         </thead>
@@ -162,8 +162,8 @@ function ProjectTable({ rows }: { rows: CostProjectRow[] }) {
               <td className="max-w-[13rem] break-words p-1.5">
                 {r.project_id === 0 ? <Badge variant="outline">{r.project_name}</Badge> : r.project_name}
               </td>
-              <td className="p-1.5 text-right tabular-nums">{r.tasks}</td>
-              <td className="p-1.5 text-right font-mono tabular-nums">{fmtUSD(r.cost_usd)}</td>
+              <td className="p-1.5 text-end tabular-nums">{r.tasks}</td>
+              <td className="p-1.5 text-end font-mono tabular-nums">{fmtUSD(r.cost_usd)}</td>
               <td className="p-1.5">
                 <ShareBar value={r.cost_usd} max={max} />
               </td>
@@ -180,12 +180,12 @@ function CompanyTable({ rows }: { rows: CostCompanyRow[] }) {
   if (rows.length === 0) return <EmptyRow>No company spend in this range.</EmptyRow>;
   return (
     <div className="overflow-auto">
-      <table className="w-full text-left text-xs">
+      <table className="w-full text-start text-xs">
         <thead>
           <tr className="border-b text-muted-foreground">
             <th className="p-1.5">Company</th>
-            <th className="p-1.5 text-right">Tasks</th>
-            <th className="p-1.5 text-right">Cost</th>
+            <th className="p-1.5 text-end">Tasks</th>
+            <th className="p-1.5 text-end">Cost</th>
             <th className="w-20 p-1.5">Share</th>
           </tr>
         </thead>
@@ -195,8 +195,8 @@ function CompanyTable({ rows }: { rows: CostCompanyRow[] }) {
               <td className="max-w-[13rem] break-words p-1.5">
                 {r.company_id === 0 ? <Badge variant="outline">{r.company_name}</Badge> : r.company_name}
               </td>
-              <td className="p-1.5 text-right tabular-nums">{r.tasks}</td>
-              <td className="p-1.5 text-right font-mono tabular-nums">{fmtUSD(r.cost_usd)}</td>
+              <td className="p-1.5 text-end tabular-nums">{r.tasks}</td>
+              <td className="p-1.5 text-end font-mono tabular-nums">{fmtUSD(r.cost_usd)}</td>
               <td className="p-1.5">
                 <ShareBar value={r.cost_usd} max={max} />
               </td>
@@ -213,13 +213,13 @@ function ActivityTable({ rows }: { rows: CostActivityRow[] }) {
   if (rows.length === 0) return <EmptyRow>No activity spend in this range.</EmptyRow>;
   return (
     <div className="overflow-auto">
-      <table className="w-full text-left text-xs">
+      <table className="w-full text-start text-xs">
         <thead>
           <tr className="border-b text-muted-foreground">
             <th className="p-1.5">Activity</th>
-            <th className="p-1.5 text-right">Calls</th>
-            <th className="p-1.5 text-right">Tokens</th>
-            <th className="p-1.5 text-right">Cost</th>
+            <th className="p-1.5 text-end">Calls</th>
+            <th className="p-1.5 text-end">Tokens</th>
+            <th className="p-1.5 text-end">Cost</th>
             <th className="w-20 p-1.5">Share</th>
           </tr>
         </thead>
@@ -229,9 +229,9 @@ function ActivityTable({ rows }: { rows: CostActivityRow[] }) {
               <td className="p-1.5">
                 <Badge variant="outline">{r.worker}</Badge>
               </td>
-              <td className="p-1.5 text-right tabular-nums">{r.calls}</td>
-              <td className="p-1.5 text-right tabular-nums">{formatTokens(r.tokens)}</td>
-              <td className="p-1.5 text-right font-mono tabular-nums">{fmtUSD(r.cost_usd)}</td>
+              <td className="p-1.5 text-end tabular-nums">{r.calls}</td>
+              <td className="p-1.5 text-end tabular-nums">{formatTokens(r.tokens)}</td>
+              <td className="p-1.5 text-end font-mono tabular-nums">{fmtUSD(r.cost_usd)}</td>
               <td className="p-1.5">
                 <ShareBar value={r.cost_usd} max={max} />
               </td>
@@ -247,15 +247,15 @@ function RecentTable({ rows }: { rows: CostActivityItem[] }) {
   if (rows.length === 0) return <EmptyRow>No LLM calls recorded in this range.</EmptyRow>;
   return (
     <div className="max-h-[32rem] overflow-auto">
-      <table className="w-full text-left text-xs">
+      <table className="w-full text-start text-xs">
         <thead className="sticky top-0 bg-card">
           <tr className="border-b text-muted-foreground">
             <th className="p-1.5">Time</th>
             <th className="p-1.5">Activity</th>
             <th className="p-1.5">Model</th>
             <th className="p-1.5">Project / company</th>
-            <th className="p-1.5 text-right">Tokens</th>
-            <th className="p-1.5 text-right">Cost</th>
+            <th className="p-1.5 text-end">Tokens</th>
+            <th className="p-1.5 text-end">Cost</th>
           </tr>
         </thead>
         <tbody>
@@ -272,8 +272,8 @@ function RecentTable({ rows }: { rows: CostActivityItem[] }) {
                   <span className="text-muted-foreground"> · {r.company_name}</span>
                 )}
               </td>
-              <td className="p-1.5 text-right tabular-nums">{formatTokens(r.input_tokens + r.output_tokens)}</td>
-              <td className="p-1.5 text-right font-mono tabular-nums">{fmtUSD(r.cost_usd)}</td>
+              <td className="p-1.5 text-end tabular-nums">{formatTokens(r.input_tokens + r.output_tokens)}</td>
+              <td className="p-1.5 text-end font-mono tabular-nums">{fmtUSD(r.cost_usd)}</td>
             </tr>
           ))}
         </tbody>

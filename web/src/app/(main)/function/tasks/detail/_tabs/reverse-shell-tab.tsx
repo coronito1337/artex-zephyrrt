@@ -42,7 +42,7 @@ function Field({ label, value, mono }: { label: string; value: string; mono?: bo
       <button
         type="button"
         onClick={() => copy(value, label)}
-        className={`group flex items-center gap-1.5 text-left text-xs ${mono ? "font-mono" : ""}`}
+        className={`group flex items-center gap-1.5 text-start text-xs ${mono ? "font-mono" : ""}`}
         title="Click to copy"
       >
         <span className="break-all">{value}</span>
@@ -280,7 +280,7 @@ export function ReverseShellTab({ taskId }: { taskId: string }) {
             )}
           </p>
           <div className="overflow-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-start text-xs">
               <thead>
                 <tr className="border-b text-muted-foreground">
                   <th className="p-1">{t("Session")}</th>

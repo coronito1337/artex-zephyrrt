@@ -331,7 +331,7 @@ function ScopeTab({ pid }: { pid: number }) {
           <p className="text-muted-foreground text-xs">No scope rules yet.</p>
         ) : (
           <div className="overflow-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-start text-xs">
               <thead>
                 <tr className="border-b text-muted-foreground">
                   <th className="p-1">Effect</th>
@@ -401,8 +401,8 @@ function ProjectChatTab({ pid }: { pid: number }) {
         }
       >
         <p className="text-muted-foreground text-xs">
-          Conversations in this project share its isolation boundary. Their tools only see this project&apos;s tasks
-          and findings, browser navigation is limited to the project&apos;s approved scope, and shell/HTTP execution is
+          Conversations in this project share its isolation boundary. Their tools only see this project&apos;s tasks and
+          findings, browser navigation is limited to the project&apos;s approved scope, and shell/HTTP execution is
           reserved for tasks.
         </p>
       </Panel>
@@ -531,7 +531,9 @@ function IntakeTab({ pid, onOpenDiscovery }: { pid: number; onOpenDiscovery: () 
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => window.open(`/function/tasks/detail?id=${encodeURIComponent(String(run.task_id))}`, "_self")}
+                onClick={() =>
+                  window.open(`/function/tasks/detail?id=${encodeURIComponent(String(run.task_id))}`, "_self")
+                }
               >
                 Open paused task
               </Button>
@@ -566,7 +568,7 @@ function IntakeTab({ pid, onOpenDiscovery }: { pid: number; onOpenDiscovery: () 
           <p className="text-muted-foreground text-xs">No files.</p>
         ) : (
           <div className="overflow-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-start text-xs">
               <thead>
                 <tr className="border-b text-muted-foreground">
                   <th className="p-1">Path</th>
@@ -621,7 +623,7 @@ function IntakeTab({ pid, onOpenDiscovery }: { pid: number; onOpenDiscovery: () 
           <p className="text-muted-foreground text-xs">No pending credential proposals.</p>
         ) : (
           <div className="overflow-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-start text-xs">
               <thead>
                 <tr className="border-b text-muted-foreground">
                   <th className="p-1">Domain</th>
@@ -734,7 +736,12 @@ function ProjectCredentialsTab({ pid, onChanged }: { pid: number; onChanged: () 
             <Input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="tester" />
           </Field>
           <Field label="Password">
-            <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••" />
+            <Input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••"
+            />
           </Field>
           <Field label="Note">
             <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="role / scope" />
@@ -751,7 +758,7 @@ function ProjectCredentialsTab({ pid, onChanged }: { pid: number; onChanged: () 
           <p className="text-muted-foreground text-xs">No project credentials yet.</p>
         ) : (
           <div className="overflow-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-start text-xs">
               <thead>
                 <tr className="border-b text-muted-foreground">
                   <th className="p-1">Domain</th>
@@ -788,7 +795,15 @@ function ProjectCredentialsTab({ pid, onChanged }: { pid: number; onChanged: () 
 
 // ---------- Documentation tab ----------
 
-function DocumentationTab({ pid, documentation, onSaved }: { pid: number; documentation: string; onSaved: () => void }) {
+function DocumentationTab({
+  pid,
+  documentation,
+  onSaved,
+}: {
+  pid: number;
+  documentation: string;
+  onSaved: () => void;
+}) {
   const [doc, setDoc] = React.useState(documentation);
   const [saving, setSaving] = React.useState(false);
 
@@ -914,7 +929,7 @@ function CandidatesTab({ pid }: { pid: number }) {
           <p className="text-muted-foreground text-xs">No candidates yet.</p>
         ) : (
           <div className="overflow-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-start text-xs">
               <thead>
                 <tr className="border-b text-muted-foreground">
                   <th className="p-1">Kind</th>
@@ -1184,7 +1199,7 @@ function OOBTab({ pid }: { pid: number }) {
         {eps.length === 0 ? (
           <p className="text-muted-foreground text-xs">No endpoints. Register an OOB node in System → OOB first.</p>
         ) : (
-          <table className="w-full text-left text-xs">
+          <table className="w-full text-start text-xs">
             <thead>
               <tr className="border-b text-muted-foreground">
                 <th className="p-1">Name</th>
@@ -1282,7 +1297,7 @@ function OOBTab({ pid }: { pid: number }) {
           <p className="text-muted-foreground text-xs">No probes yet.</p>
         ) : (
           <div className="overflow-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-start text-xs">
               <thead>
                 <tr className="border-b text-muted-foreground">
                   <th className="p-1">ID</th>
@@ -1387,7 +1402,7 @@ function OOBTab({ pid }: { pid: number }) {
           <p className="text-muted-foreground text-xs">No interactions observed yet (polling every 3s).</p>
         ) : (
           <div className="overflow-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-start text-xs">
               <thead>
                 <tr className="border-b text-muted-foreground">
                   <th className="p-1">ID</th>
@@ -1649,7 +1664,7 @@ function SessionsTab({
           </p>
         ) : (
           <div className="overflow-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-start text-xs">
               <thead>
                 <tr className="border-b text-muted-foreground">
                   <th className="p-1">Task</th>
@@ -1747,7 +1762,7 @@ function SessionsTab({
           </p>
         ) : (
           <div className="overflow-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-start text-xs">
               <thead>
                 <tr className="border-b text-muted-foreground">
                   <th className="p-1">Session</th>
@@ -2020,7 +2035,7 @@ function AuditTab({ pid }: { pid: number }) {
         <p className="text-muted-foreground text-xs">No audit rows yet.</p>
       ) : (
         <div className="overflow-auto">
-          <table className="w-full text-left text-xs">
+          <table className="w-full text-start text-xs">
             <thead>
               <tr className="border-b text-muted-foreground">
                 <th className="p-1">Time</th>
@@ -2179,14 +2194,11 @@ export default function ProjectsPage() {
       if (!runID) throw new Error("intake run was not created");
       for (const file of usable) {
         const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
-        const res = await apiFetch(
-          `/projects/${projectID}/intake/${runID}/files?path=${encodeURIComponent(rel)}`,
-          {
-            method: "PUT",
-            headers: { "Content-Type": file.type || "application/octet-stream" },
-            body: file,
-          },
-        );
+        const res = await apiFetch(`/projects/${projectID}/intake/${runID}/files?path=${encodeURIComponent(rel)}`, {
+          method: "PUT",
+          headers: { "Content-Type": file.type || "application/octet-stream" },
+          body: file,
+        });
         if (!res.ok) throw new Error(await errorMessage(res, `HTTP ${res.status}`));
         setIntakeProgress((p) => ({ ...p, done: p.done + 1 }));
       }
@@ -2389,7 +2401,7 @@ export default function ProjectsPage() {
                       }}
                       type="file"
                       multiple
-                      className="block w-full text-xs file:mr-2 file:rounded file:border-0 file:bg-muted file:px-2 file:py-1 file:text-xs"
+                      className="block w-full text-xs file:me-2 file:rounded file:border-0 file:bg-muted file:px-2 file:py-1 file:text-xs"
                       onChange={(e) => setIntakeFiles(Array.from(e.target.files ?? []))}
                     />
                   </Field>
@@ -2424,7 +2436,7 @@ export default function ProjectsPage() {
                       setSelectedId(p.id);
                       setTab("overview");
                     }}
-                    className={`flex items-center gap-2 rounded-[8px] border px-2 py-1.5 text-left text-xs transition-colors ${
+                    className={`flex items-center gap-2 rounded-[8px] border px-2 py-1.5 text-start text-xs transition-colors ${
                       selectedId === p.id
                         ? "border-[var(--zephyr-ice)]/40 bg-accent"
                         : "border-transparent hover:bg-accent/60"
@@ -2503,7 +2515,7 @@ export default function ProjectsPage() {
                     {(detail?.endpoints ?? []).length === 0 ? (
                       <p className="text-muted-foreground text-xs">No endpoints.</p>
                     ) : (
-                      <ul className="list-disc pl-4 text-xs">
+                      <ul className="list-disc ps-4 text-xs">
                         {(detail?.endpoints ?? []).map((ep: Json) => (
                           <li key={ep.id}>
                             <span className="font-mono">{ep.domain}</span> ({ep.status}, node{" "}
@@ -2525,9 +2537,7 @@ export default function ProjectsPage() {
               {tab === "engagement" && (
                 <EngagementTab pid={project.id} onChanged={() => refreshSelected().catch(() => undefined)} />
               )}
-              {tab === "intake" && (
-                <IntakeTab pid={project.id} onOpenDiscovery={() => setTab("discovery")} />
-              )}
+              {tab === "intake" && <IntakeTab pid={project.id} onOpenDiscovery={() => setTab("discovery")} />}
               {tab === "chat" && <ProjectChatTab pid={project.id} />}
               {tab === "scope" && <ScopeTab pid={project.id} />}
               {tab === "credentials" && (

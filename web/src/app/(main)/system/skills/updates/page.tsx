@@ -855,7 +855,7 @@ export default function SkillUpdatesPage() {
               <p className="text-xs text-muted-foreground">No checks yet.</p>
             ) : (
               <div className="overflow-auto">
-                <table className="w-full text-left text-xs">
+                <table className="w-full text-start text-xs">
                   <thead>
                     <tr className="border-b text-muted-foreground">
                       <th className="p-1">When</th>
@@ -912,7 +912,7 @@ export default function SkillUpdatesPage() {
             )}
             {revisions && (
               <div className="overflow-auto">
-                <table className="w-full text-left text-xs">
+                <table className="w-full text-start text-xs">
                   <thead>
                     <tr className="border-b text-muted-foreground">
                       <th className="p-1">Version</th>

@@ -109,6 +109,9 @@ test("the user navigation uses logical alignment utilities", () => {
   );
   const physicalUtilities = navUser.match(/\b(?:ml|mr)-[^\s"']+|\btext-(?:left|right)\b/g) ?? [];
   assert.deepEqual(physicalUtilities, []);
-  assert.equal(navUser.match(/\bms-auto\b/g)?.length, 2);
-  assert.equal(navUser.match(/\btext-start\b/g)?.length, 3);
+  // The menu's items change over time (the language picker was removed with the
+  // translations); what matters is that alignment is logical, not how many of
+  // them the file happens to contain.
+  assert.ok((navUser.match(/\bms-auto\b/g)?.length ?? 0) >= 1);
+  assert.ok((navUser.match(/\btext-start\b/g)?.length ?? 0) >= 1);
 });

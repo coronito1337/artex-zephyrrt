@@ -212,13 +212,13 @@ export function LootView({
         </p>
       ) : (
         <div className="overflow-auto">
-          <table className="w-full text-left text-xs">
+          <table className="w-full text-start text-xs">
             <thead>
               <tr className="border-b text-muted-foreground">
                 <th className="p-1.5">{t("Kind")}</th>
                 <th className="p-1.5">{t("File")}</th>
                 {projectId != null && <th className="p-1.5">{t("Task")}</th>}
-                <th className="p-1.5 text-right">{t("Size")}</th>
+                <th className="p-1.5 text-end">{t("Size")}</th>
                 <th className="p-1.5">{t("Modified")}</th>
                 <th className="p-1.5">{t("Actions")}</th>
               </tr>
@@ -245,7 +245,7 @@ export function LootView({
                       {e.task_name ? ` ${e.task_name}` : ""}
                     </td>
                   )}
-                  <td className="p-1.5 text-right tabular-nums">{formatBytes(e.size)}</td>
+                  <td className="p-1.5 text-end tabular-nums">{formatBytes(e.size)}</td>
                   <td className="whitespace-nowrap p-1.5 text-muted-foreground">{formatShortDateTime(e.mtime)}</td>
                   <td className="flex flex-wrap gap-1 p-1.5">
                     <Button size="sm" variant="outline" onClick={() => void view(e)}>
