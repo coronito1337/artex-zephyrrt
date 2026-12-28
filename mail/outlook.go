@@ -279,7 +279,11 @@ func (c *outlookClient) DownloadAttachment(ctx context.Context, messageID, attac
 }
 
 func (c *outlookClient) Send(ctx context.Context, in SendInput) (string, error) {
-	if len(validEmailList(in.To)) == 0 {
+	toAddresses, err := recipientAddresses(in.To)
+	if err != nil {
+		return "", err
+	}
+	if len(toAddresses) == 0 {
 		return "", fmt.Errorf("at least one recipient is required")
 	}
 	subject, err := cleanHeader(in.Subject)

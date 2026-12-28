@@ -328,7 +328,7 @@ Screenshots use synthetic demo engagements and mailboxes, not live client or pro
 
 | Exploration graph | Asset coverage graph |
 | :---: | :---: |
-| ![Exploration graph](screenshots/graph.png) | ![Asset coverage graph](screenshots/assets_test.png) |
+| ![Exploration graph](screenshots/graph.png) | ![Asset coverage graph](screenshots/assets_coverage.png) |
 
 | Traffic recording | Human-in-the-loop chat |
 | :---: | :---: |

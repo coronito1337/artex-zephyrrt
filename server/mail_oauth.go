@@ -38,15 +38,12 @@ type mailLogin struct {
 	UserID           int64
 	Workspace        string
 	Provider         string
-	Mode             string
 	Label            string
-	LoginHint        string
 	AccountID        int64
 	RedirectURI      string
 	Config           mailx.Config
 	Scopes           []string
 	Verifier         string
-	CreatedAt        time.Time
 	ExpiresAt        time.Time
 	Status           string // "" pending | authorized | denied | expired | error
 	AccountMailboxID int64
@@ -463,9 +460,9 @@ func (s *Server) pgStartMailOAuth(w http.ResponseWriter, r *http.Request) {
 	}
 	login := &mailLogin{
 		ID: loginID, State: state, UserID: userID, Workspace: workspace, Provider: provider,
-		Mode: mode, Label: strings.TrimSpace(req.Label), LoginHint: loginHint, AccountID: accountID,
+		Label: strings.TrimSpace(req.Label), AccountID: accountID,
 		RedirectURI: redirect, Config: cfg, Scopes: scopes, Verifier: verifier,
-		CreatedAt: time.Now(), ExpiresAt: time.Now().Add(mailLoginTTL),
+		ExpiresAt: time.Now().Add(mailLoginTTL),
 	}
 	s.mailMu.Lock()
 	if s.mailLogins == nil {
@@ -686,19 +683,6 @@ func (s *Server) finishMailLogin(id, status string, mailboxID int64, message str
 		login.Error = message
 		login.Verifier = ""
 	}
-}
-
-func (s *Server) mailReturnURL(login *mailLogin) string {
-	base := s.mailPublicBaseURLForLogin(login)
-	return strings.TrimRight(base, "/") + "/" + login.Workspace + "/mailboxes"
-}
-
-func (s *Server) mailPublicBaseURLForLogin(login *mailLogin) string {
-	if u, err := url.Parse(login.RedirectURI); err == nil {
-		u.Path = strings.TrimSuffix(u.Path, "/api/mail/oauth/callback/"+login.Provider)
-		return strings.TrimRight(u.String(), "/")
-	}
-	return ""
 }
 
 func truncateForMail(s string, n int) string {

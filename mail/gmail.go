@@ -22,7 +22,6 @@ type gmailClient struct {
 type gmailHeader = header
 
 type gmailPart struct {
-	PartID   string        `json:"partId"`
 	MimeType string        `json:"mimeType"`
 	Filename string        `json:"filename"`
 	Headers  []gmailHeader `json:"headers"`
@@ -43,9 +42,6 @@ type gmailMessage struct {
 	Snippet      string    `json:"snippet"`
 	InternalDate string    `json:"internalDate"`
 	Payload      gmailPart `json:"payload"`
-	SizeEstimate int       `json:"sizeEstimate"`
-	HistoryID    string    `json:"historyId"`
-	Raw          string    `json:"raw"`
 }
 
 type gmailListResponse struct {

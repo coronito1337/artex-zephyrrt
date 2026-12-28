@@ -16,7 +16,6 @@ import (
 	"net/http"
 	stdmail "net/mail"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -374,10 +373,9 @@ func Profile(ctx context.Context, provider, accessToken string) (*AccountInfo, e
 		// openid/email scopes. Reading Gmail itself is validated separately, so a
 		// disabled Gmail API does not lose a token that was just granted.
 		var out struct {
-			Sub           string `json:"sub"`
-			Email         string `json:"email"`
-			EmailVerified bool   `json:"email_verified"`
-			Name          string `json:"name"`
+			Sub   string `json:"sub"`
+			Email string `json:"email"`
+			Name  string `json:"name"`
 		}
 		if err := getJSON(ctx, googleUserInfoURL, accessToken, &out); err != nil {
 			return nil, err
@@ -535,18 +533,6 @@ func splitAddresses(raw string) []string {
 	return out
 }
 
-func validEmailList(in []string) []string {
-	addrs, err := parseRecipientList(in)
-	if err != nil {
-		return nil
-	}
-	out := make([]string, 0, len(addrs))
-	for _, a := range addrs {
-		out = append(out, a.String())
-	}
-	return out
-}
-
 func parseRecipientList(in []string) ([]*stdmail.Address, error) {
 	out := make([]*stdmail.Address, 0, len(in))
 	for _, raw := range in {
@@ -630,12 +616,4 @@ func parseMessageDate(value string) time.Time {
 		}
 	}
 	return time.Time{}
-}
-
-func atoiOr(s string, fallback int) int {
-	n, err := strconv.Atoi(strings.TrimSpace(s))
-	if err != nil {
-		return fallback
-	}
-	return n
 }
