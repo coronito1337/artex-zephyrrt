@@ -18,6 +18,10 @@ findings, OOB data and costs.
 
 </div>
 
+<p align="center">
+  <a href="screenshots/projects.png"><img src="screenshots/projects.png" alt="ZephyrRT project workspace: grouped Pentest and Bounty navigation, projects and engagement scope" width="100%" /></a>
+</p>
+
 ---
 
 ZephyrRT is an improved ARTEX fork: a self-hosted, LLM-driven penetration testing platform
@@ -308,21 +312,31 @@ the ordered `llm_profile_ids`. Omitting `llm_rotate` on an update preserves its 
 
 ## Screenshots
 
+Screenshots use synthetic demo engagements and mailboxes, not live client or program data.
+
 | Tasks | Findings |
 | :---: | :---: |
 | ![Tasks](screenshots/tasks.png) | ![Findings](screenshots/findings.png) |
 
-| Task execution: sessions and tool calls | Exploration graph |
+| Pentest mailboxes and agent-send approval | Bounty mailboxes |
 | :---: | :---: |
-| ![Execution](screenshots/sessions.png) | ![Exploration graph](screenshots/graph.png) |
+| ![Pentest mailboxes](screenshots/mailboxes.png) | ![Bounty mailboxes](screenshots/bounty-mailboxes.png) |
 
-| Asset coverage graph | Traffic recording |
+| Bounty workspace | Task execution: sessions and tool calls |
 | :---: | :---: |
-| ![Asset coverage graph](screenshots/assets_test.png) | ![Traffic](screenshots/traffic.png) |
+| ![Bounty workspace](screenshots/bounty.png) | ![Execution](screenshots/sessions.png) |
 
-| Human-in-the-loop chat | Interception approvals |
+| Exploration graph | Asset coverage graph |
 | :---: | :---: |
-| ![Chat](screenshots/chat.png) | ![Interception](screenshots/intercept.png) |
+| ![Exploration graph](screenshots/graph.png) | ![Asset coverage graph](screenshots/assets_test.png) |
+
+| Traffic recording | Human-in-the-loop chat |
+| :---: | :---: |
+| ![Traffic](screenshots/traffic.png) | ![Chat](screenshots/chat.png) |
+
+| Interception approvals | |
+| :---: | :---: |
+| ![Interception](screenshots/intercept.png) | |
 
 <details>
 <summary>More screenshots (assets, agents, logs)</summary>
