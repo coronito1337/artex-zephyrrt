@@ -67,6 +67,15 @@ func init() {
 	}
 }
 
+func builtinTaskTemplateByUID(uid string) *taskTemplateView {
+	for i := range builtinTaskTemplates {
+		if builtinTaskTemplates[i].UID == uid {
+			return &builtinTaskTemplates[i]
+		}
+	}
+	return nil
+}
+
 const externalPerimeterTemplateDescription = `Authorized external perimeter assessment of {{target}}. Test only the assets explicitly listed in the project and task scope and approved rules of engagement; do not touch third-party, shared, or out-of-scope systems.
 
 Starting point: unauthenticated access from the internet unless the operator provides credentials or an approved vantage point.

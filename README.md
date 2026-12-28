@@ -579,7 +579,8 @@ worker remains confined to the intent it claimed.
   </details>
 - **Task categories, templates, relations and archives** for repeatable engagements. Six built-in
   templates cover external and internal perimeter, web applications, API, combined web + API and
-  infrastructure assessments; custom presets stay editable. See
+  infrastructure assessments, and project intake can select the best fit from the uploaded scope
+  documents; custom presets stay editable. See
   [docs/task-templates.md](docs/task-templates.md).
 
 ### Platform

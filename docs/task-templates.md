@@ -42,6 +42,24 @@ server's goal target check still applies after substitution.
 
 Custom templates may also use `{{target}}`; they get the same prompt and substitution flow.
 
+## Project intake selection
+
+When a project intake folder is parsed, the translation model sees the six built-in templates,
+including their scope, focus, and outcome text. It may return one `template` choice with:
+
+- `uid` — the exact built-in identifier;
+- `target` — the primary authorized target copied from the uploaded documents;
+- `reason` — why the template fits;
+- `confidence` — `high`, `medium`, or `low`.
+
+The server validates the UID and target, substitutes `{{target}}`, applies the template's
+description and goal, and appends the model's project-specific context and success criteria. If the
+UID is unknown or the target is missing, intake keeps the model-written draft instead. The intake
+tab shows the chosen template, target, confidence, and reason.
+
+Only shipped built-ins are offered automatically. Custom templates can carry operator-specific
+categories or stale allow/block rules, so they stay an explicit choice in the new-task form.
+
 ## What a template does not change
 
 Applying a template does not change execution or safety settings. Task mode, coverage profile,

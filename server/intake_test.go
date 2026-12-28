@@ -12,6 +12,7 @@ import (
 func TestParseIntakeDraftFencedJSON(t *testing.T) {
 	raw := "```json\n" + `{
   "task":{"name":"Acme web","description":"Test the portal","goal":"Test the Acme portal for access control issues and stop after evidence."},
+  "template":{"uid":"builtin:web-application","target":"acme.example","reason":"browser app","confidence":"high"},
   "scope":[{"kind":"url","value":"https://acme.example/login","reason":"explicit","evidence":"scope.md"}],
   "credentials":[],
   "documentation":"# notes",
@@ -26,11 +27,69 @@ func TestParseIntakeDraftFencedJSON(t *testing.T) {
 	if d.Task.Name != "Acme web" || len(d.Scope) != 1 || d.Scope[0].Kind != "url" || d.Documentation != "# notes" {
 		t.Fatalf("draft = %+v", d)
 	}
+	if d.Template == nil || d.Template.UID != "builtin:web-application" || d.Template.Confidence != "high" {
+		t.Fatalf("template choice = %+v", d.Template)
+	}
 	if _, err := parseIntakeDraft(`{"task":{"name":"x"}}`); err == nil {
 		t.Fatal("draft without a goal was accepted")
 	}
 	if _, err := parseIntakeDraft("not json"); err == nil {
 		t.Fatal("non-JSON output was accepted")
+	}
+}
+
+func TestIntakeBuiltinTemplateSelection(t *testing.T) {
+	catalog := intakeBuiltinTemplateCatalog()
+	for _, template := range builtinTaskTemplates {
+		if !strings.Contains(catalog, template.UID) || !strings.Contains(catalog, template.Name) {
+			t.Errorf("catalog is missing %s / %s", template.UID, template.Name)
+		}
+	}
+
+	var d intakeDraft
+	d.Task.Name = "Acme portal"
+	d.Task.Description = "The portal exposes a customer login and a JSON API."
+	d.Task.Goal = "Confirm whether a customer can read another customer's invoices."
+	d.Template = &intakeTemplateChoice{
+		UID:        "builtin:web-api",
+		Target:     "  app.acme.example  ",
+		Reason:     "The documents describe a browser app backed by an API.",
+		Confidence: "HIGH",
+	}
+	applyIntakeTemplate(&d)
+	if d.Template == nil || !d.Template.Applied || d.Template.Name != "Web + API" || d.Template.Target != "app.acme.example" {
+		t.Fatalf("template choice was not applied: %+v", d.Template)
+	}
+	if d.Template.Confidence != "high" {
+		t.Fatalf("confidence = %q, want high", d.Template.Confidence)
+	}
+	if !strings.Contains(d.Task.Description, "Authorized combined web and API assessment of app.acme.example") ||
+		!strings.Contains(d.Task.Description, "Project-specific context from intake:") {
+		t.Fatalf("description was not composed from the template: %q", d.Task.Description)
+	}
+	if !strings.Contains(d.Task.Goal, "app.acme.example") ||
+		!strings.Contains(d.Task.Goal, "Project-specific success criteria from intake:") {
+		t.Fatalf("goal was not composed from the template: %q", d.Task.Goal)
+	}
+
+	for name, change := range map[string]func(*intakeDraft){
+		"unknown uid": func(d *intakeDraft) { d.Template.UID = "builtin:does-not-exist" },
+		"no target":   func(d *intakeDraft) { d.Template.Target = " " },
+	} {
+		t.Run(name, func(t *testing.T) {
+			fallback := intakeDraft{}
+			fallback.Task.Description = "fallback description"
+			fallback.Task.Goal = "fallback goal"
+			fallback.Template = &intakeTemplateChoice{UID: "builtin:api", Target: "api.acme.example"}
+			change(&fallback)
+			applyIntakeTemplate(&fallback)
+			if fallback.Template != nil {
+				t.Fatalf("invalid choice was kept: %+v", fallback.Template)
+			}
+			if fallback.Task.Description != "fallback description" || fallback.Task.Goal != "fallback goal" {
+				t.Fatalf("fallback draft changed: %+v", fallback.Task)
+			}
+		})
 	}
 }
 

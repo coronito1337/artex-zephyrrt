@@ -458,6 +458,7 @@ function IntakeTab({ pid, onOpenDiscovery }: { pid: number; onOpenDiscovery: () 
 
   const run = data?.run as Json | null | undefined;
   const draft = (run?.draft ?? {}) as Json;
+  const template = (draft.template ?? null) as Json | null;
   const files = (data?.files ?? []) as Json[];
   const pending = (data?.pending_credentials ?? []) as Json[];
   const active = ["uploading", "queued", "extracting", "translating"].includes(String(run?.status ?? ""));
@@ -597,6 +598,25 @@ function IntakeTab({ pid, onOpenDiscovery }: { pid: number; onOpenDiscovery: () 
       <Panel title="Generated task draft">
         {draft.task ? (
           <div className="flex flex-col gap-1 text-xs">
+            {template ? (
+              <div className="rounded-md border bg-muted/40 px-2 py-1.5">
+                <div>
+                  <span className="text-muted-foreground">Template: </span>
+                  {String(template.name || template.uid || "unknown")}
+                  {template.confidence ? ` · ${String(template.confidence)} confidence` : ""}
+                  {template.applied ? " · applied" : ""}
+                </div>
+                {template.target ? (
+                  <div>
+                    <span className="text-muted-foreground">Target: </span>
+                    {String(template.target)}
+                  </div>
+                ) : null}
+                {template.reason ? (
+                  <div className="text-muted-foreground">Why: {String(template.reason)}</div>
+                ) : null}
+              </div>
+            ) : null}
             <div>
               <span className="text-muted-foreground">Name: </span>
               {draft.task.name}
