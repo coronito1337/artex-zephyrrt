@@ -9,7 +9,6 @@ import {
   LogInIcon,
   PlugZapIcon,
   PlusIcon,
-  RefreshCwIcon,
   RotateCcwIcon,
   SaveIcon,
   StarIcon,
@@ -25,7 +24,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -47,11 +45,12 @@ import type { LLMPoolMember, LLMPoolStatus, LLMProfile } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import { CachePolicyPreview } from "./_components/cache-policy-preview";
-import { ModelCatalog, ProfileWindowHint } from "./_components/model-catalog";
+import { ProfileWindowHint } from "./_components/model-catalog";
+import { ModelPicker } from "./_components/model-picker";
 import { ProfileRetryFields, RetryPolicyPanel, ZERO_OVERRIDE } from "./_components/retry";
-import { initialLLMPageState, llmPageReducer } from "./_state/llm-page.reducer";
-import { catalogNeedsBaseUrl, profileWindow, suggestedBaseUrlFor } from "./_state/model-catalog";
 import { copilotPriceFor, copilotPriceStrings, copilotPricesMatch } from "./_state/copilot-pricing";
+import { initialLLMPageState, llmPageReducer } from "./_state/llm-page.reducer";
+import { catalogIsFallback, catalogNeedsBaseUrl, profileWindow, suggestedBaseUrlFor } from "./_state/model-catalog";
 import {
   createProfileSheetState,
   type ProfileForm,
@@ -424,7 +423,11 @@ function CopilotSignIn({
   hint: string;
   onAuthorized: (loginId: string, hint: string) => void;
 }) {
+  // A custom GitHub application is the exception: by default the sign-in uses
+  // GitHub's own Copilot app, so the field stays collapsed and untouched.
   const [clientId, setClientId] = React.useState("");
+  const [builtin, setBuiltin] = React.useState(true);
+  const [showCustom, setShowCustom] = React.useState(false);
   const [device, setDevice] = React.useState<{ id: string; code: string; uri: string } | null>(null);
   const [pending, setPending] = React.useState(false);
   const [error, setError] = React.useState("");
@@ -437,10 +440,12 @@ function CopilotSignIn({
     api
       .copilotOAuth()
       .then((r) => {
-        if (!cancelled) setClientId(r.configured ? r.client_id : "");
+        if (cancelled) return;
+        setBuiltin(r.builtin);
+        setClientId(r.builtin ? "" : r.client_id);
       })
       .catch(() => {
-        if (!cancelled) setClientId("");
+        if (!cancelled) setBuiltin(true);
       });
     return () => {
       cancelled = true;
@@ -496,17 +501,29 @@ function CopilotSignIn({
     setPending(true);
     setError("");
     try {
+      // No client ID in the common case: the server uses GitHub's Copilot app.
       const r = await api.startCopilotDevice(clientId.trim() || undefined);
       if (!r.ok || !r.login_id || !r.user_code) {
         setError(r.error || t("Could not start the GitHub sign-in."));
         return;
       }
-      if (clientId.trim()) setClientId(clientId.trim());
       setDevice({ id: r.login_id, code: r.user_code, uri: r.verification_uri || "https://github.com/login/device" });
     } catch (e) {
       setError(t("Could not start the GitHub sign-in: {error}", { error: (e as Error).message }));
     } finally {
       setPending(false);
+    }
+  }
+
+  async function useBuiltinApp() {
+    setError("");
+    try {
+      await api.saveCopilotOAuth("");
+      setClientId("");
+      setBuiltin(true);
+      setShowCustom(false);
+    } catch (e) {
+      setError(t("Could not reset the GitHub app: {error}", { error: (e as Error).message }));
     }
   }
 
@@ -557,31 +574,51 @@ function CopilotSignIn({
           </div>
         </div>
       ) : (
-        <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
-          <div className="grid gap-1">
-            <Label htmlFor="p-copilot-client-id" className="text-xs">
-              {t("GitHub OAuth App client ID")}
-            </Label>
-            <Input
-              id="p-copilot-client-id"
-              className="font-mono"
-              placeholder="Iv1.0123456789abcdef"
-              value={clientId}
-              onChange={(e) => setClientId(e.target.value)}
-              spellCheck={false}
-            />
+        <div className="grid gap-2">
+          {showCustom && (
+            <div className="grid gap-1">
+              <Label htmlFor="p-copilot-client-id" className="text-xs">
+                {t("GitHub OAuth App client ID")}
+              </Label>
+              <Input
+                id="p-copilot-client-id"
+                className="font-mono"
+                placeholder="Iv1.0123456789abcdef"
+                value={clientId}
+                onChange={(e) => setClientId(e.target.value)}
+                spellCheck={false}
+              />
+              <p className="text-muted-foreground text-xs">{t("Leave empty to use GitHub's Copilot app.")}</p>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" onClick={start} disabled={pending}>
+              {pending ? <Loader2Icon className="animate-spin" /> : <LogInIcon />}
+              {t("Start sign-in")}
+            </Button>
+            {builtin ? (
+              <Button
+                type="button"
+                variant="link"
+                size="xs"
+                className="h-auto p-0"
+                onClick={() => setShowCustom((v) => !v)}
+              >
+                {t("Use a different GitHub app")}
+              </Button>
+            ) : (
+              <Button type="button" variant="link" size="xs" className="h-auto p-0" onClick={useBuiltinApp}>
+                {t("Use GitHub's Copilot app")}
+              </Button>
+            )}
           </div>
-          <Button type="button" variant="outline" onClick={start} disabled={pending}>
-            {pending ? <Loader2Icon className="animate-spin" /> : <LogInIcon />}
-            {t("Start sign-in")}
-          </Button>
         </div>
       )}
 
       {!loginId && !device && (
         <p className="text-muted-foreground text-xs">
           {t(
-            "Register an OAuth App once (GitHub → Settings → Developer settings → OAuth Apps, no callback needed), paste its client ID here, then start the sign-in. Leave the API key empty; the sign-in provides it.",
+            "GitHub's Copilot app is used by default; no OAuth App has to be registered. Leave the API key empty: the sign-in provides it.",
           )}
         </p>
       )}
@@ -691,7 +728,8 @@ function ProfileSheet({
       return;
     }
     dispatch({ type: "copilotPricesFilled", model, prices: copilotPriceStrings(price) });
-    toast.success(t("Filled from GitHub's Copilot price list ({model}).", { model: price.label }));  }
+    toast.success(t("Filled from GitHub's Copilot price list ({model}).", { model: price.label }));
+  }
 
   // Editing reloads the saved profile; creating resumes the unfinished draft.
   React.useEffect(() => {
@@ -724,39 +762,46 @@ function ProfileSheet({
 
   // Case-insensitive substring filter, so a provider prefix ("deepseek/") or a
   // fragment ("flash") is enough to narrow a 400-entry list.
-  const filteredModels = React.useMemo(() => {
-    const q = modelQuery.trim().toLowerCase();
-    if (!q) return models;
-    return models.filter((m) => m.toLowerCase().includes(q));
-  }, [models, modelQuery]);
-
   const modelsRequest = useMutation({
     gcTime: 0,
-    mutationFn: (_: { revision: symbol; silent: boolean }) => route.load(),
-    onSuccess: (r, { revision, silent }) => {
+    mutationFn: (_: { revision: symbol }) => route.load(),
+    // The picker owns its own states: it shows the spinner, the list and any
+    // error inline, so a toast on top of that would only repeat it.
+    onSuccess: (r, { revision }) => {
+      // An answer from a previous route must never describe the current one.
       if (revision !== activeRoute.current) return;
       if (r.ok && r.models && r.models.length > 0) {
-        dispatch({ type: "modelsLoaded", models: r.models, limits: r.limits, silent });
-        if (!silent) toast.success(t("Loaded {count} models", { count: r.models.length }));
-      } else if (!silent) {
-        toast.error(t("Failed to load models: {error}", { error: r.error ?? t("no models returned") }));
+        dispatch({ type: "modelsLoaded", models: r.models, limits: r.limits });
       }
-    },
-    onError: (e, { revision, silent }) => {
-      if (!silent && revision === activeRoute.current)
-        toast.error(t("Error loading models: {error}", { error: e.message }));
     },
   });
   const loadingModels = modelsRequest.isPending && modelsRequest.variables?.revision === route.id;
+  // A route without a credential cannot list models, so the picker offers the
+  // built-in catalogue instead of a request that is bound to fail. Ollama lists
+  // keylessly; the Bedrock gateway has no list endpoint at all.
+  const canFetchModels =
+    format !== "bedrock-gateway" &&
+    (format === "ollama" || apiKey.trim() !== "" || keyHint !== "" || copilotLoginId !== "");
+  const currentListAttempt = modelsRequest.variables?.revision === route.id;
+  let modelListError: string | undefined;
+  if (currentListAttempt) {
+    if (modelsRequest.error) modelListError = modelsRequest.error.message;
+    else if (modelsRequest.data?.ok === false) modelListError = modelsRequest.data.error;
+  }
+  // The endpoint's list replaces the catalogue only once it actually delivered one.
+  const liveListUsable = currentListAttempt && models.length > 0 && modelListError === undefined;
 
-  function loadModels(silent = false) {
-    if (!route.open || loadingModels || format === "bedrock-gateway") return;
-    if (missingBaseUrl) {
-      if (!silent) toast.error(t("A custom endpoint needs a base URL"));
-      return;
-    }
-    if (!silent) dispatch({ type: "modelsLoadStarted" });
-    modelsRequest.mutate({ revision: route.id, silent });
+  function loadModels() {
+    if (!route.open || loadingModels || !canFetchModels) return;
+    if (missingBaseUrl) return; // the base-URL field explains this one itself
+    modelsRequest.mutate({ revision: route.id });
+  }
+
+  // Opening the picker asks the endpoint once; the built-in catalogue covers the
+  // cases where asking is pointless.
+  function openModelPicker() {
+    if (!canFetchModels || loadingModels || models.length > 0) return;
+    loadModels();
   }
 
   const testRequest = useMutation({
@@ -790,7 +835,7 @@ function ProfileSheet({
     onSuccess: (r, { revision, timeout }) => {
       if (revision !== activeRoute.current || timeout !== activeTimeout.current) return;
       // Some providers support inference but not model discovery. Keep that lookup optional.
-      if (r.ok && !models.length) loadModels(true);
+      if (r.ok && !models.length) loadModels();
       if (r.ok && !profileTimeoutConfirmed(timeout, r.request_timeout_seconds)) {
         toast.warning(t("Connected, but the server did not confirm the timeout used for this test."));
         return;
@@ -1512,61 +1557,28 @@ function ProfileSheet({
                 value={model}
                 onChange={(e) => dispatch({ type: "formFieldChanged", patch: { model: e.target.value } })}
               />
-              <ModelCatalog onPick={(preset) => dispatch({ type: "catalogPicked", preset, isNew })} />
-              {/* Modal popovers own their scroll lock outside the sheet's portal. */}
-              <Popover open={modelsOpen} onOpenChange={(o) => dispatch({ type: "modelsOpenChanged", open: o })} modal>
-                <PopoverTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    className="shrink-0"
-                    disabled={loadingModels || format === "bedrock-gateway"}
-                    onClick={() => loadModels()}
-                    title={t("Load available models from the API")}
-                  >
-                    {loadingModels ? <Loader2Icon className="animate-spin" /> : <RefreshCwIcon />}
-                  </Button>
-                </PopoverTrigger>
-                {models.length > 0 && (
-                  <PopoverContent className="w-80 gap-0 p-0" align="end">
-                    <div className="border-b p-1">
-                      <Input
-                        autoFocus
-                        className="h-8 border-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
-                        placeholder={t("Search {count} models…", { count: models.length })}
-                        value={modelQuery}
-                        onChange={(e) => dispatch({ type: "modelQueryChanged", query: e.target.value })}
-                        spellCheck={false}
-                        aria-label={t("Search models")}
-                      />
-                    </div>
-                    <div className="max-h-64 overflow-y-auto overscroll-contain p-1">
-                      {filteredModels.length === 0 ? (
-                        <p className="px-2 py-6 text-center text-muted-foreground text-xs">
-                          {t("No model matches “{query}”", { query: modelQuery.trim() })}
-                        </p>
-                      ) : (
-                        filteredModels.map((m) => (
-                          <button
-                            key={m}
-                            type="button"
-                            className="w-full shrink-0 rounded-md px-2 py-1.5 text-start font-mono text-xs hover:bg-accent hover:text-accent-foreground"
-                            onClick={() => dispatch({ type: "modelPicked", model: m })}
-                          >
-                            {m}
-                            {state.models.limits?.[m]?.context_window && (
-                              <span className="ms-2 text-muted-foreground">
-                                {t("Context: {size}", { size: state.models.limits[m].context_window })}
-                              </span>
-                            )}
-                          </button>
-                        ))
-                      )}
-                    </div>
-                  </PopoverContent>
-                )}
-              </Popover>
+              {/* One picker: the endpoint's list first, the bundled catalogue only
+                  when the endpoint cannot supply one. */}
+              <ModelPicker
+                open={modelsOpen}
+                onOpenChange={(o) => {
+                  dispatch({ type: "modelsOpenChanged", open: o });
+                  if (o) openModelPicker();
+                }}
+                loading={loadingModels}
+                models={models}
+                limits={state.models.limits}
+                error={modelListError}
+                canFetch={canFetchModels}
+                fetchBlocked={format === "bedrock-gateway"}
+                currentModel={model}
+                query={modelQuery}
+                onQueryChange={(q) => dispatch({ type: "modelQueryChanged", query: q })}
+                onRefresh={() => loadModels()}
+                onPickModel={(m) => dispatch({ type: "modelPicked", model: m })}
+                showCatalog={catalogIsFallback(format, liveListUsable)}
+                onPickPreset={(preset) => dispatch({ type: "catalogPicked", preset, isNew })}
+              />
             </div>
             <ProfileWindowHint info={windowInfo} onUse={() => dispatch({ type: "useSuggestedContext" })} />
           </div>

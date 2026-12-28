@@ -10,18 +10,46 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 )
 
-// GitHub Copilot "sign in with GitHub" uses the OAuth device flow. The app
-// identity is a GitHub OAuth App the operator registers once; the client ID is
-// not a secret, and the device flow needs no client secret. The resulting user
-// token is exchanged for a Copilot API token on every provider build and is
-// only ever stored against the profile that uses it.
+// GitHub Copilot "sign in with GitHub" uses the OAuth device flow. The device
+// flow needs a client ID but no secret and no redirect URI. GitHub's own Copilot
+// editor application is used by default, so a normal install registers no OAuth
+// App at all: the operator clicks sign-in and types a code. An operator override
+// exists for a rotated application and for GitHub Enterprise; the client ID is
+// not a secret either way. The resulting user token is exchanged for a Copilot
+// API token on every provider build and is only ever stored against the profile
+// that uses it.
 
-// settingCopilotClientID holds the OAuth App client ID used for device flow.
+// settingCopilotClientID holds an operator-supplied OAuth App client ID, used in
+// place of the bundled one when set.
 const settingCopilotClientID = "llm.copilot.oauth_client_id"
+
+// defaultCopilotClientID is GitHub's own Copilot editor application: the client
+// ID every official Copilot client uses for the device flow. It is public, needs
+// no registration and no secret. CopilotClientIDEnv overrides it without a
+// rebuild, for a rotated application or a GitHub Enterprise deployment.
+const (
+	defaultCopilotClientID = "Iv1.b507a08c87ecfe98"
+	CopilotClientIDEnv     = "ARTEX_COPILOT_CLIENT_ID"
+)
+
+// validCopilotClientID accepts the shape of a GitHub client ID: printable ASCII
+// only, bounded, so a bad override cannot inject anything into a request.
+func validCopilotClientID(value string) bool {
+	if value == "" || len(value) > 128 {
+		return false
+	}
+	for _, r := range value {
+		if r < 0x21 || r > 0x7e {
+			return false
+		}
+	}
+	return true
+}
 
 // GitHub endpoints. The device flow talks to github.com, not the API host.
 // The variables are a test seam; production always uses the constants.
@@ -36,9 +64,13 @@ var (
 	copilotAccessTokenURL = githubAccessTokenURL
 )
 
-// copilotLogin is one in-flight device-flow login. It lives in memory only:
-// the authorized token is handed to the profile save and never serialized.
+// copilotLogin is one in-flight device-flow login. It lives in memory only: the
+// authorized token is handed to the profile save and never serialized. It keeps
+// the client ID it started with, because the poll must present the same app:
+// a change of setting mid-flight would otherwise end in
+// incorrect_client_credentials.
 type copilotLogin struct {
+	ClientID   string
 	DeviceCode string
 	Interval   time.Duration
 	NextPoll   time.Time
@@ -55,7 +87,13 @@ type copilotLogin struct {
 // to a profile's LLM proxy.
 var copilotHTTPClient = &http.Client{Timeout: 20 * time.Second}
 
-func (s *Server) copilotClientID() string {
+// configuredCopilotClientID returns the explicit override, if any:
+// ARTEX_COPILOT_CLIENT_ID first, then a client ID saved from the sign-in dialog.
+// Empty means "use the bundled Copilot application".
+func (s *Server) configuredCopilotClientID() string {
+	if value := strings.TrimSpace(os.Getenv(CopilotClientIDEnv)); validCopilotClientID(value) {
+		return value
+	}
 	if s.m == nil || s.m.pg == nil {
 		return ""
 	}
@@ -63,15 +101,34 @@ func (s *Server) copilotClientID() string {
 	if err != nil || !ok {
 		return ""
 	}
-	return strings.TrimSpace(value)
+	value = strings.TrimSpace(value)
+	if !validCopilotClientID(value) {
+		return ""
+	}
+	return value
 }
 
-// pgCopilotOAuthSettings reports whether a client ID is configured so the UI
-// can decide between "sign in" and setup instructions.
+// copilotClientID is the application the device flow talks to. GitHub's own
+// Copilot application unless an operator override is configured, so no OAuth App
+// has to be registered.
+func (s *Server) copilotClientID() string {
+	if value := s.configuredCopilotClientID(); value != "" {
+		return value
+	}
+	return defaultCopilotClientID
+}
+
+// pgCopilotOAuthSettings tells the UI which application a sign-in will use, so it
+// can hide the client-ID field when nothing has to be configured.
 func (s *Server) pgCopilotOAuthSettings(w http.ResponseWriter, r *http.Request) {
+	configured := s.configuredCopilotClientID()
 	writeJSON(w, 200, map[string]any{
-		"client_id":  s.copilotClientID(),
-		"configured": s.copilotClientID() != "",
+		"client_id": s.copilotClientID(),
+		// A sign-in can always start: the bundled application is the fallback.
+		"configured": true,
+		// builtin means "you do not need to think about this"; the UI keeps the
+		// override field collapsed in that case.
+		"builtin": configured == "",
 	})
 }
 
@@ -87,26 +144,17 @@ func (s *Server) pgSaveCopilotOAuthSettings(w http.ResponseWriter, r *http.Reque
 		writeErr(w, 400, err.Error())
 		return
 	}
+	// An empty value clears the override and returns to the bundled application.
 	clientID := strings.TrimSpace(req.ClientID)
-	// A GitHub OAuth App client ID is a 20-character hex token. Reject
-	// anything with whitespace or control characters before it reaches a URL.
-	if clientID != "" {
-		if len(clientID) > 128 {
-			writeErr(w, 400, "client ID is too long")
-			return
-		}
-		for _, r := range clientID {
-			if r < 0x21 || r > 0x7e {
-				writeErr(w, 400, "client ID contains an invalid character")
-				return
-			}
-		}
+	if !validCopilotClientID(clientID) && clientID != "" {
+		writeErr(w, 400, "client ID contains an invalid character")
+		return
 	}
 	if err := pg.SetSetting(settingCopilotClientID, clientID); err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true, "configured": clientID != ""})
+	writeJSON(w, 200, map[string]any{"ok": true, "configured": true, "builtin": clientID == ""})
 }
 
 // pgStartCopilotDevice begins a device-flow login and returns the code the
@@ -124,22 +172,19 @@ func (s *Server) pgStartCopilotDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	clientID := strings.TrimSpace(req.ClientID)
-	if clientID == "" {
-		clientID = s.copilotClientID()
-	} else {
-		// Persist a client ID entered in the sign-in dialog, so the next login
-		// does not ask again.
+	if clientID != "" {
+		// A client ID entered in the sign-in dialog becomes the operator override,
+		// so the next login does not ask again.
+		if !validCopilotClientID(clientID) {
+			writeErr(w, 400, "client ID contains an invalid character")
+			return
+		}
 		if err := pg.SetSetting(settingCopilotClientID, clientID); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}
-	}
-	if clientID == "" {
-		writeJSON(w, 200, map[string]any{
-			"ok":    false,
-			"error": "no GitHub OAuth App client ID configured: register an OAuth App (Settings → Developer settings → OAuth Apps), then enter its client ID here",
-		})
-		return
+	} else {
+		clientID = s.copilotClientID()
 	}
 	start, err := githubStartDeviceFlow(r.Context(), clientID)
 	if err != nil {
@@ -157,6 +202,7 @@ func (s *Server) pgStartCopilotDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	s.pruneCopilotLoginsLocked()
 	s.copilotLogins[loginID] = &copilotLogin{
+		ClientID:   clientID,
 		DeviceCode: start.DeviceCode,
 		Interval:   time.Duration(start.Interval) * time.Second,
 		ExpiresAt:  time.Now().Add(min(time.Duration(start.ExpiresIn)*time.Second, copilotLoginTTL)),
@@ -213,9 +259,9 @@ func (s *Server) pgPollCopilotDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	login.NextPoll = time.Now().Add(login.Interval)
 	deviceCode := login.DeviceCode
+	clientID := login.ClientID
 	s.copilotMu.Unlock()
 
-	clientID := s.copilotClientID()
 	token, hint, status, wait, err := githubPollDeviceFlow(r.Context(), clientID, deviceCode)
 	s.copilotMu.Lock()
 	defer s.copilotMu.Unlock()

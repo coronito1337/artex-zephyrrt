@@ -1537,7 +1537,14 @@ export const api = {
   // Global retry policy (count + interval for each of the five layers). All zeros = built-in defaults everywhere.
   llmRetryPolicy: () => get<LLMRetryPolicy>("/llm/retry-policy"),
   saveLLMRetryPolicy: (p: LLMRetryPolicy) => post<LLMRetryPolicy>("/llm/retry-policy", p),
-  fetchLLMModels: (provider: string, base_url: string, api_key: string, proxy = "", profile_id?: number, copilot_login_id?: string) =>
+  fetchLLMModels: (
+    provider: string,
+    base_url: string,
+    api_key: string,
+    proxy = "",
+    profile_id?: number,
+    copilot_login_id?: string,
+  ) =>
     post<{ ok: boolean; error?: string; models?: string[]; limits?: Record<string, LLMModelLimits> }>("/llm/models", {
       provider,
       base_url,
@@ -1549,10 +1556,11 @@ export const api = {
 
   // ---- GitHub Copilot sign-in (OAuth device flow) ----
   // The GitHub token never reaches the browser: the flow returns a one-time
-  // login handle that the profile save exchanges server-side.
-  copilotOAuth: () => get<{ client_id: string; configured: boolean }>("/llm/copilot/oauth"),
+  // login handle that the profile save exchanges server-side. `builtin` means the
+  // sign-in uses GitHub's own Copilot application, so nothing has to be configured.
+  copilotOAuth: () => get<{ client_id: string; configured: boolean; builtin: boolean }>("/llm/copilot/oauth"),
   saveCopilotOAuth: (client_id: string) =>
-    post<{ ok: boolean; configured: boolean }>("/llm/copilot/oauth", { client_id }),
+    post<{ ok: boolean; configured: boolean; builtin: boolean }>("/llm/copilot/oauth", { client_id }),
   startCopilotDevice: (client_id?: string) =>
     post<{
       ok: boolean;

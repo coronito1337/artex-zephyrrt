@@ -118,6 +118,18 @@ export function catalogNeedsBaseUrl({ catalogFormat, format }: Pick<ProfileForm,
   return catalogFormat === "compatible" || (catalogFormat === "anthropic") !== (format === "anthropic");
 }
 
+/**
+ * Whether the bundled catalogue is offered as a fallback in the model picker.
+ *
+ * The endpoint's own list always wins; the catalogue exists for the routes that
+ * cannot supply one (no credential yet, no list endpoint, a failed or empty
+ * answer). GitHub Copilot is excluded outright: the catalogue holds none of its
+ * model IDs, so offering them there would set a model the account cannot use.
+ */
+export function catalogIsFallback(format: string, liveListUsable: boolean): boolean {
+  return format !== "copilot" && !liveListUsable;
+}
+
 // Optional one-click official URL hint for OpenAI-compatible catalog models.
 // Only shown while baseUrl is empty so an explicit gateway or saved route is
 // never overwritten or redirected silently.

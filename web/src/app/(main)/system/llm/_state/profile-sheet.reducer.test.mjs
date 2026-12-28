@@ -1,4 +1,10 @@
-import { catalogNeedsBaseUrl, MODEL_CATALOG, profileWindow, suggestedBaseUrlFor } from "./model-catalog.ts";
+import {
+  catalogIsFallback,
+  catalogNeedsBaseUrl,
+  MODEL_CATALOG,
+  profileWindow,
+  suggestedBaseUrlFor,
+} from "./model-catalog.ts";
 import {
   createProfileSheetState,
   profileAffinityModes,
@@ -48,6 +54,19 @@ const loaded = {
   limits: { [preset.id]: { context_window: 65536, max_output_tokens: 8192 } },
   silent: true,
 };
+
+test("the bundled catalogue is only a fallback, and never for Copilot", () => {
+  // A route that delivered a list keeps the picker to that list.
+  assert.equal(catalogIsFallback("openai", true), false);
+  assert.equal(catalogIsFallback("ollama", true), false);
+  // No credential, no list endpoint, a failure or an empty answer: the catalogue covers it.
+  for (const format of ["anthropic", "openai", "openai-responses", "ollama", "bedrock-gateway"]) {
+    assert.equal(catalogIsFallback(format, false), true);
+  }
+  // Copilot has no entries in the catalogue, so it must never be offered there.
+  assert.equal(catalogIsFallback("copilot", false), false);
+  assert.equal(catalogIsFallback("copilot", true), false);
+});
 
 test("catalog IDs are unique, versioned choices with no baked endpoints", () => {
   assert.equal(new Set(MODEL_CATALOG.map((m) => m.id)).size, 15);
