@@ -51,6 +51,9 @@ func TestTaskTemplateHTTPCRUD(t *testing.T) {
 		t.Fatalf("create status=%d body=%v", code, created)
 	}
 	id := int64(created["id"].(float64))
+	if created["uid"] != fmt.Sprintf("custom:%d", id) || created["builtin"] != nil {
+		t.Fatalf("created template view = %v, want a custom uid and no builtin flag", created)
+	}
 	t.Cleanup(func() { _, _ = m.pg.DeleteTaskTemplate(id) })
 
 	code, duplicate := do(http.MethodPost, "/api/task-templates", map[string]any{
@@ -79,6 +82,24 @@ func TestTaskTemplateHTTPCRUD(t *testing.T) {
 	code, listed := do(http.MethodGet, "/api/task-templates", nil)
 	if code != http.StatusOK || listed["templates"] == nil {
 		t.Fatalf("list status=%d body=%v", code, listed)
+	}
+	templates, ok := listed["templates"].([]any)
+	if !ok || len(templates) < len(builtinTaskTemplates)+1 {
+		t.Fatalf("list = %T %v, want at least %d built-ins plus the custom template", listed["templates"], listed["templates"], len(builtinTaskTemplates))
+	}
+	first, _ := templates[0].(map[string]any)
+	if first["uid"] != "builtin:external-perimeter" || first["builtin"] != true || first["id"] != nil {
+		t.Fatalf("first template = %v, want the external-perimeter built-in", first)
+	}
+	customListed := false
+	for _, item := range templates {
+		entry, _ := item.(map[string]any)
+		if entry["id"] == float64(id) && entry["uid"] == fmt.Sprintf("custom:%d", id) && entry["builtin"] == nil {
+			customListed = true
+		}
+	}
+	if !customListed {
+		t.Fatalf("custom template %d missing or has the wrong view fields: %v", id, templates)
 	}
 	code, deleted := do(http.MethodDelete, fmt.Sprintf("/api/task-templates/%d", id), nil)
 	if code != http.StatusOK || int64(deleted["deleted"].(float64)) != id {

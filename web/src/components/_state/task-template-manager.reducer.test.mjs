@@ -2,14 +2,39 @@ import { initialTaskTemplateManagerState, taskTemplateManagerReducer } from "./t
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const tpl = (id) => ({ id, name: `t${id}`, description: "d", goal: "g", category_id: 2, intercept_rules: [] });
+const tpl = (id) => ({
+  uid: `custom:${id}`,
+  id,
+  name: `t${id}`,
+  description: "d",
+  goal: "g",
+  category_id: 2,
+  intercept_rules: [],
+});
 const reduce = (actions, state = initialTaskTemplateManagerState) => actions.reduce(taskTemplateManagerReducer, state);
 
 test("opening without a seed edits the first template, or a blank one", () => {
   let s = reduce([{ type: "managerOpened", seed: null, templates: [tpl(7), tpl(8)] }]);
-  assert.deepEqual([s.editor.selectedID, s.editor.draft.name, s.editor.draft.categoryID], [7, "t7", 2]);
+  assert.deepEqual(
+    [s.editor.selectedID, s.editor.selectedUID, s.editor.builtin, s.editor.draft.name, s.editor.draft.categoryID],
+    [7, "custom:7", false, "t7", 2],
+  );
   s = reduce([{ type: "managerOpened", seed: null, templates: [] }]);
-  assert.deepEqual([s.editor.selectedID, s.editor.draft.name], [null, ""]);
+  assert.deepEqual([s.editor.selectedID, s.editor.selectedUID, s.editor.draft.name], [null, null, ""]);
+});
+
+test("a built-in opens read-only with a stable uid and no database id", () => {
+  const builtin = {
+    uid: "builtin:api",
+    key: "api",
+    builtin: true,
+    name: "API",
+    description: "d",
+    goal: "g",
+    intercept_rules: [],
+  };
+  const s = reduce([{ type: "managerOpened", seed: null, templates: [builtin] }]);
+  assert.deepEqual([s.editor.selectedID, s.editor.selectedUID, s.editor.builtin], [null, "builtin:api", true]);
 });
 
 test("deleting moves to another template from the old list and closes the confirmation", () => {
@@ -50,4 +75,5 @@ test("successful creation selects the saved template if its draft is still curre
   const before = reduce([{ type: "newStarted" }, { type: "draftChanged", patch: { name: "t3" } }]);
   const after = reduce([{ type: "templateCreated", template: tpl(3), submitted: before.editor }], before);
   assert.equal(after.editor.selectedID, 3);
+  assert.equal(after.editor.selectedUID, "custom:3");
 });

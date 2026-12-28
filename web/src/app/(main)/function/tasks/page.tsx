@@ -128,6 +128,7 @@ import { formatBytes, formatTokens } from "@/lib/format";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { setVisibleInterval } from "@/lib/polling";
 import { type SortDirection, useStoredSortPreference } from "@/lib/sort-preference";
+import { hasUnresolvedTaskTemplateTarget } from "@/lib/task-templates";
 import type {
   Company,
   CoverageProfile,
@@ -3188,7 +3189,7 @@ function CreateTaskSheet({
     projectID,
     description,
     goal,
-    selectedTemplateID,
+    selectedTemplateUID,
     sourceTaskIDs,
     llmProfileIDs,
     llmRotate,
@@ -3278,6 +3279,10 @@ function CreateTaskSheet({
       toast.error(t("Please fill in the description and goal"));
       return;
     }
+    if (hasUnresolvedTaskTemplateTarget({ description, goal })) {
+      toast.error(t("Replace the {{target}} placeholder with the authorized target or scope"));
+      return;
+    }
     if (sourceTaskIDs.length > MAX_SOURCE_TASKS) {
       toast.error(t("Link up to {count} source tasks", { count: MAX_SOURCE_TASKS }));
       return;
@@ -3359,9 +3364,9 @@ function CreateTaskSheet({
               goal={goal}
               categoryID={categoryID}
               interceptRules={interceptRules}
-              selectedTemplateID={selectedTemplateID}
-              onSelectedTemplateIDChange={(id) =>
-                dispatch({ type: "formFieldChanged", patch: { selectedTemplateID: id } })
+              selectedTemplateUID={selectedTemplateUID}
+              onSelectedTemplateUIDChange={(uid) =>
+                dispatch({ type: "formFieldChanged", patch: { selectedTemplateUID: uid } })
               }
               onApply={(template) => {
                 dispatch({

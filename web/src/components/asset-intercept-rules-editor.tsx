@@ -30,9 +30,11 @@ export const ASSET_INTERCEPT_KIND_OPTIONS: {
 export function AssetInterceptRulesEditor({
   value,
   onChange,
+  disabled = false,
 }: {
   value: AssetInterceptRuleInput[];
   onChange: (v: AssetInterceptRuleInput[]) => void;
+  disabled?: boolean;
 }) {
   function update(i: number, patch: Partial<AssetInterceptRuleInput>) {
     onChange(value.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
@@ -54,6 +56,7 @@ export function AssetInterceptRulesEditor({
               size="sm"
               className="w-[84px] shrink-0"
               value={r.action}
+              disabled={disabled}
               onChange={(e) => update(i, { action: e.target.value as "block" | "allow" })}
             >
               <NativeSelectOption value="block">{t("Block")}</NativeSelectOption>
@@ -63,6 +66,7 @@ export function AssetInterceptRulesEditor({
               size="sm"
               className="w-[120px] shrink-0"
               value={r.kind}
+              disabled={disabled}
               onChange={(e) => update(i, { kind: e.target.value as AssetInterceptKind })}
             >
               {ASSET_INTERCEPT_KIND_OPTIONS.map((o) => (
@@ -75,12 +79,14 @@ export function AssetInterceptRulesEditor({
               className="flex-1"
               placeholder={ph}
               value={r.pattern}
+              disabled={disabled}
               onChange={(e) => update(i, { pattern: e.target.value })}
             />
             <Input
               className="w-[120px] shrink-0"
               placeholder={t("Note (optional)")}
               value={r.note}
+              disabled={disabled}
               onChange={(e) => update(i, { note: e.target.value })}
             />
             <Button
@@ -90,6 +96,7 @@ export function AssetInterceptRulesEditor({
               className="text-destructive hover:text-destructive size-8 shrink-0"
               aria-label={t("Remove")}
               title={t("Remove")}
+              disabled={disabled}
               onClick={() => remove(i)}
             >
               <Trash2Icon className="size-4" />
@@ -97,7 +104,7 @@ export function AssetInterceptRulesEditor({
           </div>
         );
       })}
-      <Button type="button" size="sm" variant="outline" className="w-fit" onClick={add}>
+      <Button type="button" size="sm" variant="outline" className="w-fit" disabled={disabled} onClick={add}>
         <PlusIcon className="size-4" /> {t("Add row")}
       </Button>
     </div>

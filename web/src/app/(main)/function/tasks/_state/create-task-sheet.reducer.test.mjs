@@ -39,6 +39,26 @@ test("ctf mode switches coverage off, keeps it switchable, and leaving it restor
   assert.equal(goal.form.coverageEnabled, true);
 });
 
+test("applying a template tracks its stable uid and taskCreated clears it", () => {
+  const selected = reduce([
+    {
+      type: "templateApplied",
+      template: {
+        description: "Assess app.example.com",
+        goal: "Confirm impact on app.example.com",
+        categoryID: undefined,
+        interceptRules: [],
+      },
+    },
+    { type: "formFieldChanged", patch: { selectedTemplateUID: "builtin:web-application" } },
+  ]);
+  assert.equal(selected.form.selectedTemplateUID, "builtin:web-application");
+  assert.equal(selected.form.description, "Assess app.example.com");
+
+  const reset = reduce([{ type: "taskCreated" }], selected);
+  assert.equal(reset.form.selectedTemplateUID, null);
+});
+
 test("taskCreated resets taskMode, coverageProfile, and turbo to defaults", () => {
   const s = reduce([
     { type: "openChanged", open: true },

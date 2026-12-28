@@ -71,14 +71,17 @@ export interface TaskCategory {
 }
 
 export interface TaskTemplate {
-  id: number;
+  uid: string; // stable identity: builtin:<key> or custom:<id>
+  id?: number; // database id; absent for shipped built-ins
+  key?: string; // stable built-in key
+  builtin?: boolean; // shipped read-only preset
   name: string;
   description: string;
   goal: string;
   category_id?: number | null; // preset category; null/absent = none
   intercept_rules?: AssetInterceptRuleInput[]; // preset task-level interception/allow rules
-  created_at: string;
-  updated_at: string;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface DeleteTaskOptions {

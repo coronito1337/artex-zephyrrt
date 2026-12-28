@@ -7,12 +7,48 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Autumn-27/artex/db"
 )
 
 const maxTaskTemplateRequestBytes = 512 << 10
+
+// taskTemplateView is the API shape for both shipped and custom templates.
+// Built-ins have no database row, so their id and timestamps are omitted.
+type taskTemplateView struct {
+	UID            string                      `json:"uid"`
+	ID             int64                       `json:"id,omitempty"`
+	Key            string                      `json:"key,omitempty"`
+	Builtin        bool                        `json:"builtin,omitempty"`
+	Name           string                      `json:"name"`
+	Description    string                      `json:"description"`
+	Goal           string                      `json:"goal"`
+	CategoryID     *int64                      `json:"category_id"`
+	InterceptRules []db.TaskInterceptRuleInput `json:"intercept_rules"`
+	CreatedAt      *time.Time                  `json:"created_at,omitempty"`
+	UpdatedAt      *time.Time                  `json:"updated_at,omitempty"`
+}
+
+func customTaskTemplateView(template *db.TaskTemplate) taskTemplateView {
+	rules := template.InterceptRules
+	if rules == nil {
+		rules = []db.TaskInterceptRuleInput{}
+	}
+	created, updated := template.CreatedAt, template.UpdatedAt
+	return taskTemplateView{
+		UID:            fmt.Sprintf("custom:%d", template.ID),
+		ID:             template.ID,
+		Name:           template.Name,
+		Description:    template.Description,
+		Goal:           template.Goal,
+		CategoryID:     template.CategoryID,
+		InterceptRules: rules,
+		CreatedAt:      &created,
+		UpdatedAt:      &updated,
+	}
+}
 
 // taskTemplateRequest uses pointers so PATCH can distinguish omitted fields from
 // explicit empty values. Empty values are still rejected by the DB validator.
@@ -101,10 +137,17 @@ func (s *Server) pgListTaskTemplates(w http.ResponseWriter, _ *http.Request) {
 	if pg == nil {
 		return
 	}
-	templates, err := pg.ListTaskTemplates()
+	custom, err := pg.ListTaskTemplates()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	// Built-ins ship with the application and stay read-only. Listing them
+	// separately keeps the task_templates table user-owned.
+	templates := make([]taskTemplateView, 0, len(builtinTaskTemplates)+len(custom))
+	templates = append(templates, builtinTaskTemplates...)
+	for _, template := range custom {
+		templates = append(templates, customTaskTemplateView(template))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"templates": templates})
 }
@@ -138,7 +181,7 @@ func (s *Server) pgCreateTaskTemplate(w http.ResponseWriter, r *http.Request) {
 		writeTaskTemplateErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, template)
+	writeJSON(w, http.StatusCreated, customTaskTemplateView(template))
 }
 
 func (s *Server) pgUpdateTaskTemplate(w http.ResponseWriter, r *http.Request) {
@@ -185,7 +228,7 @@ func (s *Server) pgUpdateTaskTemplate(w http.ResponseWriter, r *http.Request) {
 		writeTaskTemplateErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, template)
+	writeJSON(w, http.StatusOK, customTaskTemplateView(template))
 }
 
 func (s *Server) pgDeleteTaskTemplate(w http.ResponseWriter, r *http.Request) {

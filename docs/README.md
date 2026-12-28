@@ -43,6 +43,7 @@ the fresh-deploy path, and the README covers configuration.
 ## Agents, tasks and memory
 
 - [CTF / lab mode](ctf-mode.md)
+- [Task templates](task-templates.md)
 - [Dreamer: background consolidation with candidate write-back](dreamer-background.md)
 - [Proposal: Dreamer for background memory consolidation](dreamer-proposal.md)
 - [Dreamer task settings](dreamer-settings.md)

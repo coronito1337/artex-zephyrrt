@@ -65,8 +65,9 @@ export function taskTemplateControlsReducer(
       return { ...state, manager: { ...state.manager, open: action.open } };
     case "templateUpserted":
       return withItems(state, [
+        ...state.templates.items.filter((item) => item.builtin && item.uid !== action.template.uid),
         action.template,
-        ...state.templates.items.filter((item) => item.id !== action.template.id),
+        ...state.templates.items.filter((item) => !item.builtin && item.id !== action.template.id),
       ]);
     case "templateRemoved":
       return withItems(

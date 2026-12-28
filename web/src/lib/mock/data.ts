@@ -192,8 +192,67 @@ export const taskCategories: TaskCategory[] = [
   },
 ];
 
+// Concise demo copies of the server-authored built-ins; the backend is the source of truth.
+export const builtinTaskTemplates: TaskTemplate[] = [
+  {
+    uid: "builtin:external-perimeter",
+    key: "external-perimeter",
+    builtin: true,
+    name: "External perimeter",
+    description:
+      "Authorized external attack-surface assessment of {{target}}, covering discovery, exposed services, remote access, web/API entry points, and DNS, mail, TLS, and cloud exposure. Test only in-scope assets and prefer low-impact validation.",
+    goal: "Produce an evidence-backed external perimeter assessment of {{target}}: map the reachable in-scope surface, confirm exploitable weaknesses with reproducible proofs and impact, record tested areas without issues, and return prioritized remediation-ready findings.",
+  },
+  {
+    uid: "builtin:internal-perimeter",
+    key: "internal-perimeter",
+    builtin: true,
+    name: "Internal perimeter",
+    description:
+      "Authorized internal-network assessment of {{target}} from the operator-provided vantage point, covering reachable services, segmentation, identity infrastructure, management planes, and controlled lateral-movement paths.",
+    goal: "Deliver an evidence-backed internal perimeter assessment of {{target}}: determine what the approved internal position can reach, where segmentation or identity boundaries fail, and which privilege-escalation or lateral-movement paths are exploitable, with reproducible evidence.",
+  },
+  {
+    uid: "builtin:web-application",
+    key: "web-application",
+    builtin: true,
+    name: "Web applications",
+    description:
+      "Authorized web application assessment of {{target}}, covering authentication and sessions, access control, input and file handling, business logic, client-side behavior, and the same-origin APIs used by the application.",
+    goal: "Produce an evidence-backed web application assessment of {{target}}: confirm exploitable weaknesses across anonymous, authenticated, and privileged roles, demonstrate meaningful impact such as account takeover or unauthorized data access, and return prioritized findings with reproduction steps.",
+  },
+  {
+    uid: "builtin:api",
+    key: "api",
+    builtin: true,
+    name: "API",
+    description:
+      "Authorized API assessment of {{target}}, covering documented and discovered endpoints, authentication, object- and function-level authorization, input handling, business logic, rate limits, and data exposure.",
+    goal: "Produce an evidence-backed API assessment of {{target}}: confirm exploitable authentication, authorization, input-handling, and business-logic weaknesses with reproducible requests and responses, record tested areas without issues, and return prioritized remediation-ready findings.",
+  },
+  {
+    uid: "builtin:web-api",
+    key: "web-api",
+    builtin: true,
+    name: "Web + API",
+    description:
+      "Authorized combined web and API assessment of {{target}}, covering shared authentication and session flows, UI and API authorization, cross-layer trust assumptions, and attack chains that cross a layer boundary.",
+    goal: "Produce an evidence-backed combined web and API assessment of {{target}}: confirm end-to-end impact across the browser application and backing APIs, avoid duplicate low-value findings, and return prioritized findings with reproducible evidence for every layer of the chain.",
+  },
+  {
+    uid: "builtin:infrastructure",
+    key: "infrastructure",
+    builtin: true,
+    name: "Infrastructure",
+    description:
+      "Authorized infrastructure assessment of {{target}}, covering in-scope servers, network appliances, containers and orchestrators, cloud services, storage, management planes, patches, configuration, secrets, and privilege boundaries.",
+    goal: "Produce an evidence-backed infrastructure assessment of {{target}}: confirm exploitable host, platform, cloud, container, identity, secret, and management-plane weaknesses with reproducible evidence, without changing state or disrupting services, and return prioritized remediation-ready findings.",
+  },
+];
+
 export const taskTemplates: TaskTemplate[] = [
   {
+    uid: "custom:1",
     id: 1,
     name: "External web penetration",
     description:
@@ -203,6 +262,7 @@ export const taskTemplates: TaskTemplate[] = [
     updated_at: T("2026-11-13T08:00:00Z"),
   },
   {
+    uid: "custom:2",
     id: 2,
     name: "API authorization bypass focus",
     description: "Focused testing of the target API's authentication, object-level authorization and role boundaries.",

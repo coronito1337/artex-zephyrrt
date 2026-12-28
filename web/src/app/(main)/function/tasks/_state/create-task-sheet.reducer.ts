@@ -39,7 +39,7 @@ export type CreateTaskForm = {
   projectID: number | undefined;
   description: string;
   goal: string;
-  selectedTemplateID: number | null;
+  selectedTemplateUID: string | null;
   sourceTaskIDs: string[];
   companyIDs: number[];
   llmProfileIDs: string[];
@@ -112,7 +112,7 @@ export const initialCreateTaskForm: CreateTaskForm = {
   projectID: undefined,
   description: "",
   goal: "",
-  selectedTemplateID: null,
+  selectedTemplateUID: null,
   sourceTaskIDs: [],
   companyIDs: [],
   llmProfileIDs: [],

@@ -75,6 +75,7 @@ const mockFindings = structuredClone(D.findings);
 const mockLLMRecords = structuredClone(D.llmRecords);
 const mockProfileTimeouts = new Map(D.llmProfiles.map((p) => [Number(p.id), p.request_timeout_seconds ?? 0]));
 let mockCopilotPolls = 0;
+const mockBuiltinTaskTemplates = structuredClone(D.builtinTaskTemplates);
 const mockTaskTemplates = structuredClone(D.taskTemplates);
 const mockTaskCategories = structuredClone(D.taskCategories);
 const mockConversations = structuredClone(D.conversations);
@@ -1349,7 +1350,8 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     task.category_name = category?.name;
     return task;
   }
-  if (path === "/task-templates" && m === "GET") return { templates: mockTaskTemplates };
+  if (path === "/task-templates" && m === "GET")
+    return { templates: [...mockBuiltinTaskTemplates, ...mockTaskTemplates] };
   if (path === "/task-templates" && m === "POST") {
     const now = new Date().toISOString();
     const name = normalizedTemplateName(b.name);
@@ -1361,8 +1363,9 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     ) {
       throw new Error("template name already exists");
     }
-    const nextID = mockTaskTemplates.reduce((max, template) => Math.max(max, template.id), 0) + 1;
+    const nextID = mockTaskTemplates.reduce((max, template) => Math.max(max, template.id ?? 0), 0) + 1;
     const created: TaskTemplate = {
+      uid: `custom:${nextID}`,
       id: nextID,
       name,
       description,
@@ -1391,7 +1394,9 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     template.description = description;
     template.goal = goal;
     template.updated_at = new Date().toISOString();
-    mockTaskTemplates.sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id - a.id);
+    mockTaskTemplates.sort(
+      (a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? "") || (b.id ?? 0) - (a.id ?? 0),
+    );
     return template;
   }
   if (seg[0] === "task-templates" && seg.length === 2 && m === "DELETE") {

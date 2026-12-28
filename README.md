@@ -577,7 +577,10 @@ worker remains confined to the intent it claimed.
   - Import: rows are merged by company asset scope and become part of the asset graph.
 
   </details>
-- **Task categories, templates, relations and archives** for repeatable engagements.
+- **Task categories, templates, relations and archives** for repeatable engagements. Six built-in
+  templates cover external and internal perimeter, web applications, API, combined web + API and
+  infrastructure assessments; custom presets stay editable. See
+  [docs/task-templates.md](docs/task-templates.md).
 
 ### Platform
 

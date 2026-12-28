@@ -2,7 +2,7 @@ import { initialTaskTemplateControlsState, taskTemplateControlsReducer } from ".
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const tpl = (id, name = `t${id}`) => ({ id, name });
+const tpl = (id, name = `t${id}`) => ({ uid: `custom:${id}`, id, name });
 const reduce = (actions, state = initialTaskTemplateControlsState) =>
   actions.reduce(taskTemplateControlsReducer, state);
 
@@ -17,6 +17,16 @@ test("upsert moves the template to the top; remove drops it", () => {
   assert.deepEqual(
     s.templates.items.map((x) => x.id),
     [3, 2],
+  );
+});
+
+test("built-in templates stay above a newly created custom template", () => {
+  const builtin = { uid: "builtin:api", builtin: true, name: "API" };
+  let s = reduce([{ type: "list/loaded", items: [builtin, tpl(1)] }]);
+  s = taskTemplateControlsReducer(s, { type: "templateUpserted", template: { ...tpl(2), uid: "custom:2" } });
+  assert.deepEqual(
+    s.templates.items.map((x) => x.uid),
+    ["builtin:api", "custom:2", "custom:1"],
   );
 });
 

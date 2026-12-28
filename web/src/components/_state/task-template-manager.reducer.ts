@@ -21,9 +21,11 @@ export type TemplateSeed = Pick<TemplateDraft, "description" | "goal" | "categor
 
 type TemplateRequest = "save" | "delete";
 
-/** Template being edited; `selectedID` null = a new template. */
+/** Template being edited; `selectedUID` null = a new template. */
 export type TemplateEditor = {
   selectedID: number | null;
+  selectedUID: string | null;
+  builtin: boolean;
   draft: TemplateDraft;
 };
 
@@ -67,7 +69,7 @@ export function templateDraft(template: TaskTemplate): TemplateDraft {
 }
 
 export const initialTaskTemplateManagerState: TaskTemplateManagerState = {
-  editor: { selectedID: null, draft: emptyDraft() },
+  editor: { selectedID: null, selectedUID: null, builtin: false, draft: emptyDraft() },
   categories: [],
   deleteOpen: false,
   requests: createRequests(["save", "delete"]),
@@ -77,8 +79,13 @@ function edit(state: TaskTemplateManagerState, template: TaskTemplate | null): T
   return {
     ...state,
     editor: template
-      ? { selectedID: template.id, draft: templateDraft(template) }
-      : { selectedID: null, draft: emptyDraft() },
+      ? {
+          selectedID: template.id ?? null,
+          selectedUID: template.uid,
+          builtin: !!template.builtin,
+          draft: templateDraft(template),
+        }
+      : { selectedID: null, selectedUID: null, builtin: false, draft: emptyDraft() },
   };
 }
 
@@ -96,7 +103,12 @@ export function taskTemplateManagerReducer(
         const { description, goal, categoryID, interceptRules } = action.seed;
         return {
           ...state,
-          editor: { selectedID: null, draft: { name: "", description, goal, categoryID, interceptRules } },
+          editor: {
+            selectedID: null,
+            selectedUID: null,
+            builtin: false,
+            draft: { name: "", description, goal, categoryID, interceptRules },
+          },
         };
       }
       return edit(state, action.templates[0] ?? null);
