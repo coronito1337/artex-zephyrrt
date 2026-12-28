@@ -32,6 +32,10 @@ OOB and reverse-shell control, a loot inventory and a USD cost view.
   snapshots, per-user platform tokens, bounty runs, a scope-agnostic hunter agent, auto-accepted
   approvals where the operator allows them, and platform-ready report drafts, separate from the
   pentest Projects, Tasks and Findings views. See [docs/bounty.md](docs/bounty.md).
+- **Gmail and Outlook mailboxes for both workspaces.** OAuth-connected mailboxes are scoped to
+  Pentest or Bounty, assigned to projects/programs, and exposed to agents as read/search/read-message
+  tools. Agent sends are queued for explicit operator approval, never sent directly and never
+  auto-approved by Turbo. Tokens are sealed on the server. See [docs/mailboxes.md](docs/mailboxes.md).
 - **Project-scoped everything.** URLs, IPs, domains, credentials, OOB data, findings and loot
   stay inside the project, never shared across projects under the same company.
 - **Onboarding from documents.** A new project can take a folder of engagement files, extract text
@@ -199,6 +203,25 @@ docker compose logs artex | grep "Setup token"
   project, approved scope, runs, findings and reports; a live run blocks removal with 409.
   `ARTEX_BOUNTY=off` removes the Bounty routes, sync, navigation and built-in agent while keeping
   the tables for a later re-enable.
+
+### Mailboxes
+
+- **Two workspace inventories.** **Pentest → Mailboxes** and **Bounty → Mailboxes** connect Gmail
+  and Outlook accounts through the provider's browser OAuth page. The token exchange and PKCE
+  verifier stay on the server; the browser and the model only ever see account metadata. The same
+  provider account can be connected separately to each workspace.
+- **Assign, don't inherit.** A mailbox becomes available only after it is assigned to a project or
+  program, with an optional **Allow agent send (queued)** flag. A task-level selection can override
+  the project defaults. The server filters every grant by workspace, so a Pentest task cannot use a
+  Bounty mailbox.
+- **Read live, queue sends.** Agents can list, search and read mail (and fetch attachments through
+  the operator UI). `send_mail` only creates a pending outbox row; an operator approves the exact
+  recipients and body, and Turbo never approves it. Message bodies are not stored; attachments are
+  saved only when the operator downloads them.
+- **OAuth apps are deployment-owned.** **Settings → Mail** stores the Google/Microsoft client
+  registrations (secrets sealed, environment overrides supported) and shows the exact callback URL
+  to register. Gmail restricted scopes and Microsoft tenant consent still follow the providers'
+  policies. See [docs/mailboxes.md](docs/mailboxes.md) for setup, scopes and API routes.
 
 ### Scheduled triggers and Telegram alerts
 

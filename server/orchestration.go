@@ -54,6 +54,7 @@ func (s *Server) hostTools(ctx context.Context) ([]actool.CoreTool, map[string][
 	}
 	tools = append(tools, s.findingRetestTools()...)
 	tools = append(tools, s.platformTools()...) // platform operation tools (create/edit skills/tools/MCP, for Auto)
+	tools = append(tools, s.mailTools()...)     // mailbox read/search and approval-queued send, gated by per-run grants
 	if agent.SandboxContextMissing(ctx) {
 		return tools, nil
 	}
@@ -718,6 +719,10 @@ func (s *Server) seedOrchestrationTools() {
 			bindings = json.RawMessage(`["worker","pentest"]`)
 		}
 		_ = s.m.PG().SeedTool(t.Name(), t.Description(), schema, bindings)
+	}
+	for _, t := range s.mailTools() {
+		schema, _ := json.Marshal(t.InputSchema())
+		_ = s.m.PG().SeedTool(t.Name(), t.Description(), schema, mailToolBindings)
 	}
 	s.refreshBuiltinToolSchemas()
 	s.seedAutoDefaultBindings()

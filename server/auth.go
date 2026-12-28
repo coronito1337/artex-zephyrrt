@@ -822,6 +822,13 @@ func (s *Server) requireAuth(h http.Handler) http.Handler {
 			h.ServeHTTP(w, r)
 			return
 		}
+		// Mail OAuth callback: the provider redirect is a top-level browser
+		// navigation with no Authorization header. The single-use state selects
+		// the login; the callback handler validates it before exchanging a code.
+		if strings.HasPrefix(p, "/api/mail/oauth/callback/") {
+			h.ServeHTTP(w, r)
+			return
+		}
 		// Reverse-shell console WebSockets: browsers cannot attach an
 		// Authorization header to an upgrade request. The handler validates a
 		// single-use, short-lived attach ticket issued by the authenticated

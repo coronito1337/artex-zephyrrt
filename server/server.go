@@ -64,6 +64,14 @@ type Server struct {
 	// token is handed to the profile save and never serialized to the browser.
 	copilotMu     sync.Mutex
 	copilotLogins map[string]*copilotLogin
+	// Mail OAuth logins. In memory only: the callback receives the token, seals
+	// it in secure_blobs, and the browser polls by login id. No token is ever
+	// handed to the browser.
+	mailMu     sync.Mutex
+	mailLogins map[string]*mailLogin
+	// mailTokenMu serializes refresh-token rotation across requests for the same
+	// process; a refreshed bundle is written back to the same sealed blob.
+	mailTokenMu sync.Mutex
 	// Skill refresh scheduler/run lock.
 	skillRefreshWG            sync.WaitGroup
 	skillRefreshMu            sync.Mutex
@@ -1310,6 +1318,7 @@ func (s *Server) apiRoutes() *apiMux {
 	s.handle(mux, "POST /api/exploration/main-session/new", perm.Authenticated, s.newMainSession)
 	s.handle(mux, "GET /api/exploration/activity/stream", perm.Authenticated, s.streamActivity)
 	s.handle(mux, "GET /api/exploration/activity/{seq}", perm.Authenticated, s.activityDetail)
+	s.registerMailRoutes(mux)
 	s.handle(mux, "GET /api/exploration/tokens", perm.Authenticated, s.tokenStats)
 	s.handle(mux, "GET /api/tokens/daily", perm.Authenticated, s.tokenDailyStats)
 	s.handle(mux, "GET /api/tokens/conversations", perm.Authenticated, s.conversationTokens)

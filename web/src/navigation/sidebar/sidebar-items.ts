@@ -6,6 +6,7 @@ import {
   KeyRound,
   LayoutDashboard,
   type LucideIcon,
+  Mail,
   MessageSquare,
   Settings2,
   Shield,
@@ -115,6 +116,7 @@ export const settingsHubSections: HubSection[] = [
     title: t("System"),
     items: [
       { id: "notify", title: t("Notifications"), url: "/system/notify" },
+      { id: "mail", title: t("Mail"), url: "/system/mail" },
       { id: "chat-bridge", title: t("Chat bot"), url: "/system/chat-bridge" },
       { id: "logs", title: t("Logs"), url: "/system/logs" },
       { id: "settings", title: t("System Settings"), url: "/system/settings" },
@@ -143,6 +145,7 @@ export const sidebarItems: NavGroup[] = [
           { id: "projects", title: t("Projects"), url: "/projects", icon: FolderOpen },
           { id: "tasks", title: t("Tasks"), url: "/function/tasks", icon: Target },
           { id: "findings", title: t("Findings"), url: "/function/findings", icon: Bug },
+          { id: "pentest-mailboxes", title: t("Mailboxes"), url: "/pentest/mailboxes", icon: Mail },
         ],
       },
       {
@@ -152,6 +155,7 @@ export const sidebarItems: NavGroup[] = [
         subItems: [
           { id: "bounty-programs", title: t("Programs"), url: "/bounty", icon: Crosshair },
           { id: "bounty-tasks", title: t("Tasks"), url: "/bounty/tasks", icon: Target },
+          { id: "bounty-mailboxes", title: t("Mailboxes"), url: "/bounty/mailboxes", icon: Mail },
           { id: "bounty-accounts", title: t("Platform accounts"), url: "/bounty#accounts", icon: KeyRound },
         ],
       },

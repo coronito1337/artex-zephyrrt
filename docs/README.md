@@ -51,6 +51,7 @@ the fresh-deploy path, and the README covers configuration.
 
 ## Integrations
 
+- [Gmail and Outlook mailboxes](mailboxes.md)
 - [Chat Bot (Inbound Chat Bridge)](chat-bridge.md)
 - [Ghidra static binary analysis](ghidra.md)
 - [World model sidecar (artex-jepa)](jepa.md)

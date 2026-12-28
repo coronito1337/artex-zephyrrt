@@ -46,6 +46,8 @@ The start form can also pin an LLM profile for the run. On a Bounty run that pro
 
 Bounty findings use the normal finding notification events. In **System → Notifications**, the project filter now lists each Bounty program's hidden project (marked **Bounty**) so a Telegram or other channel can include it. A channel with no project selected already covers every project. Existing events are not replayed when a channel is added; configure the channel before the findings you want pushed.
 
+Bounty runs can also use Gmail or Outlook mailboxes. Connect one under **Bounty → Mailboxes**, assign it to the program on the same page, and optionally enable **Allow agent send (queued)**. The agent can search and read mail, but a send is only queued for operator approval and is never auto-approved by Turbo. See [mailboxes.md](mailboxes.md).
+
 ## Costs and payouts
 
 The program page shows the number of allow/deny entries, open reports, **spend** from the LLM ledger attributed to the program's project, **paid** from recorded payouts, and **net** (paid minus spend). The Bounty list shows the same spend and paid figures per program. Spend uses the same priced `llm_usage` rows as the Costs page; while the Bounty workspace is enabled, Bounty projects are also included in the main Costs dashboard.

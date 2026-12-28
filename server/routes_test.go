@@ -27,6 +27,7 @@ var wantPublicRoutes = []string{
 	"POST /api/auth/logout",
 	"GET /api/health",
 	"GET /api/ready",
+	"GET /api/mail/oauth/callback/{provider}",
 	"GET /api/projects/{id}/oob/sessions/{sessionId}/ws",
 }
 
