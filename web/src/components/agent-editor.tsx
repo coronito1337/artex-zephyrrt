@@ -2,6 +2,8 @@
 
 import * as React from "react";
 
+import { useRouter } from "next/navigation";
+
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { EyeIcon, GitCompareIcon, PencilIcon, RotateCcwIcon, SaveIcon, Trash2Icon, XIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -14,6 +16,17 @@ import {
 import { agentTriggersTabReducer, initialAgentTriggersTabState } from "@/components/_state/agent-triggers-tab.reducer";
 import { Markdown } from "@/components/markdown";
 import { ReadErrorNotice } from "@/components/read-error-notice";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -78,12 +91,21 @@ function toggled<T>(list: T[], item: T, on: boolean): T[] {
 // AgentEditor is the tabbed editor for one agent, used inside the agents-page
 // drawer (and reused full-page for deep links). Tabs: Config & Prompt / MCP / Skill /
 // Tools. Config + prompt save as before; visibility + tool bindings toggle live.
-export function AgentEditor(props: { agentKey: string; onSaved?: () => void }) {
+export function AgentEditor(props: { agentKey: string; onSaved?: () => void; onDeleted?: () => void }) {
   return <AgentEditorTabs key={props.agentKey} {...props} />;
 }
 
-function AgentEditorTabs({ agentKey, onSaved }: { agentKey: string; onSaved?: () => void }) {
+function AgentEditorTabs({
+  agentKey,
+  onSaved,
+  onDeleted,
+}: {
+  agentKey: string;
+  onSaved?: () => void;
+  onDeleted?: () => void;
+}) {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const [state, dispatch] = React.useReducer(agentEditorReducer, undefined, () =>
     createAgentEditorState(queryClient.getQueryData<AgentDetail>(queryKeys.getAgent(agentKey))),
   );
@@ -138,6 +160,17 @@ function AgentEditorTabs({ agentKey, onSaved }: { agentKey: string; onSaved?: ()
   const formWrite = useMutation({ mutationKey: formKey, mutationFn: (run: () => Promise<void>) => run() });
   const writing = useIsMutating({ mutationKey: formKey, exact: true }) > 0;
   const canWrite = agentFresh && !writing && !agentQuery.isFetching;
+  const deleteAgent = useMutation({
+    mutationFn: () => api.deleteAgent(agentKey),
+    onSuccess: async (r) => {
+      toast.success(t('Agent "{name}" deleted', { name: detail?.agent?.name || r.deleted }));
+      queryClient.removeQueries({ queryKey: queryKeys.getAgent(agentKey) });
+      await refreshQueries(queryClient, { queryKey: queryKeys.agents() });
+      if (onDeleted) onDeleted();
+      else router.replace("/system/agents");
+    },
+    onError: (e) => toast.error(t("Delete failed: {error}", { error: e.message })),
+  });
   React.useEffect(() => {
     if (canWrite && agentQuery.data && agentQuery.dataUpdatedAt)
       dispatch({ type: "agentLoaded", detail: agentQuery.data });
@@ -698,6 +731,50 @@ function AgentEditorTabs({ agentKey, onSaved }: { agentKey: string; onSaved?: ()
             </DialogContent>
           </Dialog>
         </div>
+
+        {isCustom && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/40 p-3">
+            <div className="grid gap-0.5">
+              <span className="text-sm font-medium">{t("Danger zone")}</span>
+              <span className="text-muted-foreground text-xs">
+                {t(
+                  "Deleting this custom agent also removes its prompt versions, variables, visibility and tool bindings. This cannot be undone.",
+                )}
+              </span>
+            </div>
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button variant="destructive" size="sm" disabled={!canWrite}>
+                  <Trash2Icon className="size-3.5" /> {t("Delete agent")}
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>
+                    {t('Delete agent "{name}"?', { name: detail?.agent?.name || agentKey })}
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>
+                    {t(
+                      "This also deletes its prompt, variables, visibility and tool bindings. This action cannot be undone.",
+                    )}
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>{t("Cancel")}</AlertDialogCancel>
+                  <AlertDialogAction
+                    onClick={(e) => {
+                      e.preventDefault();
+                      deleteAgent.mutate();
+                    }}
+                    disabled={deleteAgent.isPending}
+                  >
+                    {t("Delete")}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
+        )}
       </TabsContent>
 
       {/* wrap-up prompt */}
