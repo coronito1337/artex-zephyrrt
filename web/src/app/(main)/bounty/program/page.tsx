@@ -528,12 +528,14 @@ export default function BountyProgramPage() {
               </div>
             </CardContent>
           </Card>
-          <div className="grid gap-3 sm:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
             {[
               ["Allow entries", stats?.allow_entries ?? 0],
               ["Deny entries", stats?.deny_entries ?? 0],
               ["Open reports", stats?.reports_open ?? 0],
+              ["Spend", fmtUSD(stats?.cost_usd)],
               ["Paid", fmtUSD(stats?.awarded_usd)],
+              ["Net", fmtUSD((stats?.awarded_usd ?? 0) - (stats?.cost_usd ?? 0))],
             ].map(([label, value]) => (
               <Card key={String(label)}>
                 <CardContent className="p-3">

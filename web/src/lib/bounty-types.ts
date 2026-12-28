@@ -19,6 +19,7 @@ export interface BountyProgramStats {
   reports_open: number;
   reports_total: number;
   awarded_usd: number;
+  cost_usd: number;
 }
 
 export interface BountyProgram {

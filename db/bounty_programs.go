@@ -373,6 +373,7 @@ type BountyProgramStats struct {
 	ReportsOpen  int     `json:"reports_open"`
 	ReportsTotal int     `json:"reports_total"`
 	AwardedUSD   float64 `json:"awarded_usd"`
+	CostUSD      float64 `json:"cost_usd"`
 }
 
 func (d *DB) BountyProgramStats(ctx context.Context, programID int64) (*BountyProgramStats, error) {
@@ -388,7 +389,15 @@ SELECT
   (SELECT count(*) FROM bounty_reports WHERE program_id=$1),
   COALESCE((SELECT sum(pa.amount+pa.bonus) FROM bounty_payouts pa JOIN bounty_reports r ON r.id=pa.report_id
      WHERE r.program_id=$1), 0)::float8`, programID).Scan(&s.AllowEntries, &s.DenyEntries, &s.PendingScope, &s.ReportsOpen, &s.ReportsTotal, &s.AwardedUSD)
-	return &s, err
+	if err != nil {
+		return &s, err
+	}
+	if err := d.QueryRowContext(ctx, costedUsageCTE+`
+SELECT COALESCE(SUM(cost_usd), 0)::float8 FROM costed
+WHERE project_id = (SELECT project_id FROM bounty_programs WHERE id=$2)`, 0, programID).Scan(&s.CostUSD); err != nil {
+		return &s, err
+	}
+	return &s, nil
 }
 
 // BountyProgramByProjectID is a convenience for the engine's bounty mode.

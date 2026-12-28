@@ -42,6 +42,10 @@ A program run uses `task_mode=bounty`. The planner and worker receive a code-own
 
 The agent is told to prioritize reportable high-impact classes, verify with a reproducible PoC, measure impact, avoid duplicates and never submit. The operator-confirmed policy flags (automated scanning, brute force, max requests/second) are advisory in the prompt; the project scope, target gate, egress policy and interception rules are the enforced boundary. A run starts with `coverage_enabled=false`, `target_gate=true` and Turbo off by default.
 
+## Costs and payouts
+
+The program page shows the number of allow/deny entries, open reports, **spend** from the LLM ledger attributed to the program's project, **paid** from recorded payouts, and **net** (paid minus spend). The Bounty list shows the same spend and paid figures per program. Spend uses the same priced `llm_usage` rows as the Costs page.
+
 ## Reports and submission
 
 `Create report` on a finding copies its report body into a `bounty_reports` draft. The operator edits title, severity, CWE, asset, CVSS, body and impact, then can:

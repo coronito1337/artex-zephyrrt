@@ -353,6 +353,7 @@ export default function BountyPage() {
                       {stats?.allow_entries ?? 0} allow / {stats?.deny_entries ?? 0} deny
                     </span>
                     <span>{stats?.reports_open ?? 0} open reports</span>
+                    <span>{fmtUSD(stats?.cost_usd)} spend</span>
                     <span>{fmtUSD(stats?.awarded_usd)} paid</span>
                   </div>
                   {program.last_sync_error ? (
