@@ -38,7 +38,7 @@ Both are rate limited; the adapters honor `Retry-After`, cap response size and n
 
 ## Agent and policy
 
-A program run uses `task_mode=bounty`. The planner and worker receive a code-owned **BountyGuidance** block (program, approved snapshot, policy excerpt, confirmed flags) and the `bugbounty-hunter`, `bounty-scope-policy` and `bounty-reporting` skills. The `bounty` built-in assistant is available for interactive work.
+A program run uses `task_mode=bounty`. The planner and worker receive a code-owned **BountyGuidance** block (program, approved snapshot, policy excerpt, confirmed flags) and the `bugbounty-hunter`, `bounty-scope-policy` and `bounty-reporting` skills. The `bounty` built-in assistant is a scope-agnostic interactive hunter: the program policy and scope gate decide what may be tested, the matching skill decides how to test that asset type, and the prompt owns target selection, hypothesis validation, duplicate checks, report drafting and timeboxing. It ships with web search enabled and a 3600-second run budget, and its wrap-up hands off confirmed findings, open leads and the next best test.
 
 The agent is told to prioritize reportable high-impact classes, verify with a reproducible PoC, measure impact, avoid duplicates and never submit. The operator-confirmed policy flags (automated scanning, brute force, max requests/second) are advisory in the prompt; the project scope, target gate, egress policy and interception rules are the enforced boundary. A run starts with `coverage_enabled=false`, `target_gate=true` and Turbo off by default.
 

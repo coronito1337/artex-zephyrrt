@@ -736,6 +736,8 @@ func (s *Server) seedOrchestrationTools() {
 	s.reseedAutoPrompt()              // auto prompt hardened with explicit spawn_task(seed_first_intent=true) dispatch rules (one-time)
 	s.reseedPlannerPrompt()           // planner prompt: rewrites the "zero intents" justification rules + adds quantitative acceptance checks (one-time)
 	s.reseedWorkerPrompt()            // worker prompt: evidence quotes output lines only, the command goes in detail (one-time)
+	s.reseedBountyPrompt()            // bounty prompt: scope-agnostic hunt loop (one-time)
+	s.upgradeBountyAgentConfig()      // bounty agent: web search + focused run budget, once per DB
 	s.seedReporterAgent()             // seeds the "report writer" agent + tool bindings + finding trigger (one-time)
 	s.upgradeReporterTriggerMessage() // backfill migration for old DBs: makes the reporter send evidence_version back (one-time)
 	s.seedFindingTrafficTools()       // adds optional evidence params and read-only evidence tools, preserving user config
@@ -1000,6 +1002,7 @@ type promptReseedStore interface {
 const (
 	plannerPromptReseedFlag = "planner_prompt_compact_realistic_v8"
 	workerPromptReseedFlag  = "worker_prompt_compact_v9"
+	bountyPromptReseedFlag  = "bounty_prompt_hunt_loop_v1"
 )
 
 // reseedPromptDefault appends the current code default as a new prompt version
@@ -1055,6 +1058,48 @@ func (s *Server) reseedWorkerPrompt() {
 	reseedPromptDefault(s.m.pg, "worker", workerPromptReseedFlag,
 		"[prompts] failed to refresh worker prompt to the new default: %v",
 		"[prompts] worker prompt: appended a new default version (RaceHTTP / falsification-first discipline, one-time)")
+}
+
+// reseedBountyPrompt refreshes the built-in bounty hunter to the scope-agnostic
+// hunt-loop prompt. Bump the flag whenever the default changes materially.
+func (s *Server) reseedBountyPrompt() {
+	reseedPromptDefault(s.m.pg, "bounty", bountyPromptReseedFlag,
+		"[prompts] failed to refresh bounty prompt to the new default: %v",
+		"[prompts] bounty prompt: appended a new default version (scope-agnostic hunt loop, one-time)")
+}
+
+// upgradeBountyAgentConfig applies the configuration that ships with the
+// scope-agnostic bounty prompt, once per DB: web search on and a focused one-hour
+// run budget. A run budget the operator already set to a different non-zero value
+// is left alone; web search is only turned on when it is still off.
+func (s *Server) upgradeBountyAgentConfig() {
+	const flag = "bounty_agent_hunt_loop_v1"
+	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
+		return
+	}
+	a, err := s.m.pg.GetAgentByKey("bounty")
+	if err != nil || a == nil {
+		return // bounty disabled: try again on the startup that recreates the agent
+	}
+	defer func() { _ = s.m.pg.SetSetting(flag, "true") }()
+	var actions []string
+	if !a.WebSearch {
+		if err := s.m.pg.SetAgentWebSearch("bounty", true); err != nil {
+			log.Printf("[agents] failed to enable web search for bounty: %v", err)
+			return
+		}
+		actions = append(actions, "web search on")
+	}
+	if a.RunSecs == 0 {
+		if err := s.m.pg.SetAgentRunSeconds("bounty", 3600); err != nil {
+			log.Printf("[agents] failed to set the bounty run budget: %v", err)
+			return
+		}
+		actions = append(actions, "run budget 3600s")
+	}
+	if len(actions) > 0 {
+		log.Printf("[agents] bounty agent: %s (scope-agnostic hunt loop, one-time)", strings.Join(actions, ", "))
+	}
 }
 
 // reporterToolCallMessage must unconditionally require reading get_finding_traffic once before writing the report.

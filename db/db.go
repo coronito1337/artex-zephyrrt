@@ -709,10 +709,10 @@ var builtinAgents = []builtinAgent{
 	// full pentest chain alone from recon to wrap-up, planning, executing and
 	// verifying by itself. Interactive shell is on by default.
 	{"pentest", "Penetration Testing", "assistant", "Solo pentest agent: single-handedly walks the full chain from recon → attack surface → deep exploitation → verification → wrap-up, with its own planning, execution, and adversarial verification.", nil, true, intp(0)},
-	// Bounty: built-in "solo bug bounty" agent. Driven from the Bounty workspace
-	// or the chat page; it keeps the solo pentest chain and adds program scope,
-	// policy, duplicate and platform-report discipline.
-	{"bounty", "Bug Bounty Hunter", "assistant", "Solo bug bounty hunter: scope and policy discipline, high-impact triage, reproducible evidence without duplicates, and a platform-ready report draft.", nil, true, intp(0)},
+	// Bounty: built-in "solo bug bounty" agent. Driven from the chat page; it is
+	// scope-agnostic and adds program selection, policy, duplicate and
+	// platform-report discipline.
+	{"bounty", "Bug Bounty Hunter", "assistant", "Program-first bug bounty hunter for any authorized scope: picks high-yield assets, tests hypotheses, proves real impact, avoids duplicates, and drafts triage-ready reports. Never submits.", nil, true, intp(3600)},
 }
 
 // seedBuiltins inserts the fixed built-in agents and their variable catalog (idempotent).
