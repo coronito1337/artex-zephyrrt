@@ -44,7 +44,7 @@ The agent is told to prioritize reportable high-impact classes, verify with a re
 
 ## Costs and payouts
 
-The program page shows the number of allow/deny entries, open reports, **spend** from the LLM ledger attributed to the program's project, **paid** from recorded payouts, and **net** (paid minus spend). The Bounty list shows the same spend and paid figures per program. Spend uses the same priced `llm_usage` rows as the Costs page.
+The program page shows the number of allow/deny entries, open reports, **spend** from the LLM ledger attributed to the program's project, **paid** from recorded payouts, and **net** (paid minus spend). The Bounty list shows the same spend and paid figures per program. Spend uses the same priced `llm_usage` rows as the Costs page, but the global Costs page excludes `kind='bounty'` projects; bounty spend is reported here instead.
 
 ## Reports and submission
 

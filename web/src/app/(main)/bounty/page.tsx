@@ -11,12 +11,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import type { BountyAccount, BountyProgramStats } from "@/lib/bounty-types";
+import type { BountyAccount, BountyProgram, BountyProgramStats } from "@/lib/bounty-types";
 
 import { bountyApi, bountyErr, fmtBountyTime, fmtUSD } from "./_components/bounty-api";
 import { Field, platformLabel } from "./_components/bounty-bits";
 
-type ProgramView = { program: any; stats?: BountyProgramStats | null; sync_error?: string };
+type ProgramView = { program: BountyProgram; stats?: BountyProgramStats | null; sync_error?: string };
 
 export default function BountyPage() {
   const [accounts, setAccounts] = React.useState<BountyAccount[]>([]);
@@ -120,7 +120,13 @@ export default function BountyPage() {
           body: JSON.stringify({}),
         },
       );
-      toast.success(r.unchanged ? "Scope unchanged" : `Scope fetched${r.version ? ` (version #${r.version.id})` : ""}`);
+      let message = "Scope unchanged";
+      if (!r.unchanged) {
+        message = r.version
+          ? `Scope fetched (version #${r.version.id}); review the pending diff`
+          : "Scope fetched; review the pending diff";
+      }
+      toast.success(message);
       await load();
     } catch (err) {
       toast.error(bountyErr(err));
@@ -315,11 +321,10 @@ export default function BountyPage() {
           <CardTitle className="text-sm">Programs</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-2">
-          {loading ? (
-            <p className="text-muted-foreground text-sm">Loading…</p>
-          ) : programs.length === 0 ? (
-            <p className="text-muted-foreground text-sm">No bounty program yet.</p>
-          ) : (
+          {loading && <p className="text-muted-foreground text-sm">Loading…</p>}
+          {!loading && programs.length === 0 && <p className="text-muted-foreground text-sm">No bounty program yet.</p>}
+          {!loading &&
+            programs.length > 0 &&
             programs.map(({ program, stats }) => (
               <div key={program.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
                 <div className="min-w-0">
@@ -362,8 +367,7 @@ export default function BountyPage() {
                   </Button>
                 </div>
               </div>
-            ))
-          )}
+            ))}
         </CardContent>
       </Card>
     </div>

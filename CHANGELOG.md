@@ -120,6 +120,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- **Bounty spend is separate from the pentest Costs view.** `CostSummary` excludes projects with `kind='bounty'`; a program's spend, paid and net are shown on its Bounty overview instead.
+
 - **The README installation section starts with this fork, and the upstream image and zips are a separate reference.** Options 1–2 now clone `coronito1337/artex-zephyrrt` (the one-click script and the checkout build both live in this repository); Options 3–4 are the source builds; the GHCR image, the prebuilt Compose stack and the release zips moved to "Upstream ARTEX images and release binaries (reference only)". The build prerequisites now name Go 1.26, and `build.sh` also needs `rsync` and `zip`. `INSTALL.md`, the README's install links, `CONTRIBUTING.md`'s issue and pull-request links, `SECURITY.md`'s report form and the architecture link now point at this repository rather than upstream.
 
 - **The development UI is served on `:8787`, the same URL as the built image.** `npm run dev` passes `-p 8787`, and `./dev.sh` runs the Go backend on `:8789` (the binary and Compose still default to `:8787`) with the Next `/api` rewrite following it, so a browser bookmark does not change between development and production. `README.md`, `docs/OPS.md` and the script's banner no longer claim `:5173`, which `next dev` never served; the README also states the one-time `(cd web && npm ci)` and that the Compose stack, which publishes 8787 and 8788, must be stopped first.

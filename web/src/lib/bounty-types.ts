@@ -35,9 +35,9 @@ export interface BountyProgram {
   status: "active" | "paused" | "archived";
   sync_enabled: boolean;
   account_id?: number | null;
-  policy: Record<string, any>;
+  policy: Record<string, unknown>;
   policy_text: string;
-  rewards: Record<string, any>;
+  rewards: Record<string, unknown>;
   last_synced_at?: string | null;
   last_sync_error: string;
   created_by?: number | null;
@@ -58,7 +58,7 @@ export interface BountyScopeEntry {
   effect: "allow" | "deny";
   asset_type: string;
   value: string;
-  normalized: Record<string, any>;
+  normalized: Record<string, unknown>;
   eligible_bounty: boolean;
   eligible_submission: boolean;
   max_severity: string;
@@ -76,7 +76,7 @@ export interface BountyScopeVersion {
   raw_sha256: string;
   policy_text: string;
   policy_hash: string;
-  raw: Record<string, any>;
+  raw: Record<string, unknown>;
   fetched_at: string;
   approved_by?: number | null;
   approved_at?: string | null;
@@ -126,7 +126,7 @@ export interface BountyReport {
   asset: string;
   body_md: string;
   impact_md: string;
-  platform_fields: Record<string, any>;
+  platform_fields: Record<string, unknown>;
   platform_report_id: string;
   platform_url: string;
   submitted_at?: string | null;

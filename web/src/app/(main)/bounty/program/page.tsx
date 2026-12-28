@@ -15,6 +15,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import type {
   BountyAccount,
+  BountyProgram,
   BountyProgramStats,
   BountyReport,
   BountyScopeDiff,
@@ -25,7 +26,16 @@ import type {
 import { bountyApi, bountyErr, fmtBountyTime, fmtUSD } from "../_components/bounty-api";
 import { Field, platformLabel, Severity } from "../_components/bounty-bits";
 
-type Json = Record<string, any>;
+type Json = Record<string, unknown>;
+type TaskRow = { id: string; name?: string; status?: string; project_name?: string; created_at?: string };
+type FindingRow = {
+  id: string;
+  finding_id?: string;
+  name?: string;
+  vuln_class?: string;
+  severity?: string;
+  status?: string;
+};
 
 type ScopeState = {
   approved?: BountyScopeVersion | null;
@@ -73,13 +83,13 @@ export default function BountyProgramPage() {
     setId(Number(raw));
   }, []);
   const [tab, setTab] = React.useState("overview");
-  const [program, setProgram] = React.useState<Json | null>(null);
+  const [program, setProgram] = React.useState<BountyProgram | null>(null);
   const [accounts, setAccounts] = React.useState<BountyAccount[]>([]);
   const [accountID, setAccountID] = React.useState("");
   const [stats, setStats] = React.useState<BountyProgramStats | null>(null);
   const [scope, setScope] = React.useState<ScopeState>({});
-  const [runs, setRuns] = React.useState<Json[]>([]);
-  const [findings, setFindings] = React.useState<Json[]>([]);
+  const [runs, setRuns] = React.useState<TaskRow[]>([]);
+  const [findings, setFindings] = React.useState<FindingRow[]>([]);
   const [reports, setReports] = React.useState<BountyReport[]>([]);
   const [selected, setSelected] = React.useState<BountyReport | null>(null);
   const [busy, setBusy] = React.useState("");
@@ -102,7 +112,7 @@ export default function BountyProgramPage() {
   const [manualPolicy, setManualPolicy] = React.useState("");
 
   const loadProgram = React.useCallback(async () => {
-    const r = await bountyApi<{ program: Json; stats?: BountyProgramStats | null }>(`/bounty/programs/${id}`);
+    const r = await bountyApi<{ program: BountyProgram; stats?: BountyProgramStats | null }>(`/bounty/programs/${id}`);
     setProgram(r.program);
     setStats(r.stats ?? null);
     const policy = (r.program?.policy ?? {}) as Json;
@@ -123,12 +133,12 @@ export default function BountyProgramPage() {
   }, [id]);
 
   const loadRuns = React.useCallback(async () => {
-    const r = await bountyApi<{ tasks: Json[] }>(`/bounty/programs/${id}/runs`);
+    const r = await bountyApi<{ tasks: TaskRow[] }>(`/bounty/programs/${id}/runs`);
     setRuns(r.tasks ?? []);
   }, [id]);
 
   const loadFindings = React.useCallback(async () => {
-    const r = await bountyApi<{ findings: Json[] }>(`/bounty/programs/${id}/findings`);
+    const r = await bountyApi<{ findings: FindingRow[] }>(`/bounty/programs/${id}/findings`);
     setFindings(r.findings ?? []);
   }, [id]);
 
@@ -274,9 +284,10 @@ export default function BountyProgramPage() {
     try {
       const r = await bountyApi<{ report: BountyReport }>(`/bounty/reports/${reportID}`);
       setSelected(r.report);
-      setWeaknessID(String((r.report.platform_fields as Json)?.weakness_id ?? ""));
-      setScopeID(String((r.report.platform_fields as Json)?.structured_scope_id ?? ""));
-      setCustomFields(JSON.stringify((r.report.platform_fields as Json)?.custom_fields ?? {}, null, 2));
+      const fields = (r.report.platform_fields ?? {}) as Json;
+      setWeaknessID(String(fields.weakness_id ?? ""));
+      setScopeID(String(fields.structured_scope_id ?? ""));
+      setCustomFields(JSON.stringify(fields.custom_fields ?? {}, null, 2));
       setTab("reports");
     } catch (e) {
       toast.error(bountyErr(e));

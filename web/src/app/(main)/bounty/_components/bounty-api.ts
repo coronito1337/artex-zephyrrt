@@ -1,6 +1,6 @@
 import { apiFetch, errorMessage } from "@/lib/api-fetch";
 
-export async function bountyApi<T = any>(path: string, init?: RequestInit): Promise<T> {
+export async function bountyApi<T = unknown>(path: string, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = {};
   if (init?.body) headers["Content-Type"] = "application/json";
   const res = await apiFetch(path, {
