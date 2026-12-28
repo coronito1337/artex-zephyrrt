@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -100,10 +101,12 @@ export default function BountyProgramPage() {
   const [goal, setGoal] = React.useState("");
   const [runName, setRunName] = React.useState("");
   const [timeoutSec, setTimeoutSec] = React.useState("3600");
+  const [autoAcceptRun, setAutoAcceptRun] = React.useState(false);
 
   const [autoScan, setAutoScan] = React.useState(false);
   const [brute, setBrute] = React.useState(false);
   const [maxRps, setMaxRps] = React.useState("0");
+  const [autoAccept, setAutoAccept] = React.useState(false);
 
   const [weaknessID, setWeaknessID] = React.useState("");
   const [scopeID, setScopeID] = React.useState("");
@@ -121,6 +124,9 @@ export default function BountyProgramPage() {
     setAutoScan(Boolean(policy.automated_scanning));
     setBrute(Boolean(policy.brute_force));
     setMaxRps(String(policy.max_requests_per_second ?? 0));
+    const auto = Boolean(policy.auto_accept_approvals);
+    setAutoAccept(auto);
+    setAutoAcceptRun(auto);
     setAccountID(r.program?.account_id ? String(r.program.account_id) : "");
   }, [id]);
 
@@ -172,6 +178,7 @@ export default function BountyProgramPage() {
         automated_scanning: autoScan,
         brute_force: brute,
         max_requests_per_second: Number(maxRps) || 0,
+        auto_accept_approvals: autoAccept,
       };
       await bountyApi(`/bounty/programs/${id}`, {
         method: "PATCH",
@@ -274,6 +281,7 @@ export default function BountyProgramPage() {
           timeout_seconds: Number(timeoutSec) || 0,
           seed_first_intent: true,
           plan_quiet_mode: true,
+          turbo: autoAcceptRun,
         }),
       });
       setGoal("");
@@ -507,7 +515,7 @@ export default function BountyProgramPage() {
               <CardTitle className="text-sm">Program rules</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
-              <div className="grid gap-2 sm:grid-cols-4">
+              <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
                 <Field label="Automated scanners allowed">
                   <NativeSelect value={autoScan ? "1" : "0"} onChange={(e) => setAutoScan(e.target.value === "1")}>
                     <NativeSelectOption value="0">No / not confirmed</NativeSelectOption>
@@ -518,6 +526,12 @@ export default function BountyProgramPage() {
                   <NativeSelect value={brute ? "1" : "0"} onChange={(e) => setBrute(e.target.value === "1")}>
                     <NativeSelectOption value="0">No</NativeSelectOption>
                     <NativeSelectOption value="1">Yes</NativeSelectOption>
+                  </NativeSelect>
+                </Field>
+                <Field label="Auto-accept approvals (new runs)">
+                  <NativeSelect value={autoAccept ? "1" : "0"} onChange={(e) => setAutoAccept(e.target.value === "1")}>
+                    <NativeSelectOption value="0">No, ask me</NativeSelectOption>
+                    <NativeSelectOption value="1">Yes, use Turbo</NativeSelectOption>
                   </NativeSelect>
                 </Field>
                 <Field label="Sync account">
@@ -547,7 +561,8 @@ export default function BountyProgramPage() {
               </div>
               <p className="text-muted-foreground text-xs">
                 These flags are the confirmed operator policy. Conservative defaults are enforced by the bounty guidance
-                even when unset. A report is always a draft: the agent never submits.
+                even when unset. Auto-accept uses Turbo mode: block rules, deny rules and human-only approvals still
+                wait for an operator. A report is always a draft: the agent never submits.
               </p>
               <div className="max-h-80 overflow-auto whitespace-pre-wrap rounded-md border bg-muted/30 p-3 text-xs">
                 {program.policy_text || "No policy text was fetched yet. Sync the program to load it."}
@@ -720,6 +735,20 @@ export default function BountyProgramPage() {
                 <Field label="Timeout (seconds)">
                   <Input value={timeoutSec} onChange={(e) => setTimeoutSec(e.target.value)} inputMode="numeric" />
                 </Field>
+                <div className="flex flex-col justify-end gap-1 sm:col-span-4">
+                  <label htmlFor="bounty-run-auto-accept" className="flex cursor-pointer items-center gap-2 text-xs">
+                    <Checkbox
+                      id="bounty-run-auto-accept"
+                      checked={autoAcceptRun}
+                      onCheckedChange={(checked) => setAutoAcceptRun(checked === true)}
+                    />
+                    <span>Auto-accept approval requests for this run (Turbo)</span>
+                  </label>
+                  <p className="text-muted-foreground text-xs">
+                    Defaults to this program's flag. Block rules, deny rules and human-only approvals still wait for an
+                    operator.
+                  </p>
+                </div>
                 <div className="flex items-end">
                   <Button size="sm" type="submit" disabled={busy === "run" || !scope.approved}>
                     Start run

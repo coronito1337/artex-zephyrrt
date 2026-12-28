@@ -246,6 +246,18 @@ func (s *Server) bountyListRuns(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"tasks": tasks})
 }
 
+// bountyAutoAcceptApprovals reads the operator's program-level run default:
+// when true, a new run starts in Turbo mode, which accepts its approval
+// requests automatically. It is not a program rule and does not change the
+// target gate, block rules or sandbox egress; the normal Turbo safeguards stay.
+func bountyAutoAcceptApprovals(raw json.RawMessage) bool {
+	var flags struct {
+		AutoAcceptApprovals bool `json:"auto_accept_approvals"`
+	}
+	_ = json.Unmarshal(raw, &flags)
+	return flags.AutoAcceptApprovals
+}
+
 func (s *Server) bountyCreateRun(w http.ResponseWriter, r *http.Request) {
 	userID, ok := bountyUserID(r)
 	if !ok {
@@ -279,6 +291,7 @@ func (s *Server) bountyCreateRun(w http.ResponseWriter, r *http.Request) {
 		TimeoutSeconds int     `json:"timeout_seconds"`
 		SeedFirst      *bool   `json:"seed_first_intent"`
 		PlanQuietMode  *bool   `json:"plan_quiet_mode"`
+		Turbo          *bool   `json:"turbo"`
 	}
 	if err := decode(w, r, &req); err != nil {
 		writeErr(w, 400, err.Error())
@@ -298,7 +311,10 @@ func (s *Server) bountyCreateRun(w http.ResponseWriter, r *http.Request) {
 	desc := fmt.Sprintf("Bug bounty program %s (%s %s). Approved scope snapshot #%d. Find high-impact, in-scope, policy-compliant vulnerabilities and produce a platform-ready report draft. Do not submit.",
 		p.Name, p.Platform, p.Handle, scope.ID)
 	targetGate := true
-	turbo := false
+	turbo := bountyAutoAcceptApprovals(p.Policy)
+	if req.Turbo != nil {
+		turbo = *req.Turbo
+	}
 	coverage := false
 	quiet := true
 	if req.PlanQuietMode != nil {
