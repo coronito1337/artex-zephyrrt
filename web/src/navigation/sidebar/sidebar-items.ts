@@ -3,10 +3,12 @@ import {
   Bug,
   Crosshair,
   FolderOpen,
+  KeyRound,
   LayoutDashboard,
   type LucideIcon,
   MessageSquare,
   Settings2,
+  Shield,
   Target,
 } from "lucide-react";
 
@@ -133,15 +135,24 @@ export const sidebarItems: NavGroup[] = [
         icon: LayoutDashboard,
         match: ["/dashboard", "/costs"],
       },
-      { id: "projects", title: t("Projects"), url: "/projects", icon: FolderOpen },
-      { id: "bounty", title: t("Bounty"), url: "/bounty", icon: Crosshair },
-      { id: "tasks", title: t("Tasks"), url: "/function/tasks", icon: Target, match: ["/function/tasks"] },
       {
-        id: "findings",
-        title: t("Findings"),
-        url: "/function/findings",
-        icon: Bug,
-        match: ["/function/findings"],
+        id: "pentest",
+        title: t("Pentest"),
+        icon: Shield,
+        subItems: [
+          { id: "projects", title: t("Projects"), url: "/projects", icon: FolderOpen },
+          { id: "tasks", title: t("Tasks"), url: "/function/tasks", icon: Target },
+          { id: "findings", title: t("Findings"), url: "/function/findings", icon: Bug },
+        ],
+      },
+      {
+        id: "bounty",
+        title: t("Bounty"),
+        icon: Crosshair,
+        subItems: [
+          { id: "bounty-programs", title: t("Programs"), url: "/bounty", icon: Crosshair },
+          { id: "bounty-accounts", title: t("Platform accounts"), url: "/bounty#accounts", icon: KeyRound },
+        ],
       },
       {
         id: "evidence",

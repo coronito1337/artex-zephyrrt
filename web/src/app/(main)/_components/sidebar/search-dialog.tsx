@@ -35,17 +35,31 @@ type SearchItem = {
 };
 
 const primaryItems: SearchItem[] = sidebarItems.flatMap((group) =>
-  group.items
-    .filter((item) => !item.subItems)
-    .map((item) => ({
-      id: item.id,
-      group: t("Workspace"),
-      label: item.title,
-      url: "url" in item ? item.url : "#",
-      icon: item.icon,
-      disabled: item.disabled,
-      newTab: item.newTab,
-    })),
+  group.items.flatMap((item) => {
+    if (item.subItems?.length) {
+      return item.subItems.map((sub) => ({
+        id: `${item.id}-${sub.id}`,
+        group: item.title,
+        label: sub.title,
+        url: sub.url,
+        icon: sub.icon,
+        disabled: sub.disabled,
+        newTab: sub.newTab,
+      }));
+    }
+    if (!("url" in item)) return [];
+    return [
+      {
+        id: item.id,
+        group: t("Workspace"),
+        label: item.title,
+        url: item.url,
+        icon: item.icon,
+        disabled: item.disabled,
+        newTab: item.newTab,
+      },
+    ];
+  }),
 );
 
 const hubItems: SearchItem[] = [

@@ -199,7 +199,7 @@ export default function BountyPage() {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
+        <Card id="accounts" className="scroll-mt-4">
           <CardHeader className="py-3">
             <CardTitle className="text-sm">Platform accounts</CardTitle>
           </CardHeader>
