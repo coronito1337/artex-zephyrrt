@@ -13,6 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import type {
@@ -29,7 +30,14 @@ import { bountyApi, bountyErr, fmtBountyTime, fmtUSD } from "../_components/boun
 import { Field, platformLabel, Severity } from "../_components/bounty-bits";
 
 type Json = Record<string, unknown>;
-type TaskRow = { id: string; name?: string; status?: string; project_name?: string; created_at?: string };
+type TaskRow = {
+  id: string;
+  name?: string;
+  status?: string;
+  project_name?: string;
+  created_at?: string;
+  turbo?: boolean;
+};
 type FindingRow = {
   id: string;
   finding_id?: string;
@@ -102,6 +110,7 @@ export default function BountyProgramPage() {
   const [runName, setRunName] = React.useState("");
   const [timeoutSec, setTimeoutSec] = React.useState("3600");
   const [autoAcceptRun, setAutoAcceptRun] = React.useState(false);
+  const [turboBusy, setTurboBusy] = React.useState<string | null>(null);
 
   const [autoScan, setAutoScan] = React.useState(false);
   const [brute, setBrute] = React.useState(false);
@@ -293,6 +302,27 @@ export default function BountyProgramPage() {
       toast.error(bountyErr(err));
     } finally {
       setBusy("");
+    }
+  };
+
+  const toggleRunTurbo = async (taskID: string, next: boolean) => {
+    setTurboBusy(taskID);
+    try {
+      const task = await bountyApi<TaskRow>(`/tasks/${taskID}`, {
+        method: "PATCH",
+        body: JSON.stringify({ turbo: next }),
+      });
+      setRuns((prev) =>
+        prev.map((run) =>
+          run.id === taskID ? { ...run, turbo: typeof task.turbo === "boolean" ? task.turbo : next } : run,
+        ),
+      );
+      toast.success(next ? "Approvals will be auto-accepted for this run" : "Approvals will wait for you");
+    } catch (e) {
+      toast.error(bountyErr(e));
+      await loadRuns();
+    } finally {
+      setTurboBusy(null);
     }
   };
 
@@ -763,6 +793,10 @@ export default function BountyProgramPage() {
           <Card>
             <CardHeader className="py-3">
               <CardTitle className="text-sm">Runs</CardTitle>
+              <p className="text-muted-foreground text-xs">
+                Auto-accept can be changed while a run is live. Block rules, deny rules and human-only approvals still
+                wait for an operator.
+              </p>
             </CardHeader>
             <CardContent className="flex flex-col gap-1 text-xs">
               {runs.length === 0 ? (
@@ -783,7 +817,23 @@ export default function BountyProgramPage() {
                       <span className="ms-2 text-muted-foreground">{t.status}</span>
                       {t.project_name ? <span className="ms-2 text-muted-foreground">{t.project_name}</span> : null}
                     </div>
-                    <span className="text-muted-foreground">{fmtBountyTime(t.created_at)}</span>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <label
+                        htmlFor={`bounty-run-turbo-${t.id}`}
+                        className="flex cursor-pointer items-center gap-1.5 text-muted-foreground"
+                        title="Accept this run's approval requests automatically"
+                      >
+                        <span>Auto-accept</span>
+                        <Switch
+                          id={`bounty-run-turbo-${t.id}`}
+                          checked={t.turbo === true}
+                          disabled={turboBusy === t.id}
+                          onCheckedChange={(checked) => void toggleRunTurbo(t.id, checked)}
+                          className="scale-75"
+                        />
+                      </label>
+                      <span className="text-muted-foreground">{fmtBountyTime(t.created_at)}</span>
+                    </div>
                   </div>
                 ))
               )}
