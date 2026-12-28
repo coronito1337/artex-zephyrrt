@@ -6,7 +6,10 @@
 #   nohup ./start.sh >artex.log 2>&1 &   run persistently in the background
 #   ./start.sh -addr :9000           extra arguments are passed through to artex as-is
 #
-# It does exactly one thing: run artex and, once the process exits, decide by exit code whether to relaunch it.
+# It runs artex and, once the process exits, decides by exit code whether to relaunch it.
+# In a source checkout with no binary yet, it builds ./artex with ./build.sh on the first run
+# (ARTEX_AUTO_BUILD=0 disables that; ARTEX_BIN=/path/to/artex selects another binary).
+# It also finds the native build.sh output under dist/artex-<os>-<arch>/.
 #
 #   0      user stopped normally  -> exit the loop
 #   other  crash               -> rerun after backoff (1→2→4... up to 60 seconds)
@@ -14,8 +17,59 @@ set -u
 
 cd "$(dirname "$0")" || exit 1
 
-BIN=./artex
-[ -x "$BIN" ] || { echo "[artex] executable $BIN not found" >&2; exit 1; }
+BIN=""
+if [ -n "${ARTEX_BIN:-}" ]; then
+	BIN=$ARTEX_BIN
+else
+	# Release packages put artex next to this script; build.sh writes it under
+	# dist/. Prefer the current platform's output if several targets exist.
+	host_os=$(uname -s 2>/dev/null | tr '[:upper:]' '[:lower:]') || host_os=""
+	case "$host_os" in
+		linux|darwin) ;;
+		*) host_os="" ;;
+	esac
+	host_arch=$(uname -m 2>/dev/null) || host_arch=""
+	case "$host_arch" in
+		x86_64|amd64) host_arch=amd64 ;;
+		aarch64|arm64) host_arch=arm64 ;;
+	esac
+	if [ -x ./artex ]; then
+		BIN=./artex
+	elif [ -n "$host_os" ] && [ -n "$host_arch" ] && [ -x "./dist/artex-$host_os-$host_arch/artex" ]; then
+		BIN="./dist/artex-$host_os-$host_arch/artex"
+	else
+		for candidate in ./dist/artex ./dist/artex-*/artex; do
+			if [ -x "$candidate" ]; then
+				BIN=$candidate
+				break
+			fi
+		done
+	fi
+fi
+
+# A source checkout has no checked-in binary. Build it once rather than failing
+# on the first `./start.sh`; release archives and the Docker image skip this.
+if [ -z "$BIN" ] && [ "${ARTEX_AUTO_BUILD:-1}" != "0" ] \
+	&& [ -f ./build.sh ] && [ -f ./go.mod ] && [ -f ./cmd/artex/main.go ] \
+	&& command -v bash >/dev/null 2>&1; then
+	echo "[artex] no artex binary found; building it with ./build.sh (set ARTEX_AUTO_BUILD=0 to disable)"
+	if ! ARTEX_RELEASE=0 ARTEX_PACKAGE=0 ARTEX_TARGETS='' ARTEX_COMPRESS=off \
+		ARTEX_OUTPUT="$PWD/artex" bash ./build.sh; then
+		echo "[artex] build failed; fix the error above or run ./start.sh from a release package" >&2
+		exit 1
+	fi
+	BIN=./artex
+fi
+
+[ -n "$BIN" ] && [ -x "$BIN" ] || {
+	echo "[artex] executable not found." >&2
+	if [ -f ./build.sh ]; then
+		echo "[artex] Build it with ./build.sh, or use ./dev.sh for development." >&2
+	else
+		echo "[artex] Run start.sh from a release package next to the artex binary." >&2
+	fi
+	exit 1
+}
 
 MAX_DELAY=60
 

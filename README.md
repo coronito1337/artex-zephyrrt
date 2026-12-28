@@ -745,7 +745,10 @@ CGO_ENABLED=0 go build -tags embedui -o artex ./cmd/artex
 ./start.sh
 ```
 
-Only `-tags embedui` embeds the frontend into the binary.
+Only `-tags embedui` embeds the frontend into the binary. Running `./start.sh` in a
+source checkout with no binary now builds `./artex` once with `./build.sh`; set
+`ARTEX_AUTO_BUILD=0` to require an explicit build. It also finds the native
+`build.sh` output under `dist/artex-<os>-<arch>/artex`.
 
 ### Option 4: cross-platform release archives
 

@@ -97,4 +97,41 @@ else
   fi
 fi
 
+# 3. A source checkout without a binary auto-builds it once through build.sh.
+mkdir -p "$tmp/autobuild/cmd/artex"
+cp "$start" "$tmp/autobuild/start.sh"
+printf 'module fixture\n' > "$tmp/autobuild/go.mod"
+printf 'package main\n' > "$tmp/autobuild/cmd/artex/main.go"
+cat > "$tmp/autobuild/build.sh" <<'BUILD'
+#!/bin/sh
+set -eu
+printf '#!/bin/sh\nexit 0\n' > "$ARTEX_OUTPUT"
+chmod +x "$ARTEX_OUTPUT"
+echo built > built.log
+BUILD
+chmod +x "$tmp/autobuild/build.sh"
+if (cd "$tmp/autobuild" && sh start.sh > log 2>&1) \
+  && grep -q 'building it with ./build.sh' "$tmp/autobuild/log" \
+  && grep -q 'exited normally' "$tmp/autobuild/log" \
+  && [ -x "$tmp/autobuild/artex" ]; then
+  echo "PASS: a missing binary is auto-built once"
+else
+  echo "FAIL: a missing binary is auto-built once"
+  sed 's/^/  log: /' "$tmp/autobuild/log" 2>/dev/null || true
+  fail=1
+fi
+
+# 4. A build.sh output under dist/ is found without rebuilding.
+mkdir -p "$tmp/distfind/dist/artex-fixture"
+cp "$start" "$tmp/distfind/start.sh"
+printf '#!/bin/sh\nexit 0\n' > "$tmp/distfind/dist/artex-fixture/artex"
+chmod +x "$tmp/distfind/dist/artex-fixture/artex"
+if (cd "$tmp/distfind" && sh start.sh > log 2>&1) && grep -q 'exited normally' "$tmp/distfind/log"; then
+  echo "PASS: a dist/ build output is discovered"
+else
+  echo "FAIL: a dist/ build output is discovered"
+  sed 's/^/  log: /' "$tmp/distfind/log" 2>/dev/null || true
+  fail=1
+fi
+
 exit "$fail"
