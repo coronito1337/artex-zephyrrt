@@ -1,6 +1,12 @@
 package db
 
-import "testing"
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"testing"
+	"time"
+)
 
 func TestBountyTaskModeIsAccepted(t *testing.T) {
 	mode, profile, classes, err := NormalizeTaskModeAndCoverage("bounty", "", nil)
@@ -74,5 +80,61 @@ func TestURLPrefixCoversPathSegment(t *testing.T) {
 		if got := urlPrefixCovers(tc.prefix, tc.candidate); got != tc.want {
 			t.Fatalf("urlPrefixCovers(%q, %q) = %v, want %v", tc.prefix, tc.candidate, got, tc.want)
 		}
+	}
+}
+
+// TestBountyProgramRunsBlockDeletion pins the contract the remove-program
+// handler relies on: a program's runs are discoverable by project, the program
+// cannot be deleted while they exist, and deleting the project afterwards also
+// removes the program row.
+func TestBountyProgramRunsBlockDeletion(t *testing.T) {
+	d, err := Open(testDSN(t))
+	if err != nil {
+		SkipPGUnavailable(t, err)
+	}
+	defer d.Close()
+	ctx := context.Background()
+
+	prog, err := d.CreateBountyProgram(ctx, &BountyProgram{
+		Platform: "hackerone",
+		Handle:   fmt.Sprintf("remove-test-%d", time.Now().UnixNano()),
+		Name:     "Remove test program",
+		Policy:   json.RawMessage(`{}`),
+		Rewards:  json.RawMessage(`{}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = d.Exec(`DELETE FROM bounty_programs WHERE project_id=$1`, prog.ProjectID)
+		_, _ = d.Exec(`DELETE FROM tasks WHERE project_id=$1`, prog.ProjectID)
+		_, _ = d.Exec(`DELETE FROM projects WHERE id=$1`, prog.ProjectID)
+	})
+
+	task, err := d.CreateTaskWithOptions("bounty remove fixture", "goal", TaskCreateOptions{ProjectID: &prog.ProjectID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, err := d.BountyProgramTaskIDs(ctx, prog.ProjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 1 || ids[0] != task.ID {
+		t.Fatalf("BountyProgramTaskIDs = %v, want [%d]", ids, task.ID)
+	}
+	if err := d.DeleteBountyProgram(ctx, prog.ID); err == nil {
+		t.Fatal("DeleteBountyProgram succeeded with a run still present")
+	}
+	if _, err := d.Exec(`DELETE FROM tasks WHERE id=$1`, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`DELETE FROM explorations WHERE id=$1`, task.ExplorationID); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.DeleteBountyProgram(ctx, prog.ID); err != nil {
+		t.Fatalf("DeleteBountyProgram after run removal: %v", err)
+	}
+	if _, err := d.GetBountyProgram(ctx, prog.ID); err == nil {
+		t.Fatal("program row still present after deletion")
 	}
 }

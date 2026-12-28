@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 import { toast } from "sonner";
 
@@ -77,6 +78,7 @@ function EntryList({ entries }: { entries: BountyScopeEntry[] }) {
 }
 
 export default function BountyProgramPage() {
+  const router = useRouter();
   const [id, setId] = React.useState(0);
   React.useEffect(() => {
     const raw = new URLSearchParams(window.location.search).get("id");
@@ -200,6 +202,30 @@ export default function BountyProgramPage() {
       );
       toast.success(r.unchanged ? "Scope unchanged" : "Scope fetched; review the pending diff");
       await Promise.all([loadProgram(), loadScope()]);
+    } catch (e) {
+      toast.error(bountyErr(e));
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const removeProgram = async () => {
+    if (!program) return;
+    if (
+      !window.confirm(
+        `Remove program "${program.name}"? This deletes its hidden project, approved scope, runs, findings and reports. This cannot be undone.`,
+      )
+    )
+      return;
+    setBusy("remove");
+    try {
+      const r = await bountyApi<{ runs_deleted?: number }>(`/bounty/programs/${program.id}`, { method: "DELETE" });
+      toast.success(
+        r.runs_deleted
+          ? `Program removed with ${r.runs_deleted} run${r.runs_deleted === 1 ? "" : "s"}`
+          : "Program removed",
+      );
+      router.push("/bounty");
     } catch (e) {
       toast.error(bountyErr(e));
     } finally {
@@ -454,6 +480,15 @@ export default function BountyProgramPage() {
           </Button>
           <Button size="sm" variant="outline" asChild>
             <Link href="/bounty">All programs</Link>
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="text-destructive hover:text-destructive"
+            onClick={() => void removeProgram()}
+            disabled={!!busy}
+          >
+            {busy === "remove" ? "Removing…" : "Remove program"}
           </Button>
         </div>
       </div>

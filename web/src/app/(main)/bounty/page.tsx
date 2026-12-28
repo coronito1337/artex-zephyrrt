@@ -147,6 +147,29 @@ export default function BountyPage() {
     }
   };
 
+  const removeProgram = async (program: BountyProgram) => {
+    if (
+      !window.confirm(
+        `Remove program "${program.name}"? This deletes its hidden project, approved scope, runs, findings and reports. This cannot be undone.`,
+      )
+    )
+      return;
+    setBusy(`del-${program.id}`);
+    try {
+      const r = await bountyApi<{ runs_deleted?: number }>(`/bounty/programs/${program.id}`, { method: "DELETE" });
+      toast.success(
+        r.runs_deleted
+          ? `Program removed with ${r.runs_deleted} run${r.runs_deleted === 1 ? "" : "s"}`
+          : "Program removed",
+      );
+      await load();
+    } catch (err) {
+      toast.error(bountyErr(err));
+    } finally {
+      setBusy("");
+    }
+  };
+
   const deleteAccount = async (id: number) => {
     if (!window.confirm("Delete this platform account? Programs using it lose automatic sync.")) return;
     setBusy(`del-${id}`);
@@ -364,6 +387,15 @@ export default function BountyPage() {
                   </Button>
                   <Button size="sm" asChild>
                     <Link href={`/bounty/program?id=${program.id}`}>Open</Link>
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="text-destructive hover:text-destructive"
+                    onClick={() => removeProgram(program)}
+                    disabled={!!busy}
+                  >
+                    {busy === `del-${program.id}` ? "Removing…" : "Remove"}
                   </Button>
                 </div>
               </div>

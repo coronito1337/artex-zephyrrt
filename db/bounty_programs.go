@@ -337,6 +337,26 @@ func (d *DB) DeleteBountyProgram(ctx context.Context, id int64) error {
 	return d.DeleteProject(ctx, projectID)
 }
 
+// BountyProgramTaskIDs lists the tasks (hunt runs) of a bounty program's hidden
+// project, oldest first. The caller deletes them before the program itself
+// because tasks reference the project with ON DELETE RESTRICT.
+func (d *DB) BountyProgramTaskIDs(ctx context.Context, projectID int64) ([]int64, error) {
+	rows, err := d.QueryContext(ctx, `SELECT id FROM tasks WHERE project_id=$1 ORDER BY id`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // BountyProgramsForSync returns programs whose owner opted into daily sync and
 // whose last successful sync is older than the cutoff.
 func (d *DB) BountyProgramsForSync(ctx context.Context, olderThan time.Time) ([]*BountyProgram, error) {

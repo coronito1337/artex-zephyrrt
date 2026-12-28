@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- **Remove a Bounty program.** The Bounty list and the program page have a **Remove** / **Remove program** button next to Sync and Open. After a confirmation it deletes the program, its hidden `kind='bounty'` project, approved scope, snapshots, runs, findings and reports. Because bounty runs are normal tasks that the pentest Tasks list hides, `DELETE /api/bounty/programs/{id}` now deletes the program's terminal runs (task rows, exploration, files, findings and LLM records) before the project; a run that is still running, paused or queued returns 409 and names the run instead of orphaning its runtime.
+
 - **Bounty can be switched off at install time.** `ARTEX_BOUNTY=off` (also `0`, `false`, `no`, `disabled`) skips the Bounty API routes, daily sync, navigation entry, `/bounty` page and built-in `bounty` agent; `/bounty` redirects to the dashboard and `GET /api/features` tells the console to hide it. The `bounty_*` tables and saved data remain, so setting `ARTEX_BOUNTY=on` (the default) restores the workspace without a schema change. Wired through both Compose files, `.env.example`, `INSTALL.md` and `docs/bounty.md`.
 
 - **URL path-prefix scope.** A new `project_scope` kind, `url_prefix`, matches the prefix URL and its descendant paths on a path-segment boundary (`/v1` covers `/v1/users`, not `/v10`), with deny winning over exact and prefix allows. Bounty imports map path-bearing HackerOne/Bugcrowd URL assets to it, the scope diff/approval path materializes it, and the browser, sandbox and custom-tool URL policies enforce it alongside exact URL rules. Shell HTTP tools remain host/IP/CIDR scoped. Migrations `0063`–`0064`.

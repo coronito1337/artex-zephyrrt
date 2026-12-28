@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -354,6 +355,11 @@ func (s *Server) bountyPatchProgram(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, s.bountyProgramView(r.Context(), updated))
 }
 
+// bountyDeleteProgram removes a program and its hidden project. Bounty runs are
+// normal tasks that reference the project with ON DELETE RESTRICT, and the
+// Bounty workspace hides them from the pentest Tasks list, so the handler
+// deletes terminal runs itself. A run that is still live blocks the removal:
+// deleting its database rows while an agent executes would orphan the runtime.
 func (s *Server) bountyDeleteProgram(w http.ResponseWriter, r *http.Request) {
 	userID, ok := bountyUserID(r)
 	if !ok {
@@ -370,11 +376,49 @@ func (s *Server) bountyDeleteProgram(w http.ResponseWriter, r *http.Request) {
 		writePGErr(w, err, "program not found")
 		return
 	}
-	if err := s.m.pg.DeleteBountyProgram(r.Context(), p.ID); err != nil {
-		writeErr(w, 409, "delete the program's runs first: "+err.Error())
+	runIDs, err := s.m.pg.BountyProgramTaskIDs(r.Context(), p.ProjectID)
+	if err != nil {
+		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"deleted": true})
+	for _, runID := range runIDs {
+		t, err := s.m.pg.GetTask(runID)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		if t != nil && !db.IsTerminal(t.Status) {
+			name := t.Name
+			if name == "" {
+				name = "run " + strconv.FormatInt(runID, 10)
+			}
+			writeErr(w, 409, "stop "+name+" before removing the program")
+			return
+		}
+	}
+	for _, runID := range runIDs {
+		taskID := strconv.FormatInt(runID, 10)
+		if err := s.releaseTaskSandbox(r.Context(), taskID); err != nil {
+			slog.Warn("[bounty] sandbox cleanup failed", "program", p.ID, "task", taskID, "err", err)
+		}
+		if _, err := s.m.DeleteTask(taskID, DeleteTaskOptions{
+			DeleteFiles:      true,
+			DeleteFindings:   true,
+			DeleteLLMRecords: true,
+		}); err != nil {
+			writeErr(w, 500, "delete run "+taskID+": "+err.Error())
+			return
+		}
+		s.engine.StopTask(taskID)
+		s.taskAgentMu.Lock()
+		delete(s.taskAgents, taskID)
+		s.taskAgentMu.Unlock()
+	}
+	if err := s.m.pg.DeleteBountyProgram(r.Context(), p.ID); err != nil {
+		writeErr(w, 409, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"deleted": true, "runs_deleted": len(runIDs)})
 }
 
 func (s *Server) bountySyncProgram(w http.ResponseWriter, r *http.Request) {

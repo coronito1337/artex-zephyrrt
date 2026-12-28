@@ -12,7 +12,7 @@ The Bounty workspace hunts authorized bug bounty and disclosure programs. It is 
 | Run | A normal task with `task_mode=bounty`, linked to the program's project |
 | Report | Platform submission draft, status, ids and payouts for one finding |
 
-The program page creates a project with `kind='bounty'`. The pentest Projects, Tasks and Findings lists filter that kind out; the program page reads the project's runs and findings directly. Deleting a program deletes its project and data after its runs are deleted.
+The program page creates a project with `kind='bounty'`. The pentest Projects, Tasks and Findings lists filter that kind out; the program page reads the project's runs and findings directly. **Remove program** (on the Bounty list and the program page) deletes the program, its hidden project, approved scope, runs, findings and reports after a confirmation; the handler deletes terminal runs and their files itself, because bounty runs are hidden from the pentest Tasks list. A run that is still running, paused or queued blocks the removal until it is stopped.
 
 ## Accounts and scope
 
