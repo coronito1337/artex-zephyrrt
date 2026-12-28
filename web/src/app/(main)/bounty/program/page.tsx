@@ -23,6 +23,7 @@ import type {
 } from "@/lib/bounty-types";
 
 import { bountyApi, bountyErr, fmtBountyTime, fmtUSD } from "../_components/bounty-api";
+import { Field, platformLabel, Severity } from "../_components/bounty-bits";
 
 type Json = Record<string, any>;
 
@@ -32,27 +33,6 @@ type ScopeState = {
   pending?: BountyScopeVersion | null;
   diff?: BountyScopeDiff | null;
 };
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1 text-xs">
-      <span className="text-muted-foreground">{label}</span>
-      {children}
-    </div>
-  );
-}
-
-function platformLabel(p: string): string {
-  return p === "hackerone" ? "HackerOne" : "Bugcrowd";
-}
-
-function Severity({ value }: { value?: string }) {
-  const v = (value ?? "").toLowerCase();
-  let variant: "destructive" | "default" | "outline" = "outline";
-  if (v === "critical" || v === "high") variant = "destructive";
-  else if (v === "medium") variant = "default";
-  return <Badge variant={variant}>{value ? value : "—"}</Badge>;
-}
 
 function EntryList({ entries }: { entries: BountyScopeEntry[] }) {
   if (!entries.length) return <p className="text-muted-foreground text-xs">none</p>;

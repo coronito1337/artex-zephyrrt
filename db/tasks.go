@@ -39,19 +39,19 @@ type Task struct {
 	LLMFailoverReason  string  `json:"llm_failover_reason,omitempty"`
 	// LLMRotate: per-intent chain-head rotation switch (#85); false = classic
 	// ordered failover from the active head.
-	LLMRotate     bool       `json:"llm_rotate"`
-	SourceTaskIDs []int64    `json:"source_task_ids,omitempty"`
+	LLMRotate     bool    `json:"llm_rotate"`
+	SourceTaskIDs []int64 `json:"source_task_ids,omitempty"`
 	// ProjectID is the task's isolation boundary. Every task has one.
 	ProjectID   int64  `json:"project_id"`
 	ProjectName string `json:"project_name,omitempty"`
 	// CompanyID/CompanyName derive through the project. CompanyIDs stays as a
 	// compatibility view (zero or one entry) for callers that filter by company.
-	CompanyID   *int64  `json:"company_id,omitempty"`
-	CompanyName string  `json:"company_name,omitempty"`
-	CompanyIDs  []int64 `json:"company_ids,omitempty"`
-	ParentRef     string     `json:"parent_ref,omitempty"` // parent task id (recorded by orchestration spawn; empty=top level)
-	CreatedAt     time.Time  `json:"created_at"`
-	CompletedAt   *time.Time `json:"completed_at,omitempty"` // when it entered a terminal state (done/failed/timeout); nil for non-terminal
+	CompanyID   *int64     `json:"company_id,omitempty"`
+	CompanyName string     `json:"company_name,omitempty"`
+	CompanyIDs  []int64    `json:"company_ids,omitempty"`
+	ParentRef   string     `json:"parent_ref,omitempty"` // parent task id (recorded by orchestration spawn; empty=top level)
+	CreatedAt   time.Time  `json:"created_at"`
+	CompletedAt *time.Time `json:"completed_at,omitempty"` // when it entered a terminal state (done/failed/timeout); nil for non-terminal
 	// Task-level timeout (see the task-level timeout and wrap-up design doc).
 	TimeoutSeconds int        `json:"timeout_seconds"`        // 0=no time limit
 	FirstRunAt     *time.Time `json:"first_run_at,omitempty"` // when it first actually started running (not created_at); nil=not yet run
@@ -196,9 +196,9 @@ func (d *DB) CreateTask(description, goal string, llmProfileID *int64, timeoutSe
 // TaskCreateOptions contains the task data that must be committed atomically
 // with the task/exploration row.
 type TaskCreateOptions struct {
-	Name                 string // optional task name; empty=unnamed
-	CategoryID           *int64
-	ProjectID            *int64
+	Name       string // optional task name; empty=unnamed
+	CategoryID *int64
+	ProjectID  *int64
 	// CreatePaused creates the task row already paused. Used by project intake
 	// so the generated task never starts a planner/worker until an operator
 	// explicitly resumes it.

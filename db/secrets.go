@@ -77,13 +77,13 @@ func (c secretColumn) valueExpr() string {
 }
 
 var (
-	colLLMKey      = secretColumn{"llm_profiles", "api_key", false, ""}
-	colLLMProxy    = secretColumn{"llm_profiles", "proxy", false, ""} // may carry user:pass
-	colLLMHeaders  = secretColumn{"llm_profiles", "custom_headers", false, ""}
-	colMCPEnv      = secretColumn{"mcp_servers", "env", true, ""}
-	colCredPass    = secretColumn{"task_credentials", "password", false, ""}
+	colLLMKey       = secretColumn{"llm_profiles", "api_key", false, ""}
+	colLLMProxy     = secretColumn{"llm_profiles", "proxy", false, ""} // may carry user:pass
+	colLLMHeaders   = secretColumn{"llm_profiles", "custom_headers", false, ""}
+	colMCPEnv       = secretColumn{"mcp_servers", "env", true, ""}
+	colCredPass     = secretColumn{"task_credentials", "password", false, ""}
 	colProjCredPass = secretColumn{"project_credentials", "password", false, ""}
-	colNotifConfig = secretColumn{"notification_channels", "config", true, ""}
+	colNotifConfig  = secretColumn{"notification_channels", "config", true, ""}
 	// Inbound chat bridges: the config carries the bot token.
 	colChatBridgeConfig = secretColumn{"chat_bridges", "config", true, ""}
 	colToolExec         = secretColumn{"tools", "exec", true, ""} // system=false rows: headers, proxy, body, code, command

@@ -14,21 +14,9 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import type { BountyAccount, BountyProgramStats } from "@/lib/bounty-types";
 
 import { bountyApi, bountyErr, fmtBountyTime, fmtUSD } from "./_components/bounty-api";
+import { Field, platformLabel } from "./_components/bounty-bits";
 
 type ProgramView = { program: any; stats?: BountyProgramStats | null; sync_error?: string };
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1 text-xs">
-      <span className="text-muted-foreground">{label}</span>
-      {children}
-    </div>
-  );
-}
-
-function platformLabel(p: string): string {
-  return p === "hackerone" ? "HackerOne" : "Bugcrowd";
-}
 
 export default function BountyPage() {
   const [accounts, setAccounts] = React.useState<BountyAccount[]>([]);

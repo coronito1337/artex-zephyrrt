@@ -530,14 +530,8 @@ func (s *Server) syncBountyProgram(ctx context.Context, p *db.BountyProgram, use
 	if err != nil {
 		return nil, false, err
 	}
-	rawHash, err := hashBytes(raw)
-	if err != nil {
-		return nil, false, err
-	}
-	policyHash, err := hashBytes([]byte(snap.Program.PolicyText))
-	if err != nil {
-		return nil, false, err
-	}
+	rawHash := bountyHash(raw)
+	policyHash := bountyHash([]byte(snap.Program.PolicyText))
 	if cur, err := s.m.pg.LatestApprovedBountyScope(ctx, p.ID); err == nil && cur != nil &&
 		cur.RawSHA256 == rawHash && cur.PolicyHash == policyHash {
 		_ = s.m.pg.MarkBountySync(ctx, p.ID, "", time.Now().UTC())
@@ -1283,13 +1277,7 @@ func mustStats(s *Server, r *http.Request, programID int64) *db.BountyProgramSta
 	return st
 }
 
-func hashBytes(b []byte) (string, error) {
-	h := sha256Sum(b)
-	return h, nil
-}
-
-// sha256Sum is a tiny wrapper so the imports stay local to the handlers.
-func sha256Sum(b []byte) string {
+func bountyHash(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }

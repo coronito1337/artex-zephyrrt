@@ -100,7 +100,7 @@ func TestBuildCoverageGraphLargeInvariants(t *testing.T) {
 	const (
 		syntheticRoots = lcRoots / 10
 		inScope        = lcSubs + lcServices + lcEndpoints
-		wantNodes = inScope + lcRoots
+		wantNodes      = inScope + lcRoots
 		// subdomain→root, service→subdomain, endpoint→service (port 443).
 		wantEdges = lcSubs + lcServices + lcEndpoints
 	)

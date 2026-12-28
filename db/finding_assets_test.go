@@ -284,7 +284,7 @@ func TestFindingCompanyScopeFilter(t *testing.T) {
 		}
 		t.Cleanup(func() {
 			d.Exec(`DELETE FROM assets WHERE project_id = $1`, id) //nolint:errcheck
-			d.Exec(`DELETE FROM projects WHERE id = $1`, id)        //nolint:errcheck
+			d.Exec(`DELETE FROM projects WHERE id = $1`, id)       //nolint:errcheck
 		})
 		return id
 	}

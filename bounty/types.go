@@ -77,11 +77,6 @@ type Client interface {
 	Fetch(ctx context.Context, handle string) (*Snapshot, error)
 }
 
-// Submitter is implemented by a platform that accepts report creation.
-type Submitter interface {
-	SubmitReport(ctx context.Context, handle string, draft ReportDraft) (*SubmittedReport, error)
-}
-
 // ReportDraft is the platform-neutral report input. Adapters map it to their own
 // fields; empty optional fields are omitted.
 type ReportDraft struct {

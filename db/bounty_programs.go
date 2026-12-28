@@ -399,18 +399,3 @@ WHERE project_id = (SELECT project_id FROM bounty_programs WHERE id=$2)`, 0, pro
 	}
 	return &s, nil
 }
-
-// BountyProgramByProjectID is a convenience for the engine's bounty mode.
-func (d *DB) BountyProgramByProjectID(ctx context.Context, projectID int64) (*BountyProgram, error) {
-	return d.GetBountyProgramByProject(ctx, projectID)
-}
-
-// BountyProjectKind reports the kind of a project; helper for list filtering.
-func (d *DB) BountyProjectKind(ctx context.Context, projectID int64) (string, error) {
-	var kind string
-	err := d.QueryRowContext(ctx, `SELECT kind FROM projects WHERE id=$1`, projectID).Scan(&kind)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrNotFound
-	}
-	return kind, err
-}

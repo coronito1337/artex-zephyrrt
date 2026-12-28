@@ -15,6 +15,9 @@ map and the goal → finding walkthrough) and the provider wiring in
 `agent/provider.go`; the usage and cost ledger is `db/llm_usage.go`, the profile UI is
 `web/src/app/(main)/system/llm/`, and the Compose entrypoints and their optional
 overlays are described in [`deploy/compose/README.md`](deploy/compose/README.md).
+The Bounty workspace is `bounty/` (platform adapters), `server/bounty*.go` (handlers,
+scope sync and the daily check) and `web/src/app/(main)/bounty/`; [`docs/bounty.md`](docs/bounty.md)
+explains the hidden-project, scope-snapshot and report model.
 
 ## Pull requests
 

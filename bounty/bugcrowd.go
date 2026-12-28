@@ -58,7 +58,9 @@ func (b *Bugcrowd) ListPrograms(ctx context.Context) ([]Program, error) {
 			return nil, err
 		}
 		for _, item := range doc.Data {
-			out = append(out, programFromBugcrowd(item.ID, item.Attributes))
+			p := programFromBugcrowd(item.ID, item.Attributes)
+			p.Region = strings.ToLower(b.Account.Region)
+			out = append(out, p)
 		}
 		if len(doc.Data) < 100 {
 			break
@@ -73,7 +75,6 @@ func programFromBugcrowd(id string, attrs map[string]any) Program {
 	name := firstNonEmpty(str(attrs["name"]), str(attrs["tagline"]), code)
 	p := Program{
 		Platform:  PlatformBugcrowd,
-		Region:    regionOfBugcrowd(attrs),
 		Handle:    id,
 		Name:      name,
 		URL:       "https://bugcrowd.com/" + url.PathEscape(code),
@@ -89,12 +90,6 @@ func programFromBugcrowd(id string, attrs map[string]any) Program {
 		}
 	}
 	return p
-}
-
-func regionOfBugcrowd(attrs map[string]any) string {
-	// The API does not return the platform; the caller's base URL does. Callers
-	// set Region from the account before persisting.
-	return ""
 }
 
 func (b *Bugcrowd) Fetch(ctx context.Context, handle string) (*Snapshot, error) {

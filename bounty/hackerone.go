@@ -2,7 +2,6 @@ package bounty
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -28,13 +27,6 @@ func (h *HackerOne) base() string {
 
 func (h *HackerOne) auth(req *http.Request) {
 	req.SetBasicAuth(h.Account.Username, h.Account.Token)
-}
-
-type hackerOneDoc struct {
-	Data  json.RawMessage `json:"data"`
-	Links struct {
-		Next string `json:"next"`
-	} `json:"links"`
 }
 
 func (h *HackerOne) ListPrograms(ctx context.Context) ([]Program, error) {

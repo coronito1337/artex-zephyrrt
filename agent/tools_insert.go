@@ -761,10 +761,10 @@ func (t *ToolSet) listCompanies() actool.CoreTool {
 			}
 			q := strings.ToLower(strings.TrimSpace(a.Search))
 			type companyOut struct {
-				ID           int64 `json:"id"`
+				ID           int64  `json:"id"`
 				Name         string `json:"name"`
-				ProjectCount int   `json:"project_count"`
-				AssetCount   int   `json:"asset_count"`
+				ProjectCount int    `json:"project_count"`
+				AssetCount   int    `json:"asset_count"`
 			}
 			out := make([]companyOut, 0, len(cos))
 			for _, c := range cos {

@@ -26,19 +26,19 @@ import (
 
 // Asset is a row in the assets table.
 type Asset struct {
-	ID        int64   `json:"id"`
-	Type      string  `json:"type"`
-	ProjectID *int64  `json:"project_id,omitempty"`
+	ID        int64  `json:"id"`
+	Type      string `json:"type"`
+	ProjectID *int64 `json:"project_id,omitempty"`
 	// CompanyID is derived through the owning project when a query joins it.
 	// It is never stored on the asset row.
-	CompanyID *int64  `json:"company_id,omitempty"`
-	TaskIDs   []int64 `json:"task_ids"`
-	Domain    string  `json:"domain,omitempty"`
-	RootDomain string `json:"root_domain,omitempty"`
-	IP         string `json:"ip,omitempty"`
-	CSegment   string `json:"c_segment,omitempty"`
-	Port       *int   `json:"port,omitempty"`
-	ICP        string `json:"icp,omitempty"`
+	CompanyID  *int64  `json:"company_id,omitempty"`
+	TaskIDs    []int64 `json:"task_ids"`
+	Domain     string  `json:"domain,omitempty"`
+	RootDomain string  `json:"root_domain,omitempty"`
+	IP         string  `json:"ip,omitempty"`
+	CSegment   string  `json:"c_segment,omitempty"`
+	Port       *int    `json:"port,omitempty"`
+	ICP        string  `json:"icp,omitempty"`
 	// ip fields
 	BoundDomains []string         `json:"bound_domains,omitempty"`
 	OpenPorts    []map[string]any `json:"open_ports,omitempty"`
