@@ -102,6 +102,12 @@ func ParseScopeInput(input ScopeInput) (ParsedScope, error) {
 			return ParsedScope{Kind: kind, Raw: raw}, err
 		}
 		return ParsedScope{Kind: kind, Value: canon, Raw: raw}, nil
+	case "url_prefix":
+		canon, err := normalizeScopeURLPrefix(raw)
+		if err != nil {
+			return ParsedScope{Kind: kind, Raw: raw}, err
+		}
+		return ParsedScope{Kind: kind, Value: canon, Raw: raw}, nil
 	case "domain", "ip", "cidr":
 		rule, err := ParseScopeLine(raw)
 		if err != nil {

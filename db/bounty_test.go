@@ -20,6 +20,8 @@ func TestBountyEntryRule(t *testing.T) {
 	}{
 		{"wildcard", BountyScopeEntry{Kind: "domain", Effect: "allow", Value: "*.api.example.com"}, true, "domain", "api.example.com", ""},
 		{"url", BountyScopeEntry{Kind: "url", Effect: "deny", Value: "https://App.Example.com:443/admin?x=1"}, true, "url", "https://app.example.com/admin?x=1", ""},
+		{"url path prefix", BountyScopeEntry{Kind: "url", Effect: "allow", Value: "https://api.example.com/v1"}, true, "url_prefix", "https://api.example.com/v1", ""},
+		{"explicit prefix", BountyScopeEntry{Kind: "url_prefix", Effect: "deny", Value: "https://api.example.com/v1/"}, true, "url_prefix", "https://api.example.com/v1", ""},
 		{"ip", BountyScopeEntry{Kind: "ip", Effect: "allow", Value: "10.1.2.3"}, true, "ip", "", "10.1.2.3/32"},
 		{"cidr", BountyScopeEntry{Kind: "cidr", Effect: "allow", Value: "10.0.0.0/24"}, true, "cidr", "", "10.0.0.0/24"},
 		{"mobile", BountyScopeEntry{Kind: "mobile", Effect: "allow", Value: "com.example.app"}, false, "", "", ""},
@@ -41,7 +43,7 @@ func TestBountyEntryRule(t *testing.T) {
 			if r.Domain != tc.wantVal {
 				t.Fatalf("%s: domain=%q want %q", tc.name, r.Domain, tc.wantVal)
 			}
-		case "url":
+		case "url", "url_prefix":
 			if r.Value != tc.wantVal {
 				t.Fatalf("%s: value=%q want %q", tc.name, r.Value, tc.wantVal)
 			}
@@ -52,6 +54,25 @@ func TestBountyEntryRule(t *testing.T) {
 		}
 		if r.Effect != tc.entry.Effect || !r.ApprovedByOperator || r.Origin != "imported" {
 			t.Fatalf("%s: %+v", tc.name, r)
+		}
+	}
+}
+
+func TestURLPrefixCoversPathSegment(t *testing.T) {
+	cases := []struct {
+		prefix, candidate string
+		want              bool
+	}{
+		{"https://api.example.com/v1", "https://api.example.com/v1", true},
+		{"https://api.example.com/v1", "https://api.example.com/v1/users", true},
+		{"https://api.example.com/v1", "https://api.example.com/v10", false},
+		{"https://api.example.com/v1", "https://other.example.com/v1/users", false},
+		{"https://api.example.com/v1", "http://api.example.com/v1/users", false},
+		{"https://api.example.com/v1", "https://api.example.com:8443/v1/users", false},
+	}
+	for _, tc := range cases {
+		if got := urlPrefixCovers(tc.prefix, tc.candidate); got != tc.want {
+			t.Fatalf("urlPrefixCovers(%q, %q) = %v, want %v", tc.prefix, tc.candidate, got, tc.want)
 		}
 	}
 }

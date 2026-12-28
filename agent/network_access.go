@@ -95,6 +95,7 @@ func declareNetworkAccess(ctx context.Context, taskID int64, store networkScopeS
 		return actool.Errorf("NETWORK_POLICY_UNAVAILABLE: invalid task scope"), nil
 	}
 	policy.SetURLScope(info.ScopeURLs, info.ScopeURLDenies)
+	policy.SetURLPrefixScope(info.ScopeURLPrefixes, info.ScopeURLPrefixDenies)
 	if info.NetworkAccessRules == nil {
 		return actool.Errorf("NETWORK_POLICY_UNAVAILABLE: block policy is unavailable"), nil
 	}

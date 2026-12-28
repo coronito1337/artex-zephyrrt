@@ -131,6 +131,16 @@ func taskSandboxRunInfo(pg *db.DB, dataDir, taskID string) agent.SandboxRunInfo 
 		}
 		return fresh.ScopeURLs, fresh.ScopeURLDenies, nil
 	}
+	info.RefreshURLPrefixScope = func(ctx context.Context) ([]string, []string, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		fresh, err := taskSandboxRunInfoChecked(pg, dataDir, taskID)
+		if err != nil {
+			return nil, nil, err
+		}
+		return fresh.ScopeURLPrefixes, fresh.ScopeURLPrefixDenies, nil
+	}
 	info.PinPathGrants = func(ctx context.Context) ([]sandbox.PathGrant, func(), error) {
 		tid, err := strconv.ParseInt(taskID, 10, 64)
 		if pg == nil || err != nil || tid <= 0 {
@@ -341,6 +351,12 @@ WHERE project_id = (SELECT project_id FROM tasks WHERE id=$1)
 	} else {
 		errs = append(errs, fmt.Errorf("project url scope: %w", err))
 	}
+	if prefixes, prefixDenies, err := pg.TaskURLPrefixRules(tid); err == nil {
+		info.ScopeURLPrefixes = prefixes
+		info.ScopeURLPrefixDenies = prefixDenies
+	} else {
+		errs = append(errs, fmt.Errorf("project url prefix scope: %w", err))
+	}
 	if len(errs) != 0 {
 		// The initial caller can use this value without consulting the error.
 		// Never expose partial grants if reading or validating the policy failed.
@@ -348,6 +364,8 @@ WHERE project_id = (SELECT project_id FROM tasks WHERE id=$1)
 		info.ScopeCIDRs = nil
 		info.ScopeURLs = nil
 		info.ScopeURLDenies = nil
+		info.ScopeURLPrefixes = nil
+		info.ScopeURLPrefixDenies = nil
 	}
 	if ignoredDenyKinds > 0 {
 		log.Printf("[sandbox] task %s: %d block rule(s) have no network-layer equivalent; target gate still enforces them", taskID, ignoredDenyKinds)

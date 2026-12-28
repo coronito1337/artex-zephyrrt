@@ -65,7 +65,7 @@ func TestHackerOneFetchNormalizesScope(t *testing.T) {
 	if e := byValue["api.example.com"]; e.Kind != "domain" {
 		t.Fatalf("host URL = %+v", e)
 	}
-	if e := byValue["https://api.example.com/v1/admin"]; e.Kind != "url" {
+	if e := byValue["https://api.example.com/v1/admin"]; e.Kind != "url_prefix" {
 		t.Fatalf("path URL = %+v", e)
 	}
 	if e := byValue["com.example.app"]; e.Kind != "mobile" || e.Effect != "deny" {

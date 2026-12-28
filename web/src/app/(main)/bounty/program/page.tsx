@@ -623,7 +623,7 @@ export default function BountyProgramPage() {
                     onChange={(e) => setManualText(e.target.value)}
                     className="min-h-24 font-mono text-xs"
                     placeholder={
-                      "domain example.com\ndomain blog.example.com deny\nurl https://api.example.com/v1 allow\ncidr 10.0.0.0/24 allow"
+                      "domain example.com\ndomain blog.example.com deny\nurl_prefix https://api.example.com/v1 allow\ncidr 10.0.0.0/24 allow"
                     }
                   />
                 </Field>

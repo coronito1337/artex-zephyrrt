@@ -92,7 +92,7 @@ func (s *Server) bountyAddManualScope(w http.ResponseWriter, r *http.Request) {
 	for _, e := range req.Entries {
 		kind := strings.ToLower(strings.TrimSpace(e.Kind))
 		switch kind {
-		case "domain", "url", "ip", "cidr", "mobile", "source", "hardware", "other":
+		case "domain", "url", "url_prefix", "ip", "cidr", "mobile", "source", "hardware", "other":
 		default:
 			writeErr(w, 400, "invalid scope kind: "+kind)
 			return

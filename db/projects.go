@@ -574,6 +574,16 @@ func normalizedScopeRule(r *ProjectScopeRule) error {
 			return err
 		}
 		r.Domain, r.Net, r.Value, r.Raw = "", "", canon, raw
+	case "url_prefix":
+		raw := strings.TrimSpace(r.Raw)
+		if raw == "" {
+			raw = strings.TrimSpace(r.Value)
+		}
+		canon, err := normalizeScopeURLPrefix(raw)
+		if err != nil {
+			return err
+		}
+		r.Domain, r.Net, r.Value, r.Raw = "", "", canon, raw
 	case "icp", "keyword":
 		v := strings.TrimSpace(r.Raw)
 		if v == "" {
@@ -610,6 +620,55 @@ func normalizeScopeURL(raw string) (string, error) {
 	u.Fragment = ""
 	u.RawFragment = ""
 	return normalizeURL(u.String()), nil
+}
+
+// normalizeScopeURLPrefix canonicalizes a path-prefix rule: http(s), no user,
+// fragment or query, and no trailing slash. A prefix needs a non-root path;
+// use a domain rule for a whole host.
+func normalizeScopeURLPrefix(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	raw = strings.TrimSuffix(raw, "*")
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return "", fmt.Errorf("invalid URL prefix %q", raw)
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https":
+	default:
+		return "", fmt.Errorf("URL prefix must be http or https, got %q", raw)
+	}
+	u.User = nil
+	u.Fragment = ""
+	u.RawFragment = ""
+	u.RawQuery = ""
+	u.Path = strings.TrimRight(u.Path, "/")
+	if u.Path == "" {
+		return "", fmt.Errorf("URL prefix %q needs a non-root path; use a domain rule instead", raw)
+	}
+	return normalizeURL(u.String()), nil
+}
+
+// urlPrefixCovers reports whether the canonical prefix covers the canonical
+// exact URL or prefix, on a path-segment boundary (/v1 covers /v1/users, not
+// /v10).
+func urlPrefixCovers(prefix, candidate string) bool {
+	p, err := url.Parse(prefix)
+	if err != nil {
+		return false
+	}
+	c, err := url.Parse(candidate)
+	if err != nil {
+		return false
+	}
+	if !strings.EqualFold(p.Scheme, c.Scheme) || !strings.EqualFold(p.Host, c.Host) {
+		return false
+	}
+	pp := strings.TrimRight(p.Path, "/")
+	cp := c.Path
+	if pp == "" {
+		return false
+	}
+	return cp == pp || strings.HasPrefix(cp, pp+"/")
 }
 
 func firstNonEmpty(vals []string) string {
@@ -702,6 +761,8 @@ func scopeRuleCovers(deny, cand *ProjectScopeRule) bool {
 		return false
 	case deny.Kind == "url" && cand.Kind == "url":
 		return deny.Value != "" && deny.Value == cand.Value
+	case deny.Kind == "url_prefix" && (cand.Kind == "url" || cand.Kind == "url_prefix"):
+		return urlPrefixCovers(deny.Value, cand.Value)
 	case deny.Kind == "icp" || deny.Kind == "keyword":
 		return cand.Value != "" && strings.EqualFold(cand.Value, deny.Value)
 	}

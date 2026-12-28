@@ -46,7 +46,7 @@ func TestBugcrowdFetchNormalizesScope(t *testing.T) {
 	if e := byValue["example.com"]; e.Kind != "domain" || e.Effect != "allow" || e.TargetGroup != "Core" {
 		t.Fatalf("website = %+v", e)
 	}
-	if e := byValue["https://api.example.com/v1"]; e.Kind != "url" {
+	if e := byValue["https://api.example.com/v1"]; e.Kind != "url_prefix" {
 		t.Fatalf("api = %+v", e)
 	}
 	if e := byValue["com.example.app"]; e.Kind != "mobile" {

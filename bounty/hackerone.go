@@ -227,10 +227,15 @@ func normalizeHackerOneScope(a map[string]any) Entry {
 		e.Value = strings.TrimPrefix(value, "*.")
 	case assetType == "URL":
 		e.Kind = "url"
-		// A URL with no path is the host itself; a path-bearing URL stays exact.
-		if u, err := url.Parse(value); err == nil && u.Hostname() != "" && (u.Path == "" || u.Path == "/") {
-			e.Kind = "domain"
-			e.Value = u.Hostname()
+		// A URL with no path is the host itself; a path-bearing URL is a path
+		// prefix (the platform URL asset covers that path and its descendants).
+		if u, err := url.Parse(value); err == nil && u.Hostname() != "" {
+			if u.Path == "" || u.Path == "/" {
+				e.Kind = "domain"
+				e.Value = u.Hostname()
+			} else if u.RawQuery == "" {
+				e.Kind = "url_prefix"
+			}
 		}
 	case assetType == "DOMAIN":
 		e.Kind = "domain"

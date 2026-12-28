@@ -41,8 +41,8 @@ type Program struct {
 	Raw        map[string]any
 }
 
-// Entry is one normalized scope entry. Kind is one of domain, url, ip, cidr,
-// mobile, source, hardware, other. Effect is allow or deny.
+// Entry is one normalized scope entry. Kind is one of domain, url, url_prefix,
+// ip, cidr, mobile, source, hardware, other. Effect is allow or deny.
 type Entry struct {
 	Kind               string
 	Effect             string

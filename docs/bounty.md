@@ -24,10 +24,10 @@ Scope mapping:
 
 - domains and `*.` wildcards become `project_scope` domain rules (a wildcard is stored on the registrable/declared host and covers its subdomains);
 - IPs and CIDRs become IP/CIDR rules;
-- URL assets with no path become host rules; path-bearing URLs become exact `url` rules;
+- URL assets with no path become host rules; path-bearing URLs become `url_prefix` rules, and a URL with a query stays exact `url`;
 - mobile, source, hardware and "other" entries are kept for the operator but are not materialized as network rules.
 
-Path-level URL rules are exact in the target gate. A program whose scope is only a path prefix needs the operator to add the intended host/URL rules; the brief carries the instruction.
+A `url_prefix` rule matches the prefix URL and its descendant paths on a path-segment boundary (`/v1` covers `/v1/users`, not `/v10`). It is enforced by the same browser/sandbox/custom-tool URL policy as exact URL rules.
 
 ## Platform APIs
 
@@ -59,5 +59,5 @@ Bugcrowd reports are exported for manual submission until its draft API is avail
 ## Limitations
 
 - Mobile/source/hardware scopes are tracked but not automatically tested; supply the asset and use the normal skills/tools.
-- Path-prefix scope is not a first-class matcher yet; exact URL rules and the program brief cover it.
+- Shell HTTP tools still use host/IP/CIDR egress; `url_prefix` and exact URL rules apply to browser and custom-tool URL checks. The target gate continues to enforce host-level target approval.
 - Duplicate detection is local plus the program's disclosed reports; it is not a guarantee.

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -402,10 +403,24 @@ func bountyEntryRule(projectID int64, e *BountyScopeEntry) (*ProjectScopeRule, b
 		r.Kind = "domain"
 		r.Domain = host
 		r.Raw = e.Value
-	case "url":
+	case "url", "url_prefix":
 		canon, err := normalizeScopeURL(e.Value)
 		if err != nil {
 			return nil, false
+		}
+		u, _ := url.Parse(canon)
+		if e.Kind == "url_prefix" || (u != nil && u.Path != "" && u.Path != "/" && u.RawQuery == "") {
+			prefix, err := normalizeScopeURLPrefix(canon)
+			if err != nil {
+				if e.Kind == "url_prefix" {
+					return nil, false
+				}
+			} else {
+				r.Kind = "url_prefix"
+				r.Value = prefix
+				r.Raw = e.Value
+				break
+			}
 		}
 		r.Kind = "url"
 		r.Value = canon

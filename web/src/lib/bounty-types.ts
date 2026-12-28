@@ -54,7 +54,7 @@ export interface BountyProgramView {
 export interface BountyScopeEntry {
   id: number;
   version_id: number;
-  kind: "domain" | "url" | "ip" | "cidr" | "mobile" | "source" | "hardware" | "other";
+  kind: "domain" | "url" | "url_prefix" | "ip" | "cidr" | "mobile" | "source" | "hardware" | "other";
   effect: "allow" | "deny";
   asset_type: string;
   value: string;

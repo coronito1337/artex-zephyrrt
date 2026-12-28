@@ -36,9 +36,14 @@ func projectBrowserPolicy(pg *db.DB, projectID int64) (*sandbox.EgressPolicy, er
 	if err != nil {
 		return nil, fmt.Errorf("project URL scope unavailable: %w", err)
 	}
-	// An exact URL allow also authorizes its host at the network layer, so the
-	// browser can load that page; the exact path is still checked per navigation.
-	for _, raw := range allow {
+	allowPrefix, denyPrefix, err := pg.ProjectURLPrefixRules(projectID)
+	if err != nil {
+		return nil, fmt.Errorf("project URL prefix scope unavailable: %w", err)
+	}
+	// An exact or prefix URL allow also authorizes its host at the network
+	// layer, so the browser can load that page; the path is still checked per
+	// navigation.
+	for _, raw := range append(append([]string(nil), allow...), allowPrefix...) {
 		if u, err := neturl.Parse(raw); err == nil && u.Hostname() != "" {
 			domains = append(domains, u.Hostname())
 		}
@@ -48,6 +53,7 @@ func projectBrowserPolicy(pg *db.DB, projectID int64) (*sandbox.EgressPolicy, er
 		return nil, fmt.Errorf("invalid project egress policy: %w", err)
 	}
 	policy.SetURLScope(allow, deny)
+	policy.SetURLPrefixScope(allowPrefix, denyPrefix)
 	return policy, nil
 }
 

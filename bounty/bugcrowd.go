@@ -218,11 +218,14 @@ func bugcrowdTarget(m map[string]any, effect string) Entry {
 	case assetType == "website" || assetType == "domain" || assetType == "host":
 		e.Kind = "domain"
 	case assetType == "api" || assetType == "url" || strings.Contains(value, "://"):
-		if u, err := url.Parse(value); err == nil && u.Hostname() != "" && (u.Path == "" || u.Path == "/") {
-			e.Kind = "domain"
-			e.Value = u.Hostname()
-		} else {
-			e.Kind = "url"
+		e.Kind = "url"
+		if u, err := url.Parse(value); err == nil && u.Hostname() != "" {
+			if u.Path == "" || u.Path == "/" {
+				e.Kind = "domain"
+				e.Value = u.Hostname()
+			} else if u.RawQuery == "" {
+				e.Kind = "url_prefix"
+			}
 		}
 	case assetType == "ip_address" || assetType == "ip":
 		e.Kind = "ip"

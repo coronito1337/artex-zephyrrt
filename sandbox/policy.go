@@ -164,11 +164,18 @@ type EgressPolicy struct {
 	// traffic still needs Domains/CIDRs. URLDenies always win.
 	URLs      []string
 	URLDenies []string
+	// URLPrefixes / URLPrefixDenies are path-prefix web/HTTP rules. They
+	// match the prefix URL and its descendant paths on the same scheme/host,
+	// on a path-segment boundary (/v1 covers /v1/users, not /v10).
+	URLPrefixes     []string
+	URLPrefixDenies []string
 
-	domainSet    map[string]struct{}
-	domainSetLen int
-	urlSet       map[string]struct{}
-	urlDenySet   map[string]struct{}
+	domainSet     map[string]struct{}
+	domainSetLen  int
+	urlSet        map[string]struct{}
+	urlDenySet    map[string]struct{}
+	urlPrefixes   []urlPrefix
+	urlPrefixDeny []urlPrefix
 	// exactSet is hosts approved as that name only. A suffix entry in Domains
 	// still allows its children; an exact entry does not.
 	exactSet map[string]struct{}
@@ -645,6 +652,83 @@ func (p *EgressPolicy) SetURLScope(allow, deny []string) {
 	}
 }
 
+// SetURLPrefixScope installs URL path-prefix allow/deny rules. Deny entries
+// always win over exact and prefix allows.
+func (p *EgressPolicy) SetURLPrefixScope(allow, deny []string) {
+	p.URLPrefixes = append(p.URLPrefixes[:0], allow...)
+	p.URLPrefixDenies = append(p.URLPrefixDenies[:0], deny...)
+	p.urlPrefixes = p.urlPrefixes[:0]
+	p.urlPrefixDeny = p.urlPrefixDeny[:0]
+	for _, raw := range allow {
+		if pref, ok := canonicalURLPrefix(raw); ok {
+			p.urlPrefixes = append(p.urlPrefixes, pref)
+		}
+	}
+	for _, raw := range deny {
+		if pref, ok := canonicalURLPrefix(raw); ok {
+			p.urlPrefixDeny = append(p.urlPrefixDeny, pref)
+		}
+	}
+}
+
+type urlPrefix struct {
+	scheme string
+	host   string
+	path   string
+}
+
+// canonicalURLPrefix folds a URL prefix to the scheme/host/path compared by
+// the URL-prefix scope. It accepts http(s) only and requires a non-root path.
+func canonicalURLPrefix(raw string) (urlPrefix, bool) {
+	k, ok := canonicalScopeURL(strings.TrimSuffix(strings.TrimSpace(raw), "*"))
+	if !ok {
+		return urlPrefix{}, false
+	}
+	u, err := url.Parse(k)
+	if err != nil || u.Hostname() == "" {
+		return urlPrefix{}, false
+	}
+	path := strings.TrimRight(u.Path, "/")
+	if path == "" {
+		return urlPrefix{}, false
+	}
+	return urlPrefix{scheme: strings.ToLower(u.Scheme), host: strings.ToLower(u.Host), path: path}, true
+}
+
+func (pref urlPrefix) covers(raw string) bool {
+	k, ok := canonicalScopeURL(raw)
+	if !ok {
+		return false
+	}
+	u, err := url.Parse(k)
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	if !strings.EqualFold(pref.scheme, u.Scheme) || !strings.EqualFold(pref.host, u.Host) {
+		return false
+	}
+	path := u.Path
+	return path == pref.path || strings.HasPrefix(path, pref.path+"/")
+}
+
+func (p *EgressPolicy) urlPrefixAllowed(raw string) bool {
+	for _, pref := range p.urlPrefixes {
+		if pref.covers(raw) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *EgressPolicy) urlPrefixDenied(raw string) bool {
+	for _, pref := range p.urlPrefixDeny {
+		if pref.covers(raw) {
+			return true
+		}
+	}
+	return false
+}
+
 // canonicalScopeURL folds a URL to the key shared by project scope and the
 // sandbox: lower-case scheme/host, no userinfo, no fragment, default port and
 // bare-root slash removed. It accepts http(s) only.
@@ -713,6 +797,7 @@ func (p *EgressPolicy) current(ctx context.Context) (*EgressPolicy, error) {
 	current.Reload = nil
 	current.Never = append(append([]netip.Prefix{}, fresh.Never...), p.Never...)
 	current.SetURLScope(append([]string(nil), fresh.URLs...), append([]string(nil), fresh.URLDenies...))
+	current.SetURLPrefixScope(append([]string(nil), fresh.URLPrefixes...), append([]string(nil), fresh.URLPrefixDenies...))
 	current.ADBEndpoints = append(append([]netip.AddrPort{}, fresh.ADBEndpoints...), p.ADBEndpoints...)
 	if current.ADBSerial == "" {
 		current.ADBSerial = p.ADBSerial
@@ -1188,10 +1273,10 @@ func (p *EgressPolicy) CheckURL(ctx context.Context, rawURL string) error {
 	if r, hit := p.deniedDomain(host); hit {
 		return deniedf("domain %q is %s", host, denyReason(r))
 	}
-	if p.urlDenied(rawURL) {
+	if p.urlDenied(rawURL) || p.urlPrefixDenied(rawURL) {
 		return deniedf("URL %q is explicitly denied by project scope", rawURL)
 	}
-	urlOK := p.urlAllowed(rawURL)
+	urlOK := p.urlAllowed(rawURL) || p.urlPrefixAllowed(rawURL)
 	if !p.domainAllowed(host) && !urlOK {
 		return deniedf("domain %q is not in task scope%s", host, egressScopeHint)
 	}
