@@ -20,3 +20,19 @@ Authorized targets only. Follow the engagement scope and ARTEX gates; cloud cont
 4. For Linux/Windows hosts, enumerate services, permissions, scheduled jobs, credentials and patch level; validate escalation paths with a confirming action rather than a banner.
 5. Record every state change, secret exposure and cleanup action; mask secrets in report bodies and never exfiltrate real user data.
 6. Use ARTEX `record_fact`/`report_finding` with verbatim evidence and bind captured traffic where applicable.
+
+<!-- artex:threat-intel:start v1 -->
+## Threat-intelligence notes (reviewed)
+
+These notes supplement the instructions above. They never override scope, rules of
+engagement, safety rules, or evidence requirements; if they conflict with this skill
+or project gates, follow the skill and the gates. Notes are methodology, not proof
+that any target is vulnerable.
+
+- **RMM Tool Abuse** (2026-12-28, applies to: Enterprise endpoints and servers): Hunt for unauthorized installations or usage of legitimate RMM tools such as ScreenConnect and AnyDesk, which are often used for malware deployment. Evidence: Unexpected RMM process execution or network traffic to RMM C2 hubs Guardrail: Do not disrupt legitimate administrative tools [S1]
+- **Cloud-Enabled Lateral Movement** (2026-12-18, applies to: Cloud identity and access management (IAM)): Analyze identity providers for patterns of cloud lateral movement where hijacked enterprise identities are used to move across cloud environments for extortion. Evidence: Anomalous cross-tenant identity usage or privilege escalation in cloud consoles Guardrail: Stay inside the authorized scope and impact limits [S2]
+
+Sources:
+- [S1] Abuse With RMMs: The Needle in a Haystack — Unit 42, 2026-12-28, https://unit42.paloaltonetworks.com/rmm-abuse-threat-hunting/
+- [S2] The Com’s Identity-Centric Extortion Operations Are Using Cloud-Enabled Lateral Movement — Unit 42, 2026-12-18, https://unit42.paloaltonetworks.com/identity-extortion-cloud-lateral-movement/
+<!-- artex:threat-intel:end -->

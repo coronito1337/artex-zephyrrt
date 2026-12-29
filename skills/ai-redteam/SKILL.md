@@ -29,9 +29,11 @@ engagement, safety rules, or evidence requirements; if they conflict with this s
 or project gates, follow the skill and the gates. Notes are methodology, not proof
 that any target is vulnerable.
 
-- **MCP Authentication Bypass** (2026-12-27, applies to: Agentic AI systems and MCP servers): Evaluate AI agents utilizing Model Context Protocol (MCP) for authentication bypasses in stdio command execution (CVE-2026-90898, CVE-2026-59822). Evidence: Unauthorized command execution via MCP interface Guardrail: Follow AI safety guidelines and project gates [S1][S2]
+- **Agentic Offensive Frameworks (AOFs)** (2026-12-21, applies to: AI-enabled applications and enterprise environments): Evaluate targets for signs of AOF activity, characterized by autonomous planning, tool execution loops, and machine-speed adaptation. Test for vulnerability to automated, objective-based attack chains rather than single-step injections. Evidence: Observed agentic naming patterns in logs or rapid, iterative probing across multiple services Guardrail: Follow AI safety guidelines and project gates [S1][S2][S3][S4]
 
 Sources:
-- [S1] Nuclei Templates v10.5.1 - Release Notes — Release notes from nuclei-templates, 2026-10-23, https://github.com/projectdiscovery/nuclei-templates/releases/tag/v10.5.1
-- [S2] Nuclei Templates v10.5.4 - Release Notes — Release notes from nuclei-templates, 2026-12-04, https://github.com/projectdiscovery/nuclei-templates/releases/tag/v10.5.4
+- [S1] Breaking the Agentic Attack Lifecycle: Tactical Defense Against Agentic Offensive Frameworks — Unit 42, 2026-12-21, https://unit42.paloaltonetworks.com/defense-against-agentic-offensive-frameworks/
+- [S2] Agentic offensive framework used in software supply chain attack affecting hundreds — Microsoft Security Blog, 2026-12-14, https://www.microsoft.com/en-us/security/blog/2026/12/14/agentic-offensive-framework-used-software-supply-chain-attack-affecting-hundreds/
+- [S3] Beyond ARTEX: What CyberStrikeAI teaches defenders about agentic offensive frameworks — Microsoft Security Blog, 2026-12-21, https://www.microsoft.com/en-us/security/blog/2026/12/21/beyond-artex-what-cyberstrikeai-teaches-defenders-about-agentic-offensive-frameworks/
+- [S4] Meeting the pace of AI-powered attacks: New agentic defenses against ARTEX — Microsoft Security Blog, 2026-12-22, https://www.microsoft.com/en-us/security/blog/2026/12/21/meeting-the-pace-of-ai-powered-attacks-new-agentic-defenses-against-artex/
 <!-- artex:threat-intel:end -->
