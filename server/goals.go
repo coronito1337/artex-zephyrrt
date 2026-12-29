@@ -88,6 +88,35 @@ func (s *Server) startTaskEngine(t *Task) {
 	s.engine.Run(s.ctx, t)
 }
 
+// restartGoalDecomposition re-runs the first goal decomposition for a task that
+// has no goal nodes. Such a task was interrupted before its first decomposition
+// completed (typically by a restart); starting the engine instead would run it
+// goalless and falsely settle it as done.
+func (s *Server) restartGoalDecomposition(t *Task) {
+	if s == nil || t == nil || !s.engine.beginTaskOperation(t.ID) {
+		return
+	}
+	// A queued or paused task reaches this only after admission lifts the pause;
+	// mirror the bootstrap path so the decomposition context is not cancelled.
+	if s.engine.IsPaused(t.ID) {
+		s.engine.Resume(t)
+	}
+	go func() {
+		defer s.engine.decInflight(t.ID)
+		s.startTaskEngine(t)
+	}()
+}
+
+// taskNeedsGoalDecomposition reports whether the task has never had a goal node,
+// i.e. its first decomposition is still owed.
+func taskNeedsGoalDecomposition(t *Task) bool {
+	if t == nil || t.Store == nil {
+		return false
+	}
+	hasGoal, err := t.Store.HasAnyGoal()
+	return err == nil && !hasGoal
+}
+
 func (s *Server) occupiesConcurrencySlot(t *Task) bool {
 	if t == nil {
 		return false
@@ -418,6 +447,13 @@ func (s *Server) startAdmittedTask(t *Task, mode string) {
 			defer s.engine.decInflight(t.ID)
 			s.startTaskEngine(t)
 		}()
+		return
+	}
+	// A resumed/admitted task that never got its first goal decomposition (the
+	// previous process stopped mid-call) must retry it before the engine runs:
+	// a goalless engine would have nothing to plan against.
+	if taskNeedsGoalDecomposition(t) {
+		s.restartGoalDecomposition(t)
 		return
 	}
 	s.engine.Run(s.ctx, t)

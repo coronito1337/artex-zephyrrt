@@ -609,9 +609,21 @@ func (s *Server) restoreTaskRuntimes() {
 	// FIFO. Paused loops remain idle; queued tasks are admitted below as slots allow.
 	for _, t := range m.List() {
 		lifecycle := t.lifecycleSnapshot()
-		if !lifecycle.Queued && !isTerminalStatus(lifecycle.Status) {
-			s.engine.Run(s.ctx, t)
+		if lifecycle.Queued || isTerminalStatus(lifecycle.Status) {
+			continue
 		}
+		// A task interrupted before its first goal decomposition has nothing to
+		// plan against. Running the engine here would let the goalless branch
+		// settle it as done; retry the decomposition instead (a paused task waits
+		// for an explicit Resume, which routes through the same retry).
+		if taskNeedsGoalDecomposition(t) {
+			if lifecycle.Paused {
+				continue
+			}
+			s.restartGoalDecomposition(t)
+			continue
+		}
+		s.engine.Run(s.ctx, t)
 	}
 }
 
@@ -1812,7 +1824,10 @@ func (s *Server) setActive(w http.ResponseWriter, r *http.Request) {
 	}
 	// resume the engine for the opened task (idempotent — no-op if already running).
 	// Queued tasks: only set active for viewing; the engine is not started (the concurrency cap holds, reconcile fills freed slots).
-	if t, ok := s.m.Task(req.ID); ok && !t.lifecycleSnapshot().Queued {
+	// A task still awaiting its first goal decomposition stays untouched: the
+	// decomposition goroutine starts the engine when the goals exist, while
+	// starting it here would settle a goalless task as done.
+	if t, ok := s.m.Task(req.ID); ok && !t.lifecycleSnapshot().Queued && !taskNeedsGoalDecomposition(t) {
 		s.engine.Run(s.ctx, t)
 	}
 	writeJSON(w, 200, map[string]any{"active": req.ID})

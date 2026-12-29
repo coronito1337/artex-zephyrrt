@@ -1437,6 +1437,17 @@ WHERE exploration_id=$1 AND kind='goal' AND state='open')`, s.expID).Scan(&exist
 	return exists, err
 }
 
+// HasAnyGoal reports whether this exploration has ever had a goal node in any
+// state. A non-terminal task with none is still awaiting its first goal
+// decomposition (or that decomposition was interrupted), so settling it as done
+// would claim "all goals have been met" before any work existed.
+func (s *ExplorationStore) HasAnyGoal() (bool, error) {
+	var exists bool
+	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM exploration_nodes
+WHERE exploration_id=$1 AND kind='goal')`, s.expID).Scan(&exists)
+	return exists, err
+}
+
 // OpenGoalFingerprint returns a stable fingerprint of the open-goal set: the
 // sorted goal ids joined by commas, "" when none. Planner quiet-mode (#79) uses
 // it to tell "the goal set changed since the last planning round" apart from

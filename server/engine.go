@@ -1811,6 +1811,15 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 			}
 		}
 		if err == nil && !open {
+			// The goalless branch is for tasks whose goals were settled (or that
+			// run on human-dispatched intents). A task that has never had a goal
+			// node is still in its first goal decomposition — or a restart
+			// interrupted that decomposition — so completing it here would claim
+			// "all goals have been met" before any work existed. Keep it open;
+			// startup/resume re-runs the decomposition.
+			if hasGoal, gerr := t.Store.HasAnyGoal(); gerr == nil && !hasGoal {
+				return
+			}
 			t.drainTriggers() // discard accumulated done/finding triggers to avoid unbounded growth in long goalless sessions
 			if active, err := t.Store.HasActiveIntent(); err == nil && !active {
 				// Frontier drained and no running or paused intents → settle. The completion
