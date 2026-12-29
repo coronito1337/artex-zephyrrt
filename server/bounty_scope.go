@@ -236,8 +236,10 @@ func (s *Server) bountyListTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	projects := make(map[int64]bool, len(programs))
+	programRefs := make([]map[string]any, 0, len(programs))
 	for _, p := range programs {
 		projects[p.ProjectID] = true
+		programRefs = append(programRefs, map[string]any{"id": p.ID, "project_id": p.ProjectID, "handle": p.Handle})
 	}
 	metrics, err := s.m.pg.TaskListMetricsAll()
 	if err != nil {
@@ -254,7 +256,7 @@ func (s *Server) bountyListTasks(w http.ResponseWriter, r *http.Request) {
 		s.applyTaskMetrics(&dto, t, metrics[t.ExpID])
 		tasks = append(tasks, dto)
 	}
-	writeJSON(w, 200, map[string]any{"tasks": tasks})
+	writeJSON(w, 200, map[string]any{"tasks": tasks, "programs": programRefs})
 }
 
 func (s *Server) bountyListRuns(w http.ResponseWriter, r *http.Request) {

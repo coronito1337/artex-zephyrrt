@@ -8,17 +8,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { AgentProfileSelect } from "@/components/agent-profile-select";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
+import { DeleteBountyRunDialog } from "@/components/delete-bounty-run-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -37,7 +27,6 @@ import type {
   BountyScopeEntry,
   BountyScopeVersion,
 } from "@/lib/bounty-types";
-import type { DeleteTaskOptions } from "@/lib/types";
 
 import { bountyApi, bountyErr, fmtBountyTime, fmtUSD } from "../_components/bounty-api";
 import { Field, platformLabel, Severity } from "../_components/bounty-bits";
@@ -96,129 +85,6 @@ function EntryList({ entries }: { entries: BountyScopeEntry[] }) {
         </tbody>
       </table>
     </div>
-  );
-}
-
-const emptyRunDeleteOptions = (): DeleteTaskOptions => ({
-  delete_assets: false,
-  delete_traffic: false,
-  delete_files: false,
-  delete_findings: false,
-  delete_llm_records: false,
-});
-
-// DeleteRunDialog removes one Bounty run (a normal task in the program's hidden
-// project) through the program-scoped endpoint. Cleanup is opt-in: findings and
-// their reports survive unless the operator explicitly deletes them.
-function DeleteRunDialog({ programID, run, onDeleted }: { programID: number; run: TaskRow; onDeleted: () => void }) {
-  const [open, setOpen] = React.useState(false);
-  const [deleting, setDeleting] = React.useState(false);
-  const [options, setOptions] = React.useState<DeleteTaskOptions>(emptyRunDeleteOptions);
-  const prefix = `bounty-run-delete-${run.id}`;
-  const runLabel = run.name ? run.name : run.id;
-
-  const setOption = (key: keyof DeleteTaskOptions, checked: boolean) =>
-    setOptions((current) => ({ ...current, [key]: checked }));
-
-  const handleOpenChange = (next: boolean) => {
-    if (deleting) return;
-    setOpen(next);
-    if (next) setOptions(emptyRunDeleteOptions());
-  };
-
-  const remove = async () => {
-    setDeleting(true);
-    try {
-      const result = await bountyApi<{ cleanup_warning?: string }>(
-        `/bounty/programs/${programID}/runs/${encodeURIComponent(run.id)}`,
-        { method: "DELETE", body: JSON.stringify(options) },
-      );
-      if (result.cleanup_warning) {
-        toast.warning(`Run deleted; some external cleanup did not finish: ${result.cleanup_warning}`);
-      } else {
-        toast.success("Run deleted");
-      }
-      setOpen(false);
-      onDeleted();
-    } catch (e) {
-      toast.error(bountyErr(e));
-    } finally {
-      setDeleting(false);
-    }
-  };
-
-  return (
-    <AlertDialog open={open} onOpenChange={handleOpenChange}>
-      <AlertDialogTrigger asChild>
-        <Button size="sm" variant="ghost" className="text-destructive">
-          Delete
-        </Button>
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete run "{runLabel}"?</AlertDialogTitle>
-          <AlertDialogDescription>
-            The run's task, execution records and exploration graph are permanently deleted. Choose any related data to
-            remove as well; anything left unticked is kept.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <div className="flex flex-col gap-2 text-sm">
-          <label htmlFor={`${prefix}-findings`} className="flex items-center gap-2">
-            <Checkbox
-              id={`${prefix}-findings`}
-              checked={options.delete_findings}
-              onCheckedChange={(checked) => setOption("delete_findings", checked === true)}
-            />
-            <span>Findings from this run (also deletes their bounty reports)</span>
-          </label>
-          <label htmlFor={`${prefix}-traffic`} className="flex items-center gap-2">
-            <Checkbox
-              id={`${prefix}-traffic`}
-              checked={options.delete_traffic}
-              onCheckedChange={(checked) => setOption("delete_traffic", checked === true)}
-            />
-            <span>Captured traffic</span>
-          </label>
-          <label htmlFor={`${prefix}-files`} className="flex items-center gap-2">
-            <Checkbox
-              id={`${prefix}-files`}
-              checked={options.delete_files}
-              onCheckedChange={(checked) => setOption("delete_files", checked === true)}
-            />
-            <span>Run workspace files</span>
-          </label>
-          <label htmlFor={`${prefix}-assets`} className="flex items-center gap-2">
-            <Checkbox
-              id={`${prefix}-assets`}
-              checked={options.delete_assets}
-              onCheckedChange={(checked) => setOption("delete_assets", checked === true)}
-            />
-            <span>Assets not used by any other task</span>
-          </label>
-          <label htmlFor={`${prefix}-records`} className="flex items-center gap-2">
-            <Checkbox
-              id={`${prefix}-records`}
-              checked={options.delete_llm_records}
-              onCheckedChange={(checked) => setOption("delete_llm_records", checked === true)}
-            />
-            <span>LLM request records</span>
-          </label>
-        </div>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            disabled={deleting}
-            onClick={(event) => {
-              event.preventDefault();
-              void remove();
-            }}
-          >
-            {deleting ? "Deleting…" : "Delete run"}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }
 
@@ -1016,7 +882,16 @@ export default function BountyProgramPage() {
                         />
                       </label>
                       <span className="text-muted-foreground">{fmtBountyTime(t.created_at)}</span>
-                      <DeleteRunDialog programID={id} run={t} onDeleted={() => void loadAll()} />
+                      <DeleteBountyRunDialog
+                        runLabel={t.name ? t.name : t.id}
+                        onDelete={(options) =>
+                          bountyApi(`/bounty/programs/${id}/runs/${encodeURIComponent(t.id)}`, {
+                            method: "DELETE",
+                            body: JSON.stringify(options),
+                          })
+                        }
+                        onDeleted={() => void loadAll()}
+                      />
                     </div>
                   </div>
                 ))

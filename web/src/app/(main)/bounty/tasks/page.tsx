@@ -6,6 +6,7 @@ import Link from "next/link";
 
 import { toast } from "sonner";
 
+import { DeleteBountyRunDialog } from "@/components/delete-bounty-run-dialog";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,14 +35,19 @@ function tokenCount(task: Task) {
 
 export default function BountyTasksPage() {
   const [tasks, setTasks] = React.useState<Task[]>([]);
+  const [programs, setPrograms] = React.useState<Array<{ id: number; project_id: number }>>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState("");
 
   const load = React.useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
     try {
-      const r = await bountyApi<{ tasks?: Task[] }>("/bounty/tasks");
+      const r = await bountyApi<{
+        tasks?: Task[];
+        programs?: Array<{ id: number; project_id: number }>;
+      }>("/bounty/tasks");
       setTasks(r.tasks ?? []);
+      setPrograms(r.programs ?? []);
       setError("");
     } catch (e) {
       const msg = bountyErr(e);
@@ -127,12 +133,15 @@ export default function BountyTasksPage() {
                   <TableHead className="text-end">Findings</TableHead>
                   <TableHead className="text-end">Tokens</TableHead>
                   <TableHead>Created</TableHead>
+                  <TableHead className="w-20" />
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {tasks.map((task) => {
                   const count = findingCount(task);
                   const high = highCount(task);
+                  const program = programs.find((p) => p.project_id === task.project_id);
+                  const runLabel = task.name ? task.name : task.description ? task.description : task.id;
                   return (
                     <TableRow key={task.id}>
                       <TableCell className="max-w-md">
@@ -160,6 +169,20 @@ export default function BountyTasksPage() {
                       <TableCell className="text-end tabular-nums">{formatTokens(tokenCount(task))}</TableCell>
                       <TableCell className="whitespace-nowrap text-muted-foreground text-xs">
                         {fmtBountyTime(task.created_at)}
+                      </TableCell>
+                      <TableCell className="text-end">
+                        {program ? (
+                          <DeleteBountyRunDialog
+                            runLabel={runLabel}
+                            onDelete={(options) =>
+                              bountyApi(`/bounty/programs/${program.id}/runs/${encodeURIComponent(task.id)}`, {
+                                method: "DELETE",
+                                body: JSON.stringify(options),
+                              })
+                            }
+                            onDeleted={() => void load(true)}
+                          />
+                        ) : null}
                       </TableCell>
                     </TableRow>
                   );
