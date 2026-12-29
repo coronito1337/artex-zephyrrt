@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"strconv"
@@ -390,6 +391,55 @@ func (s *Server) bountyCreateRun(w http.ResponseWriter, r *http.Request) {
 	}
 	s.launchTask(t, desc+"\n\nGoal: "+req.Goal, seed, false)
 	writeJSON(w, 201, map[string]any{"task": taskDTO(t, s.resolvedTaskStatus(t))})
+}
+
+// bountyDeleteRun deletes one run of a program. A run is a normal task in the
+// program's hidden project, so the shared task-deletion path (runtime drain,
+// sandbox release, cascade) is reused; the program ownership + project check
+// here is what makes the run id safe to pass to it. Findings and reports are
+// kept unless the caller asks for them, because deleting a finding cascades its
+// bounty report.
+func (s *Server) bountyDeleteRun(w http.ResponseWriter, r *http.Request) {
+	userID, ok := bountyUserID(r)
+	if !ok {
+		writeErr(w, 401, "not signed in")
+		return
+	}
+	programID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || programID <= 0 {
+		writeErr(w, 400, "bad program id")
+		return
+	}
+	p, err := s.bountyProgramForUser(r.Context(), programID, userID)
+	if err != nil {
+		writePGErr(w, err, "program not found")
+		return
+	}
+	taskID, ok := canonicalTaskID(r.PathValue("taskID"))
+	if !ok {
+		writeErr(w, 400, "invalid run id")
+		return
+	}
+	numericID, err := strconv.ParseInt(taskID, 10, 64)
+	if err != nil {
+		writeErr(w, 400, "invalid run id")
+		return
+	}
+	t, err := s.m.pg.GetTask(numericID)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if t == nil || t.ProjectID != p.ProjectID {
+		writeErr(w, 404, "run not found")
+		return
+	}
+	var opts DeleteTaskOptions
+	if err := decode(w, r, &opts); err != nil && err != io.EOF {
+		writeErr(w, 400, "invalid JSON: "+err.Error())
+		return
+	}
+	s.deleteTaskWithOptions(w, r, taskID, opts)
 }
 
 func (s *Server) bountyListFindings(w http.ResponseWriter, r *http.Request) {

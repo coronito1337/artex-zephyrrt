@@ -252,6 +252,13 @@ func (s *Server) pgDeleteTask(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "invalid JSON: "+err.Error())
 		return
 	}
+	s.deleteTaskWithOptions(w, r, id, opts)
+}
+
+// deleteTaskWithOptions is the shared operator deletion path of the task API
+// and the Bounty run API. The caller has already resolved and authorized the
+// task id; this writes the response and owns the delete barrier.
+func (s *Server) deleteTaskWithOptions(w http.ResponseWriter, r *http.Request, id string, opts DeleteTaskOptions) {
 	if !s.beginTaskDelete(id) {
 		writeErr(w, http.StatusConflict, "task is being deleted")
 		return

@@ -21,6 +21,7 @@ func (s *Server) registerBountyRoutes(mux *apiMux) {
 	s.handle(mux, "POST /api/bounty/programs/{id}/scope/manual", perm.Authenticated, s.bountyAddManualScope)
 	s.handle(mux, "GET /api/bounty/programs/{id}/runs", perm.Authenticated, s.bountyListRuns)
 	s.handle(mux, "POST /api/bounty/programs/{id}/runs", perm.Authenticated, s.bountyCreateRun)
+	s.handle(mux, "DELETE /api/bounty/programs/{id}/runs/{taskID}", perm.Authenticated, s.bountyDeleteRun)
 	s.handle(mux, "GET /api/bounty/programs/{id}/findings", perm.Authenticated, s.bountyListFindings)
 	s.handle(mux, "GET /api/bounty/programs/{id}/reports", perm.Authenticated, s.bountyListReports)
 	s.handle(mux, "POST /api/bounty/programs/{id}/reports", perm.Authenticated, s.bountyCreateReport)
