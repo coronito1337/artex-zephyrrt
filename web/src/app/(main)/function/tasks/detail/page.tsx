@@ -249,10 +249,39 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
   );
 }
 
+// safeBountyBack turns the task detail `from` parameter into a known Bounty
+// return path. Anything else is ignored, so a hand-written link cannot turn the
+// back arrow into an open redirect.
+function safeBountyBack(raw: string | null): string | null {
+  if (!raw) return null;
+  if (raw === "/bounty/tasks") return raw;
+  if (!raw.startsWith("/bounty/program?")) return null;
+  let params: URLSearchParams;
+  try {
+    params = new URLSearchParams(raw.slice(raw.indexOf("?") + 1));
+  } catch {
+    return null;
+  }
+  const programID = Number(params.get("id"));
+  if (!Number.isInteger(programID) || programID <= 0) return null;
+  return `/bounty/program?id=${programID}`;
+}
+
 function TaskDetailInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const id = searchParams.get("id") ?? "";
+  // Bounty pages pass their own list as `from` so opening a run and pressing the
+  // header arrow returns there instead of the pentest task list. Only canonical
+  // internal Bounty paths are accepted, so the parameter cannot redirect away
+  // from the console.
+  const backHref = safeBountyBack(searchParams.get("from")) ?? "/function/tasks";
+  let backLabel = t("Back to task list");
+  if (backHref.startsWith("/bounty/program")) {
+    backLabel = t("Back to program");
+  } else if (backHref === "/bounty/tasks") {
+    backLabel = t("Back to bounty tasks");
+  }
   const [state, dispatch] = React.useReducer(taskDetailReducer, initialTaskDetailState);
   const { task, paused, loaded } = state.detail;
   const [tab, setTab] = useQueryState(
@@ -378,7 +407,7 @@ function TaskDetailInner() {
     try {
       await api.archiveTask(task.id);
       toast.success(t("Task queued for archiving"));
-      router.push("/function/tasks");
+      router.push(backHref);
     } catch (error) {
       toast.error(t("Archive failed: {error}", { error: (error as Error).message }));
       dispatch({ type: "request/finished", key: "archive" });
@@ -393,8 +422,8 @@ function TaskDetailInner() {
         </p>
         {loaded && (
           <Button asChild variant="outline">
-            <Link href="/function/tasks">
-              <ArrowLeftIcon /> {t("Back to task list")}
+            <Link href={backHref}>
+              <ArrowLeftIcon /> {backLabel}
             </Link>
           </Button>
         )}
@@ -464,7 +493,7 @@ function TaskDetailInner() {
         <div className="flex items-center gap-2">
           <SidebarTrigger className="-ms-1" />
           <Button asChild variant="ghost" size="icon" className="size-7">
-            <Link href="/function/tasks">
+            <Link href={backHref} aria-label={backLabel} title={backLabel}>
               <ArrowLeftIcon />
             </Link>
           </Button>

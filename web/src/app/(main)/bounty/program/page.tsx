@@ -859,7 +859,9 @@ export default function BountyProgramPage() {
                     <div>
                       <Link
                         className="font-medium hover:underline"
-                        href={`/function/tasks/detail?id=${encodeURIComponent(t.id)}`}
+                        href={`/function/tasks/detail?id=${encodeURIComponent(t.id)}&from=${encodeURIComponent(
+                          `/bounty/program?id=${id}`,
+                        )}`}
                       >
                         {t.name || t.id}
                       </Link>

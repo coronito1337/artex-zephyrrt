@@ -147,7 +147,9 @@ export default function BountyTasksPage() {
                       <TableCell className="max-w-md">
                         <Link
                           prefetch={false}
-                          href={`/function/tasks/detail?id=${encodeURIComponent(task.id)}`}
+                          href={`/function/tasks/detail?id=${encodeURIComponent(task.id)}&from=${encodeURIComponent(
+                            "/bounty/tasks",
+                          )}`}
                           className="font-medium hover:underline"
                         >
                           {task.name || task.description || task.id}
