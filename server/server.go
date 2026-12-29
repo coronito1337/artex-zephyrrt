@@ -1483,6 +1483,8 @@ func (s *Server) apiRoutes() *apiMux {
 	s.handle(mux, "GET /api/llm/pool", perm.Authenticated, s.pgLLMPoolStatus)
 	s.handle(mux, "POST /api/llm/pool/reset", perm.Authenticated, s.pgLLMPoolReset)
 	s.handle(mux, "POST /api/llm/models", perm.Authenticated, s.pgListModels)
+	s.handle(mux, "POST /api/llm/ollama/session", perm.Authenticated, s.ollamaSession)
+	s.handle(mux, "POST /api/llm/ollama/signout", perm.Authenticated, s.ollamaSignout)
 	s.handle(mux, "GET /api/llm/copilot/oauth", perm.Authenticated, s.pgCopilotOAuthSettings)
 	s.handle(mux, "POST /api/llm/copilot/oauth", perm.Authenticated, s.pgSaveCopilotOAuthSettings)
 	s.handle(mux, "POST /api/llm/copilot/device", perm.Authenticated, s.pgStartCopilotDevice)

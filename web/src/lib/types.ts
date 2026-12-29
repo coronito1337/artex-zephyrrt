@@ -1537,6 +1537,20 @@ export interface LLMModelLimits {
   max_output_tokens?: number;
 }
 
+export interface OllamaUser {
+  name?: string;
+  email?: string;
+  plan?: string;
+}
+
+export interface OllamaSession {
+  ok: boolean;
+  signed_in?: boolean;
+  user?: OllamaUser;
+  signin_url?: string;
+  error?: string;
+}
+
 export interface LLMProfile {
   id: string;
   name: string;

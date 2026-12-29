@@ -90,6 +90,7 @@ import type {
   NotificationDelivery,
   NotificationFilter,
   NotificationMeta,
+  OllamaSession,
   OOBProbe,
   OOBShellSession,
   ProjectSummary,
@@ -1559,6 +1560,15 @@ export const api = {
       copilot_login_id,
       model,
     }),
+
+  // ---- Local Ollama account (ollama signin) ----
+  // The local server owns the credential; ARTEX only asks who is signed in and,
+  // when signed out, gets the authorization URL that adds this server's key to
+  // the account. Poll ollamaSession until signed_in becomes true.
+  ollamaSession: (base_url: string, proxy = "", profile_id?: number) =>
+    post<OllamaSession>("/llm/ollama/session", { base_url, proxy, profile_id }),
+  ollamaSignout: (base_url: string, proxy = "", profile_id?: number) =>
+    post<{ ok: boolean; error?: string }>("/llm/ollama/signout", { base_url, proxy, profile_id }),
 
   // ---- GitHub Copilot sign-in (OAuth device flow) ----
   // The GitHub token never reaches the browser: the flow returns a one-time

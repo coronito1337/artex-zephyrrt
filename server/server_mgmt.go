@@ -3169,6 +3169,30 @@ func ollamaListURLs(raw string) (tagsURL, modelsURL string) {
 	return tags.String(), models.String()
 }
 
+// ollamaAPIBaseURL strips any Ollama endpoint suffix and returns the server root
+// (for example http://host.docker.internal:11434). The local account endpoints
+// live at /api/me and /api/signout on that root.
+func ollamaAPIBaseURL(raw string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "", fmt.Errorf("invalid Ollama base URL")
+	}
+	u.RawQuery = ""
+	u.Fragment = ""
+	p := strings.TrimRight(u.Path, "/")
+	for _, suffix := range []string{"/v1/chat/completions", "/chat/completions", "/api/chat"} {
+		p = strings.TrimSuffix(p, suffix)
+	}
+	if strings.HasSuffix(p, "/v1") {
+		p = strings.TrimSuffix(p, "/v1")
+	}
+	if strings.HasSuffix(p, "/api") {
+		p = strings.TrimSuffix(p, "/api")
+	}
+	u.Path = strings.TrimRight(p, "/")
+	return u.String(), nil
+}
+
 // ollamaCloudHost reports whether a base URL points at the hosted Ollama Cloud.
 func ollamaCloudHost(raw string) bool {
 	u, err := url.Parse(strings.TrimSpace(raw))
@@ -3616,6 +3640,177 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 		lastErr = "no model list received"
 	}
 	writeJSON(w, 200, map[string]any{"ok": false, "error": lastErr})
+}
+
+// --- local Ollama account (sign-in) ---
+
+// ollamaAuthRequest is the shared input for the local Ollama account endpoints.
+type ollamaAuthRequest struct {
+	BaseURL   string `json:"base_url"`
+	Proxy     string `json:"proxy"`
+	ProfileID *int64 `json:"profile_id"`
+}
+
+// ollamaAuthClient resolves the local Ollama root and validates it with the same
+// SSRF guard as the model list. It returns ok=false after writing an error body.
+// The caller must close the returned transport.
+func (s *Server) ollamaAuthClient(w http.ResponseWriter, r *http.Request, req *ollamaAuthRequest, action string) (string, *http.Client, *http.Transport, bool) {
+	baseURL := strings.TrimSpace(req.BaseURL)
+	proxy := strings.TrimSpace(req.Proxy)
+	var stored *db.LLMProfile
+	if req.ProfileID != nil {
+		stored, _ = s.m.pg.ProfileByID(*req.ProfileID)
+	}
+	if baseURL == "" && stored != nil {
+		baseURL = stored.BaseURL
+		if proxy == "" {
+			proxy = stored.Proxy
+		}
+	}
+	if baseURL == "" {
+		baseURL = agent.DefaultOllamaBaseURL
+	}
+	if ollamaCloudHost(baseURL) {
+		writeJSON(w, 200, map[string]any{
+			"ok":    false,
+			"error": "Ollama Cloud uses an API key; the sign-in flow is for a local Ollama server",
+		})
+		return "", nil, nil, false
+	}
+	if isMaskedSecret(proxy) {
+		proxy = ""
+		if stored != nil {
+			proxy = stored.Proxy
+		}
+	}
+	root, err := ollamaAPIBaseURL(baseURL)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
+		return "", nil, nil, false
+	}
+	guard := newModelURLGuard(s)
+	if strings.TrimSpace(baseURL) == agent.DefaultOllamaBaseURL {
+		guard.allowDefaultOllama()
+	}
+	var proxyURL *url.URL
+	if proxy != "" {
+		proxyURL, err = guard.validateURL(r.Context(), proxy, "proxy")
+		if err != nil {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
+			return "", nil, nil, false
+		}
+	}
+	if _, err := guard.validateURL(r.Context(), root+action, "endpoint"); err != nil {
+		writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
+		return "", nil, nil, false
+	}
+	transport := s.modelTransport(guard, proxyURL)
+	client := &http.Client{
+		Transport:     transport,
+		Timeout:       20 * time.Second,
+		CheckRedirect: sameOriginModelRedirects{guard: guard}.CheckRedirect,
+	}
+	return root, client, transport, true
+}
+
+// ollamaSession asks the local Ollama server whether it is signed in to
+// ollama.com. A signed-out server returns the authorization URL that adds this
+// server's public key to the account; the browser opens it and the caller polls
+// this endpoint until /api/me succeeds.
+func (s *Server) ollamaSession(w http.ResponseWriter, r *http.Request) {
+	var req ollamaAuthRequest
+	if err := decode(w, r, &req); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	root, client, transport, ok := s.ollamaAuthClient(w, r, &req, "/api/me")
+	if !ok {
+		return
+	}
+	defer transport.CloseIdleConnections()
+	httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, root+"/api/me", nil)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"ok": false, "error": "failed to build the Ollama sign-in request"})
+		return
+	}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"ok": false, "error": "Ollama server unreachable: " + err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	switch resp.StatusCode {
+	case http.StatusOK:
+		var user struct {
+			Name  string `json:"name"`
+			Email string `json:"email"`
+			Plan  string `json:"plan"`
+		}
+		if err := json.Unmarshal(body, &user); err != nil {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": "invalid Ollama account response"})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "signed_in": true, "user": user})
+	case http.StatusUnauthorized:
+		var authErr struct {
+			Error     string `json:"error"`
+			SigninURL string `json:"signin_url"`
+		}
+		if err := json.Unmarshal(body, &authErr); err != nil || strings.TrimSpace(authErr.SigninURL) == "" {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": "Ollama is not signed in and did not return a sign-in URL"})
+			return
+		}
+		// The server is expected to return its own ollama.com/connect URL. Never
+		// hand an arbitrary scheme or host to the browser's window.open/href.
+		signin := strings.TrimSpace(authErr.SigninURL)
+		u, err := url.Parse(signin)
+		if err != nil || u.Scheme != "https" || u.Hostname() != "ollama.com" {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": "Ollama returned an unexpected sign-in URL"})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "signed_in": false, "signin_url": signin})
+	case http.StatusNotFound:
+		writeJSON(w, 200, map[string]any{
+			"ok":    false,
+			"error": "this Ollama server does not expose /api/me; update Ollama or run ollama signin on the server",
+		})
+	default:
+		writeJSON(w, 200, map[string]any{"ok": false, "error": fmt.Sprintf("Ollama sign-in check failed (HTTP %d)", resp.StatusCode)})
+	}
+}
+
+// ollamaSignout removes this Ollama server's public key from the account.
+func (s *Server) ollamaSignout(w http.ResponseWriter, r *http.Request) {
+	var req ollamaAuthRequest
+	if err := decode(w, r, &req); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	root, client, transport, ok := s.ollamaAuthClient(w, r, &req, "/api/signout")
+	if !ok {
+		return
+	}
+	defer transport.CloseIdleConnections()
+	httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, root+"/api/signout", nil)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"ok": false, "error": "failed to build the Ollama sign-out request"})
+		return
+	}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"ok": false, "error": "Ollama server unreachable: " + err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+		writeJSON(w, 200, map[string]any{"ok": true})
+	case http.StatusUnauthorized:
+		writeJSON(w, 200, map[string]any{"ok": false, "error": "this Ollama server is not signed in"})
+	default:
+		writeJSON(w, 200, map[string]any{"ok": false, "error": fmt.Sprintf("Ollama sign-out failed (HTTP %d)", resp.StatusCode)})
+	}
 }
 
 // --- prompt template helpers (Go text/template + catalog whitelist) ---

@@ -948,12 +948,16 @@ gh attestation verify <zip> --repo BaaRai/ARTEX   # built by the upstream releas
 **Local server** (`http://127.0.0.1:11434/v1`, keyless), **Docker host / signed-in Ollama**
 (`http://host.docker.internal:11434/v1` for community/cloud models after `ollama signin`),
 **Ollama Cloud** (`https://ollama.com/v1`, with an Ollama API key), and **Custom URL**.
-Cloud model discovery reads both `/api/tags` and `/v1/models`; community models published under a
-user namespace are supplemented from the public Ollama library for the configured model's
-namespace. Direct Ollama Cloud may still return 404 for those community IDs; to run them, use a
-signed-in local Ollama server (`ollama signin`, pull the model) and point the profile at
-`http://host.docker.internal:11434/v1`, with `host.docker.internal:11434` in
-`ARTEX_LLM_PRIVATE_ENDPOINTS`. Optional:
+For a local or Docker-host connection the sheet also shows **Ollama account → Sign in to Ollama**:
+ARTEX asks the local server's `/api/me` who is signed in and, when signed out, opens the
+`ollama.com/connect` authorization URL and polls until the server reports the account. The
+server must expose `/api/me` (recent Ollama), and its exact `host:port` must be listed in
+`ARTEX_LLM_PRIVATE_ENDPOINTS`. Cloud model discovery reads both `/api/tags` and `/v1/models`;
+community models published under a user namespace are supplemented from the public Ollama
+library for the configured model's namespace. Direct Ollama Cloud may still return 404 for
+those community IDs; to run them, use a signed-in local Ollama server (`ollama signin`, pull
+the model) and point the profile at `http://host.docker.internal:11434/v1`, with
+`host.docker.internal:11434` in `ARTEX_LLM_PRIVATE_ENDPOINTS`. Optional:
 `ARTEX_LLM_PROVIDER` (`anthropic | openai | openai-responses | ollama | bedrock-gateway | copilot`), `ARTEX_LLM_MODEL`,
 `ARTEX_LLM_BASE_URL`, `ARTEX_LLM_PROXY`. The model list and the connection test only reach public addresses; to test a local server, add its exact `host:port` to `ARTEX_LLM_PRIVATE_ENDPOINTS` (comma-separated, for example `host.docker.internal:11434`). On a self-hosted model, see [docs/local-models.md](docs/local-models.md) for the four settings that decide whether a task can finish by proof.
 

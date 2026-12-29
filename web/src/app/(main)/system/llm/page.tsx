@@ -41,7 +41,7 @@ import {
 import { POLL, refreshQueries } from "@/lib/query/client";
 import { queryKeys } from "@/lib/query/keys";
 import { useReadState } from "@/lib/query/use-fresh-read";
-import type { LLMPoolMember, LLMPoolStatus, LLMProfile } from "@/lib/types";
+import type { LLMPoolMember, LLMPoolStatus, LLMProfile, OllamaUser } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import { CachePolicyPreview } from "./_components/cache-policy-preview";
@@ -632,6 +632,186 @@ function CopilotSignIn({
           )}
         </p>
       )}
+      {error && <p className="text-destructive text-xs">{error}</p>}
+    </div>
+  );
+}
+
+// Local Ollama sign-in. The local server owns the ollama.com credential; ARTEX
+// asks /api/me who is signed in. When signed out, the server returns a
+// https://ollama.com/connect?... URL that authorizes this server's public key.
+// The browser opens that URL and this panel polls until the server reports the
+// account. This is what makes community/cloud models usable through a local
+// Ollama without passing an API key to ARTEX.
+function OllamaSignIn({ baseUrl, proxy, profileId }: { baseUrl: string; proxy: string; profileId?: number }) {
+  const [user, setUser] = React.useState<OllamaUser | null>(null);
+  const [signinUrl, setSigninUrl] = React.useState("");
+  const [pending, setPending] = React.useState(false);
+  const [waiting, setWaiting] = React.useState(false);
+  const [error, setError] = React.useState("");
+
+  // A saved profile that is already signed in should show the account without
+  // requiring a click. Failures stay silent here; "Sign in" reports them.
+  React.useEffect(() => {
+    if (!baseUrl.trim()) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const r = await api.ollamaSession(baseUrl, proxy, profileId);
+        if (cancelled || !r.ok) return;
+        if (r.signed_in) {
+          setUser(r.user ?? {});
+          setSigninUrl("");
+          return;
+        }
+        setSigninUrl(r.signin_url ?? "");
+      } catch {
+        // The server may not be running yet; the button below surfaces it.
+      }
+    }, 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [baseUrl, proxy, profileId]);
+
+  React.useEffect(() => {
+    if (!waiting) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      try {
+        const r = await api.ollamaSession(baseUrl, proxy, profileId);
+        if (cancelled) return;
+        if (r.ok && r.signed_in) {
+          setUser(r.user ?? {});
+          setSigninUrl("");
+          setWaiting(false);
+          setError("");
+          return;
+        }
+        if (!r.ok) {
+          setError(r.error || t("Could not check the Ollama sign-in."));
+          setWaiting(false);
+          return;
+        }
+      } catch (e) {
+        if (!cancelled) {
+          setError(t("Could not check the Ollama sign-in: {error}", { error: (e as Error).message }));
+          setWaiting(false);
+        }
+        return;
+      }
+      if (!cancelled) timer = setTimeout(tick, 2000);
+    };
+    timer = setTimeout(tick, 1500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [waiting, baseUrl, proxy, profileId]);
+
+  async function start() {
+    setPending(true);
+    setError("");
+    try {
+      let url = signinUrl;
+      if (!url) {
+        const r = await api.ollamaSession(baseUrl, proxy, profileId);
+        if (!r.ok) {
+          setError(r.error || t("Could not reach the Ollama server."));
+          return;
+        }
+        if (r.signed_in) {
+          setUser(r.user ?? {});
+          setSigninUrl("");
+          return;
+        }
+        url = r.signin_url || "";
+        setSigninUrl(url);
+      }
+      if (!url) {
+        setError(t("Ollama did not return a sign-in URL. Check that the server is up to date."));
+        return;
+      }
+      if (!url.startsWith("https://ollama.com/")) {
+        setError(t("Ollama returned an unexpected sign-in URL."));
+        return;
+      }
+      window.open(url, "_blank", "noopener,noreferrer");
+      setWaiting(true);
+    } catch (e) {
+      setError(t("Could not start the Ollama sign-in: {error}", { error: (e as Error).message }));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function signOut() {
+    setPending(true);
+    setError("");
+    try {
+      const r = await api.ollamaSignout(baseUrl, proxy, profileId);
+      if (!r.ok) {
+        setError(r.error || t("Could not sign out of Ollama."));
+        return;
+      }
+      setUser(null);
+      setSigninUrl("");
+      setWaiting(false);
+    } catch (e) {
+      setError(t("Could not sign out of Ollama: {error}", { error: (e as Error).message }));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="grid gap-3 rounded-lg border bg-muted/30 p-3">
+      <div className="grid gap-0.5">
+        <p className="font-medium text-sm">{t("Ollama account")}</p>
+        <p className="text-muted-foreground text-xs">
+          {t(
+            "Sign in to the local Ollama server to use cloud and community models without an API key. The credential stays on the Ollama server; ARTEX only asks who is signed in.",
+          )}
+        </p>
+      </div>
+
+      {user ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="secondary">
+            {t("Signed in as {name}", { name: user.name || user.email || t("Ollama account") })}
+          </Badge>
+          {user.plan && <span className="text-muted-foreground text-xs">{t("Plan: {plan}", { plan: user.plan })}</span>}
+          <Button type="button" variant="ghost" size="sm" onClick={signOut} disabled={pending}>
+            {t("Sign out")}
+          </Button>
+        </div>
+      ) : waiting ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild variant="outline" size="sm">
+            <a href={signinUrl} target="_blank" rel="noreferrer">
+              {t("Open sign-in page")}
+            </a>
+          </Button>
+          <span className="flex items-center gap-1 text-muted-foreground text-xs">
+            <Loader2Icon className="size-3 animate-spin" />
+            {t("Waiting for authorization…")}
+          </span>
+          <Button type="button" variant="link" size="xs" className="h-auto p-0" onClick={() => setWaiting(false)}>
+            {t("Cancel")}
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={start} disabled={pending}>
+            {pending ? <Loader2Icon className="animate-spin" /> : <LogInIcon />}
+            {t("Sign in to Ollama")}
+          </Button>
+          <span className="text-muted-foreground text-xs">{t("Opens ollama.com to authorize this server.")}</span>
+        </div>
+      )}
+
       {error && <p className="text-destructive text-xs">{error}</p>}
     </div>
   );
@@ -1720,6 +1900,10 @@ function ProfileSheet({
               data-lpignore="true"
             />
           </div>
+
+          {format === "ollama" && !ollamaCloud && (
+            <OllamaSignIn baseUrl={baseUrl} proxy={proxy} profileId={profile?.id ? Number(profile.id) : undefined} />
+          )}
 
           {format === "copilot" && (
             <CopilotSignIn
