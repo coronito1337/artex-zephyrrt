@@ -239,7 +239,7 @@ export function ReverseShellTab({ taskId }: { taskId: string }) {
             ? t(
                 "The probe is bound to this task, so a callback carrying the sentinel or SNI is attributed to it with no claim step.",
               )
-            : t("This is a custom external endpoint; ARTEX does not track sessions on a listener it does not host.")}
+            : t("This is a custom external endpoint; ZephyrRT does not track sessions on a listener it does not host.")}
         </p>
       </div>
 
@@ -254,7 +254,7 @@ export function ReverseShellTab({ taskId }: { taskId: string }) {
             ? t(
                 "No session has connected through this task's probe yet. The console becomes attachable when the stager checks in.",
               )
-            : t("Sessions on a custom external endpoint are managed outside ARTEX.")}
+            : t("Sessions on a custom external endpoint are managed outside ZephyrRT.")}
         </p>
       ) : (
         <>

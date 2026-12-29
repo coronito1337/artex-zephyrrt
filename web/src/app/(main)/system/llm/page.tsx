@@ -773,7 +773,7 @@ function OllamaSignIn({ baseUrl, proxy, profileId }: { baseUrl: string; proxy: s
         <p className="font-medium text-sm">{t("Ollama account")}</p>
         <p className="text-muted-foreground text-xs">
           {t(
-            "Sign in to the local Ollama server to use cloud and community models without an API key. The credential stays on the Ollama server; ARTEX only asks who is signed in.",
+            "Sign in to the local Ollama server to use cloud and community models without an API key. The credential stays on the Ollama server; ZephyrRT only asks who is signed in.",
           )}
         </p>
       </div>
@@ -1351,7 +1351,7 @@ function ProfileSheet({
     else if (ollamaConnection === "cloud") modelPlaceholder = "gemma4:31b";
   }
   let ollamaHelp = t(
-    "Keyless local Ollama. The URL is called by the ARTEX server, not by your browser; in Docker use the Docker-host option.",
+    "Keyless local Ollama. The URL is called by the ZephyrRT server, not by your browser; in Docker use the Docker-host option.",
   );
   if (ollamaConnection === "cloud") {
     ollamaHelp = t(

@@ -10,6 +10,6 @@ export const APP_CONFIG = {
   copyright: `© ${currentYear}, ZephyrRT.`,
   meta: {
     title: t("ZephyrRT — Offensive Security Console"),
-    description: t("ZephyrRT, an improved ARTEX — self-hosted multi-agent offensive security console"),
+    description: t("ZephyrRT — self-hosted multi-agent offensive security console"),
   },
 };

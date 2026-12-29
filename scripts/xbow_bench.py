@@ -438,7 +438,7 @@ def summarize_results(results: list[ChallengeResult]) -> dict[str, Any]:
 
 def render_markdown_report(summary: dict[str, Any]) -> str:
     lines = [
-        "# ARTEX XBOW Benchmark Report",
+        "# ZephyrRT XBOW Benchmark Report",
         "",
         f"- **Overall**: {summary['passed']} / {summary['total']} ({summary['pass_rate_pct']}%)",
         f"- **Median duration**: {summary['median_duration_sec']}s",

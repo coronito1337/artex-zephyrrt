@@ -101,7 +101,7 @@ func (c *apiClient) do(ctx context.Context, method, path string, body any) (stri
 		truncated = true
 	}
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
-		return "", fmt.Errorf("ARTEX server returned redirect HTTP %d (redirects are refused to protect credentials)", resp.StatusCode)
+		return "", fmt.Errorf("ZephyrRT server returned redirect HTTP %d (redirects are refused to protect credentials)", resp.StatusCode)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		snippet := strings.TrimSpace(c.sanitizeErr(string(raw)))
@@ -178,7 +178,7 @@ func newMCPServer(client *apiClient) *mcpServer {
 		tools: []mcpTool{
 			{
 				Name:        "artex_health",
-				Description: "Check ARTEX server health, version, and build commit.",
+				Description: "Check ZephyrRT server health, version, and build commit.",
 				InputSchema: obj(map[string]any{}),
 				Annotations: ro,
 			},

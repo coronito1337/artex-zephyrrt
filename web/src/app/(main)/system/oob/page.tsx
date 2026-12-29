@@ -466,8 +466,8 @@ export default function OOBNodesPage() {
                 />
               </Field>
               <p className="text-muted-foreground text-xs md:col-span-4">
-                A custom endpoint is used verbatim by the task&apos;s reverse-shell tool. ARTEX cannot see sessions on a
-                listener it does not host, so there is no automatic attribution or in-panel console.
+                A custom endpoint is used verbatim by the task&apos;s reverse-shell tool. ZephyrRT cannot see sessions
+                on a listener it does not host, so there is no automatic attribution or in-panel console.
               </p>
             </div>
           ) : (
