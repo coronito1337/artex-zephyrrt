@@ -579,6 +579,9 @@ CREATE TABLE IF NOT EXISTS tasks (
     active_llm_profile_id BIGINT REFERENCES llm_profiles(id) ON DELETE SET NULL,
     llm_chain_revision BIGINT NOT NULL DEFAULT 0,
     llm_rotate     BOOLEAN NOT NULL DEFAULT false,
+    -- Per-run Agent Profile snapshot {id,name,bindings}; NULL = follow the
+    -- normal agent binding precedence. Copied at task creation.
+    agent_profile  JSONB,
     company_id     BIGINT REFERENCES companies(id) ON DELETE SET NULL,
     parent_ref     TEXT,
     timeout_seconds INTEGER NOT NULL DEFAULT 0,
@@ -609,6 +612,8 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS target_gate_opt_out BOOLEAN NOT NULL 
 -- turbo. false (default) = every request waits for an operator. Also added by migration 0031.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS turbo BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS llm_rotate BOOLEAN NOT NULL DEFAULT false;
+-- Per-run Agent Profile snapshot (see migration 0067). NULL = no profile selected.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS agent_profile JSONB;
 -- Concurrency-limit hold state; backfills old databases. true=queued due to the concurrency limit, auto-starts when a slot frees up.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS queued BOOLEAN NOT NULL DEFAULT false;
 -- Asset coverage feature switch; backfills old databases. true (default)=compute/show test coverage, auto-accumulate test scope,
@@ -1149,11 +1154,42 @@ DROP TRIGGER IF EXISTS trg_agent_triggers_upd ON agent_triggers;
 CREATE TRIGGER trg_agent_triggers_upd BEFORE UPDATE ON agent_triggers
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
+-- Agent Profiles: named bundles of per-agent model choices ("local", "cloud",
+-- "cheap", ...). A row with llm_profile_id NULL means "explicitly unbound"
+-- (follow the run/task chain, else the global active profile); a missing row
+-- means the agent did not exist when the profile was saved.
+CREATE TABLE IF NOT EXISTS agent_profiles (
+    id          BIGSERIAL PRIMARY KEY,
+    name        TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL DEFAULT '',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+DROP TRIGGER IF EXISTS trg_agent_profiles_upd ON agent_profiles;
+CREATE TRIGGER trg_agent_profiles_upd BEFORE UPDATE ON agent_profiles
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE TABLE IF NOT EXISTS agent_profile_bindings (
+    profile_id     BIGINT NOT NULL REFERENCES agent_profiles(id) ON DELETE CASCADE,
+    agent_key      TEXT   NOT NULL REFERENCES agents(key) ON DELETE CASCADE,
+    llm_profile_id BIGINT REFERENCES llm_profiles(id) ON DELETE SET NULL,
+    PRIMARY KEY (profile_id, agent_key)
+);
+CREATE INDEX IF NOT EXISTS idx_agent_profile_bindings_profile
+    ON agent_profile_bindings(profile_id);
+CREATE INDEX IF NOT EXISTS idx_agent_profile_bindings_llm
+    ON agent_profile_bindings(llm_profile_id)
+    WHERE llm_profile_id IS NOT NULL;
+-- Per-module default Agent Profile ('bounty', 'pentest', ...).
+CREATE TABLE IF NOT EXISTS agent_profile_defaults (
+    module     TEXT PRIMARY KEY,
+    profile_id BIGINT NOT NULL REFERENCES agent_profiles(id) ON DELETE CASCADE,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS scheduler_state (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL DEFAULT ''
 );
-
 -- =====================================================================
 -- K. Interception rules
 -- =====================================================================

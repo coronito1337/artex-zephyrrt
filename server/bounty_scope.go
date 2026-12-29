@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -318,14 +319,16 @@ func (s *Server) bountyCreateRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name           string  `json:"name"`
-		Goal           string  `json:"goal"`
-		LLMProfileID   *int64  `json:"llm_profile_id"`
-		LLMProfileIDs  []int64 `json:"llm_profile_ids"`
-		TimeoutSeconds int     `json:"timeout_seconds"`
-		SeedFirst      *bool   `json:"seed_first_intent"`
-		PlanQuietMode  *bool   `json:"plan_quiet_mode"`
-		Turbo          *bool   `json:"turbo"`
+		Name              string  `json:"name"`
+		Goal              string  `json:"goal"`
+		LLMProfileID      *int64  `json:"llm_profile_id"`
+		LLMProfileIDs     []int64 `json:"llm_profile_ids"`
+		AgentProfileID    int64   `json:"agent_profile_id"`
+		ApplyAgentProfile bool    `json:"apply_agent_profile"`
+		TimeoutSeconds    int     `json:"timeout_seconds"`
+		SeedFirst         *bool   `json:"seed_first_intent"`
+		PlanQuietMode     *bool   `json:"plan_quiet_mode"`
+		Turbo             *bool   `json:"turbo"`
 	}
 	if err := decode(w, r, &req); err != nil {
 		writeErr(w, 400, err.Error())
@@ -342,6 +345,20 @@ func (s *Server) bountyCreateRun(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	if req.AgentProfileID < 0 {
+		writeErr(w, 400, "invalid agent_profile_id")
+		return
+	}
+	if req.AgentProfileID > 0 || req.ApplyAgentProfile {
+		if err := s.resolveAgentProfileForRun(r.Context(), req.AgentProfileID, req.ApplyAgentProfile); err != nil {
+			if errors.Is(err, db.ErrAgentProfileNotFound) {
+				writeErr(w, 404, err.Error())
+				return
+			}
+			writeErr(w, 400, err.Error())
+			return
+		}
+	}
 	desc := fmt.Sprintf("Bug bounty program %s (%s %s). Approved scope snapshot #%d. Find high-impact, in-scope, policy-compliant vulnerabilities and produce a platform-ready report draft. Do not submit.",
 		p.Name, p.Platform, p.Handle, scope.ID)
 	targetGate := true
@@ -357,7 +374,9 @@ func (s *Server) bountyCreateRun(w http.ResponseWriter, r *http.Request) {
 	projectID := p.ProjectID
 	t, err := s.m.CreateTaskWithOptions(desc, req.Goal, db.TaskCreateOptions{
 		Name: req.Name, ProjectID: &projectID, TaskMode: db.TaskModeBounty,
-		LLMProfileIDs: req.LLMProfileIDs, TimeoutSeconds: req.TimeoutSeconds,
+		LLMProfileIDs:  req.LLMProfileIDs,
+		AgentProfileID: req.AgentProfileID, ApplyAgentProfile: req.ApplyAgentProfile,
+		TimeoutSeconds:  req.TimeoutSeconds,
 		CoverageEnabled: &coverage, TargetGate: &targetGate, Turbo: turbo,
 		PlanQuietMode: &quiet,
 	})

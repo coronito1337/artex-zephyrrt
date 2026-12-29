@@ -45,6 +45,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { AgentProfileSelect } from "@/components/agent-profile-select";
 import { AssetInterceptRulesEditor } from "@/components/asset-intercept-rules-editor";
 import { StatusBadge } from "@/components/status-badge";
 import { TablePagination } from "@/components/table-pagination";
@@ -3193,6 +3194,8 @@ function CreateTaskSheet({
     sourceTaskIDs,
     llmProfileIDs,
     llmRotate,
+    agentProfileID,
+    agentProfileApply,
     timeoutMin,
     heartbeatMin,
     seedFirstIntent,
@@ -3301,6 +3304,8 @@ function CreateTaskSheet({
         goal: goal.trim(),
         llmProfileIds: llmProfileIDs.map(Number),
         llmRotate,
+        agentProfileId: agentProfileID ? Number(agentProfileID) : 0,
+        applyAgentProfile: agentProfileID ? agentProfileApply : false,
         sourceTaskIds: sourceTaskIDs,
         timeoutSeconds: timeoutSec,
         seedFirstIntent,
@@ -3511,6 +3516,24 @@ function CreateTaskSheet({
               <FieldDescription>
                 {t(
                   'Applies to this task only and is not written to global rules. Evaluation order: "Block" rules (including global ones) match first, and a hit forbids testing; with no hit and "Allow" rules configured for this task, an asset must match an allow rule to be permitted, otherwise testing is likewise forbidden; with no allow rules configured, no whitelist is active. Assets are always checked, but outbound network targets are checked only while the task\'s target gate is on (Advanced settings).',
+                )}
+              </FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="task-agent-profile">{t("Agent profile (optional)")}</FieldLabel>
+              <AgentProfileSelect
+                module="pentest"
+                id="task-agent-profile"
+                value={agentProfileID}
+                onValueChange={(id) => dispatch({ type: "formFieldChanged", patch: { agentProfileID: id } })}
+                applyGlobal={agentProfileApply}
+                onApplyGlobalChange={(apply) =>
+                  dispatch({ type: "formFieldChanged", patch: { agentProfileApply: apply } })
+                }
+              />
+              <FieldDescription>
+                {t(
+                  "Pins a saved per-agent model setup to this run only: the roles it binds use its models, roles it leaves unbound keep following the LLM chain below. The snapshot is copied now, so later profile edits do not change this task.",
                 )}
               </FieldDescription>
             </Field>

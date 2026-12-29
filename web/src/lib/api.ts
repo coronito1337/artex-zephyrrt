@@ -23,6 +23,8 @@ import type {
   Activity,
   Agent,
   AgentDetail,
+  AgentProfile,
+  AgentProfileModule,
   AgentTrigger,
   ArchiveBatchItem,
   Asset,
@@ -454,6 +456,8 @@ export const api = {
     goal: string;
     llmProfileIds?: number[];
     llmRotate?: boolean;
+    agentProfileId?: number; // run-scoped Agent Profile; 0/absent = follow agent bindings
+    applyAgentProfile?: boolean; // also write the profile to the global agent bindings
     sourceTaskIds?: string[];
     timeoutSeconds?: number;
     seedFirstIntent?: boolean;
@@ -475,6 +479,8 @@ export const api = {
       goal: input.goal,
       llm_profile_ids: input.llmProfileIds ?? [],
       llm_rotate: input.llmRotate ?? false,
+      agent_profile_id: input.agentProfileId ?? 0,
+      apply_agent_profile: input.applyAgentProfile ?? false,
       source_task_ids: input.sourceTaskIds ?? [],
       timeout_seconds: input.timeoutSeconds ?? 0,
       seed_first_intent: input.seedFirstIntent ?? false,
@@ -1609,6 +1615,30 @@ export const api = {
   updateAgent: (key: string, name: string, description = "") =>
     patch<{ ok: boolean }>(`/agents/${key}`, { name, description }),
   deleteAgent: (key: string) => del<{ deleted: string }>(`/agents/${key}`),
+
+  // ---- agent profiles (named per-agent model bundles) ----
+  agentProfiles: () =>
+    get<{ profiles: AgentProfile[]; modules: AgentProfileModule[] }>("/agent-profiles").then((r) => ({
+      profiles: arr(r.profiles),
+      modules: arr(r.modules),
+    })),
+  createAgentProfile: (input: { name: string; description?: string; bindings: Record<string, number | null> }) =>
+    post<AgentProfile>("/agent-profiles", input),
+  updateAgentProfile: (
+    id: number,
+    input: { name: string; description?: string; bindings: Record<string, number | null> },
+  ) => put<AgentProfile>(`/agent-profiles/${id}`, input),
+  captureAgentProfile: (name: string, description = "") =>
+    post<AgentProfile>("/agent-profiles/capture", { name, description }),
+  deleteAgentProfile: (id: number) => del<{ deleted: number }>(`/agent-profiles/${id}`),
+  applyAgentProfile: (id: number) => post<{ agents: Agent[] }>(`/agent-profiles/${id}/apply`, {}),
+  agentProfileDefaults: () =>
+    get<{ defaults: Record<string, number>; modules: AgentProfileModule[] }>("/agent-profile-defaults"),
+  setAgentProfileDefault: (module: string, profileId: number | null) =>
+    put<{ defaults: Record<string, number> }>("/agent-profile-defaults", {
+      module,
+      profile_id: profileId,
+    }),
 
   // ---- conversations (chat page) ----
   conversations: (projectId?: number | null) =>

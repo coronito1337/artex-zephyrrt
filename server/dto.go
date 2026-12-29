@@ -34,49 +34,52 @@ func rawString(raw json.RawMessage) string {
 
 // ---- Task (frontend "Task") ---- created_at as RFC3339, plus a derived status.
 type TaskDTO struct {
-	ID                  string             `json:"id"`
-	ExplorationID       int64              `json:"exploration_id"`
-	Name                string             `json:"name"` // optional task name; empty = unnamed
-	CategoryID          *int64             `json:"category_id,omitempty"`
-	CategoryName        string             `json:"category_name,omitempty"`
-	Pinned              bool               `json:"pinned"`
-	PinnedAt            string             `json:"pinned_at,omitempty"`
-	Description         string             `json:"description"`
-	Goal                string             `json:"goal"`
-	Status              string             `json:"status"` // created | running | paused | done | failed
-	CreatedAt           string             `json:"created_at"`
-	CreatedUnix         int64              `json:"created_unix"`       // created_at as unix seconds (for run-duration calc)
-	CompletedAt         string             `json:"completed_at"`       // RFC3339 finish time (done/failed); "" if unfinished
-	CompletedUnix       int64              `json:"completed_unix"`     // completed_at as unix seconds (0 if unfinished)
-	LastActivity        int64              `json:"last_activity_unix"` // unix seconds of the last activity (0 if none)
-	Paused              bool               `json:"paused"`
-	Queued              bool               `json:"queued"`
-	Tokens              TokenTotalDTO      `json:"tokens"` // whole-task token consumption
-	GoalsTotal          int                `json:"goals_total"`
-	GoalsMet            int                `json:"goals_met"`
-	InFlight            int                `json:"in_flight"`                // number of running Workers (intents with state=running)
-	Findings            FindingSeverityDTO `json:"findings"`                 // findings registered for this task (findings table, bucketed by severity)
-	LLMProfileID        *int64             `json:"llm_profile_id,omitempty"` // LLM profile used for this task; nil = default
-	LLMProfileIDs       []int64            `json:"llm_profile_ids"`
-	ActiveLLMProfileID  *int64             `json:"active_llm_profile_id,omitempty"`
-	LLMRotate           bool               `json:"llm_rotate"`
-	LLMFailoverState    string             `json:"llm_failover_state"`
-	LLMFailoverReason   string             `json:"llm_failover_reason,omitempty"`
-	SourceTaskIDs       []string           `json:"source_task_ids"`
-	ArchiveBlockedBy    string             `json:"archive_blocked_by_task_id,omitempty"`
-	ProjectID           int64              `json:"project_id"`
-	ProjectName         string             `json:"project_name,omitempty"`
-	CompanyID           *int64             `json:"company_id,omitempty"`
-	CompanyName         string             `json:"company_name,omitempty"`
-	CompanyIDs          []int64            `json:"company_ids"`
-	CoverageEnabled     bool               `json:"coverage_enabled"` // asset coverage feature switch (fixed at creation)
-	TaskMode            string             `json:"task_mode"`
-	CoverageProfile     string             `json:"coverage_profile,omitempty"`
-	CoverageRiskClasses []string           `json:"coverage_risk_classes,omitempty"`
-	ToolPack            string             `json:"tool_pack"`       // task-scoped worker tool filter; fixed at creation
-	PlanQuietMode       bool               `json:"plan_quiet_mode"` // planner quiet-mode switch (#86), editable mid-run
-	TargetGate          bool               `json:"target_gate"`     // approval gate for asset targets, opt-in, editable mid-run
-	Turbo               bool               `json:"turbo"`           // Turbo mode: approval requests of the task are accepted automatically; on by default, editable mid-run
+	ID                 string             `json:"id"`
+	ExplorationID      int64              `json:"exploration_id"`
+	Name               string             `json:"name"` // optional task name; empty = unnamed
+	CategoryID         *int64             `json:"category_id,omitempty"`
+	CategoryName       string             `json:"category_name,omitempty"`
+	Pinned             bool               `json:"pinned"`
+	PinnedAt           string             `json:"pinned_at,omitempty"`
+	Description        string             `json:"description"`
+	Goal               string             `json:"goal"`
+	Status             string             `json:"status"` // created | running | paused | done | failed
+	CreatedAt          string             `json:"created_at"`
+	CreatedUnix        int64              `json:"created_unix"`       // created_at as unix seconds (for run-duration calc)
+	CompletedAt        string             `json:"completed_at"`       // RFC3339 finish time (done/failed); "" if unfinished
+	CompletedUnix      int64              `json:"completed_unix"`     // completed_at as unix seconds (0 if unfinished)
+	LastActivity       int64              `json:"last_activity_unix"` // unix seconds of the last activity (0 if none)
+	Paused             bool               `json:"paused"`
+	Queued             bool               `json:"queued"`
+	Tokens             TokenTotalDTO      `json:"tokens"` // whole-task token consumption
+	GoalsTotal         int                `json:"goals_total"`
+	GoalsMet           int                `json:"goals_met"`
+	InFlight           int                `json:"in_flight"`                // number of running Workers (intents with state=running)
+	Findings           FindingSeverityDTO `json:"findings"`                 // findings registered for this task (findings table, bucketed by severity)
+	LLMProfileID       *int64             `json:"llm_profile_id,omitempty"` // LLM profile used for this task; nil = default
+	LLMProfileIDs      []int64            `json:"llm_profile_ids"`
+	ActiveLLMProfileID *int64             `json:"active_llm_profile_id,omitempty"`
+	LLMRotate          bool               `json:"llm_rotate"`
+	LLMFailoverState   string             `json:"llm_failover_state"`
+	LLMFailoverReason  string             `json:"llm_failover_reason,omitempty"`
+	// AgentProfile is the run-scoped Agent Profile snapshot (per-agent model
+	// bindings); absent = no profile selected for this task.
+	AgentProfile        *db.AgentProfileSnapshot `json:"agent_profile,omitempty"`
+	SourceTaskIDs       []string                 `json:"source_task_ids"`
+	ArchiveBlockedBy    string                   `json:"archive_blocked_by_task_id,omitempty"`
+	ProjectID           int64                    `json:"project_id"`
+	ProjectName         string                   `json:"project_name,omitempty"`
+	CompanyID           *int64                   `json:"company_id,omitempty"`
+	CompanyName         string                   `json:"company_name,omitempty"`
+	CompanyIDs          []int64                  `json:"company_ids"`
+	CoverageEnabled     bool                     `json:"coverage_enabled"` // asset coverage feature switch (fixed at creation)
+	TaskMode            string                   `json:"task_mode"`
+	CoverageProfile     string                   `json:"coverage_profile,omitempty"`
+	CoverageRiskClasses []string                 `json:"coverage_risk_classes,omitempty"`
+	ToolPack            string                   `json:"tool_pack"`       // task-scoped worker tool filter; fixed at creation
+	PlanQuietMode       bool                     `json:"plan_quiet_mode"` // planner quiet-mode switch (#86), editable mid-run
+	TargetGate          bool                     `json:"target_gate"`     // approval gate for asset targets, opt-in, editable mid-run
+	Turbo               bool                     `json:"turbo"`           // Turbo mode: approval requests of the task are accepted automatically; on by default, editable mid-run
 	// Planner recovery state; task detail only, absent without a planner_progress row.
 	Planning *PlanningDTO `json:"planning,omitempty"`
 }
@@ -183,6 +186,7 @@ func taskDTO(t *Task, status string) TaskDTO {
 		LLMRotate:           llmState.Rotate,
 		LLMFailoverState:    llmState.FailoverState,
 		LLMFailoverReason:   llmState.FailoverReason,
+		AgentProfile:        t.AgentProfile,
 		SourceTaskIDs:       sourceIDs,
 		ProjectID:           t.ProjectID,
 		ProjectName:         t.ProjectName,

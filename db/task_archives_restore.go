@@ -308,6 +308,19 @@ WHERE task_id=$2 AND review_claim='' AND review_claimed_at IS NULL`, string(raw)
 			warnings = append(warnings, fmt.Sprintf("LLM profile %d has been deleted; removed from the task configuration", profileID))
 		}
 	}
+	// The run-scoped Agent Profile snapshot stores LLM profile ids as plain JSON,
+	// so a profile deleted while the task was archived would not be pruned by an
+	// FK. Drop those bindings; the roles fall back to the normal precedence.
+	if snap, ok := taskRow["agent_profile"].(map[string]any); ok {
+		if bindings, ok := snap["bindings"].(map[string]any); ok {
+			for key, raw := range bindings {
+				profileID, _ := jsonInt64(raw)
+				if profileID <= 0 || !rowExists(tx, "llm_profiles", profileID) {
+					delete(bindings, key)
+				}
+			}
+		}
+	}
 	if err := restoreExplorationStub(tx, snapshot.Tables["explorations"], expID); err != nil {
 		return nil, err
 	}
@@ -448,6 +461,7 @@ func restoreTaskStub(tx *sql.Tx, row map[string]any, taskID, remaining int64) er
  status=archived.status,paused=archived.paused,queued=false,queued_at=NULL,queue_mode='',
  llm_profile_id=archived.llm_profile_id,active_llm_profile_id=archived.active_llm_profile_id,
  llm_chain_revision=archived.llm_chain_revision,parent_ref=archived.parent_ref,
+ agent_profile=archived.agent_profile,
  timeout_seconds=archived.timeout_seconds,plan_heartbeat_seconds=archived.plan_heartbeat_seconds,
  coverage_enabled=archived.coverage_enabled,tool_pack=COALESCE(NULLIF(archived.tool_pack,''),'auto'),pinned_at=archived.pinned_at,first_run_at=archived.first_run_at,
  deadline_at=CASE WHEN archived.paused AND $3>0 THEN now()+make_interval(secs=>$3::double precision)

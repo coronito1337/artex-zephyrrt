@@ -1428,6 +1428,16 @@ func (s *Server) apiRoutes() *apiMux {
 	s.handle(mux, "POST /api/agents/{key}/prompt/preview", perm.Authenticated, s.pgPreviewPrompt)
 	s.handle(mux, "GET /api/agents/{key}/visibility", perm.Authenticated, s.pgGetAgentVisibility)
 	s.handle(mux, "PUT /api/agents/{key}/visibility", perm.Authenticated, s.pgSetAgentVisibility)
+	// Agent Profiles: named bundles of per-agent model bindings, applyable
+	// globally or attachable to one run.
+	s.handle(mux, "GET /api/agent-profiles", perm.Authenticated, s.pgListAgentProfiles)
+	s.handle(mux, "POST /api/agent-profiles", perm.Authenticated, s.pgCreateAgentProfile)
+	s.handle(mux, "POST /api/agent-profiles/capture", perm.Authenticated, s.pgCaptureAgentProfile)
+	s.handle(mux, "PUT /api/agent-profiles/{id}", perm.Authenticated, s.pgSaveAgentProfile)
+	s.handle(mux, "DELETE /api/agent-profiles/{id}", perm.Authenticated, s.pgDeleteAgentProfile)
+	s.handle(mux, "POST /api/agent-profiles/{id}/apply", perm.Authenticated, s.pgApplyAgentProfile)
+	s.handle(mux, "GET /api/agent-profile-defaults", perm.Authenticated, s.pgListAgentProfileDefaults)
+	s.handle(mux, "PUT /api/agent-profile-defaults", perm.Authenticated, s.pgSetAgentProfileDefault)
 	// built-in tool catalog (description/param defaults editable, bound per agent; key and handler live in code)
 	s.handle(mux, "GET /api/tools", perm.Authenticated, s.pgListTools)
 	s.handle(mux, "PUT /api/tools/{key}", perm.Authenticated, s.pgUpdateTool)
@@ -2374,13 +2384,18 @@ func truncateReply(s string) string {
 }
 
 type createTaskReq struct {
-	Name                 string   `json:"name,omitempty"` // optional task name; omitted/empty = unnamed
-	CategoryID           *int64   `json:"category_id,omitempty"`
-	ProjectID            *int64   `json:"project_id,omitempty"` // optional project/engagement link for isolation, reporting and cost attribution
-	Description          string   `json:"description"`
-	Goal                 string   `json:"goal"`
-	LLMProfileID         *int64   `json:"llm_profile_id,omitempty"`  // the LLM profile to run this task on; omitted/null = use the active profile
-	LLMProfileIDs        []int64  `json:"llm_profile_ids,omitempty"` // ordered task-level profile chain; the first entry takes effect initially
+	Name          string  `json:"name,omitempty"` // optional task name; omitted/empty = unnamed
+	CategoryID    *int64  `json:"category_id,omitempty"`
+	ProjectID     *int64  `json:"project_id,omitempty"` // optional project/engagement link for isolation, reporting and cost attribution
+	Description   string  `json:"description"`
+	Goal          string  `json:"goal"`
+	LLMProfileID  *int64  `json:"llm_profile_id,omitempty"`  // the LLM profile to run this task on; omitted/null = use the active profile
+	LLMProfileIDs []int64 `json:"llm_profile_ids,omitempty"` // ordered task-level profile chain; the first entry takes effect initially
+	// AgentProfileID attaches a saved Agent Profile (per-agent model bundle) to
+	// this run only: its bindings are snapshotted onto the task.
+	AgentProfileID int64 `json:"agent_profile_id,omitempty"`
+	// ApplyAgentProfile also writes the profile to the global agent bindings.
+	ApplyAgentProfile    bool     `json:"apply_agent_profile,omitempty"`
 	SourceTaskIDs        []string `json:"source_task_ids,omitempty"` // direct, read-only inherited source tasks
 	CompanyIDs           []int64  `json:"company_ids,omitempty"`     // links the company scope and snapshots its current assets; does not copy assets or force intent generation
 	TimeoutSeconds       int      `json:"timeout_seconds"`
@@ -2448,6 +2463,24 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	if id := req.EscalationLLMProfileID; id != nil && *id != 0 {
 		if err := s.validateTaskProfileIDs([]int64{*id}); err != nil {
 			writeErr(w, 400, "escalation_llm_profile_id: "+err.Error())
+			return
+		}
+	}
+	if req.AgentProfileID < 0 {
+		writeErr(w, 400, "invalid agent_profile_id")
+		return
+	}
+	if req.AgentProfileID > 0 || req.ApplyAgentProfile {
+		if s.m == nil || s.m.pg == nil {
+			writeErr(w, 503, "agent profile store unavailable")
+			return
+		}
+		if err := s.resolveAgentProfileForRun(r.Context(), req.AgentProfileID, req.ApplyAgentProfile); err != nil {
+			if errors.Is(err, db.ErrAgentProfileNotFound) {
+				writeErr(w, 404, err.Error())
+				return
+			}
+			writeErr(w, 400, err.Error())
 			return
 		}
 	}
@@ -2535,6 +2568,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	t, err := s.m.createTaskWithContext(ctx, req.Description, req.Goal, db.TaskCreateOptions{
 		Name: strings.TrimSpace(req.Name), CategoryID: req.CategoryID, ProjectID: req.ProjectID,
 		SourceTaskIDs: sourceIDs, LLMProfileIDs: req.LLMProfileIDs,
+		AgentProfileID: req.AgentProfileID, ApplyAgentProfile: req.ApplyAgentProfile,
 		TimeoutSeconds: req.TimeoutSeconds, PlanHeartbeatSeconds: req.PlanHeartbeatSeconds, PlanQuietMode: req.PlanQuietMode,
 		CoverageEnabled:     req.CoverageEnabled,
 		TaskMode:            req.TaskMode,
@@ -2559,6 +2593,14 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if errors.Is(err, db.ErrTaskCredentialInvalid) || errors.Is(err, db.ErrTaskModeInvalid) || errors.Is(err, db.ErrCoverageProfileInvalid) || errors.Is(err, db.ErrToolPackInvalid) {
+			writeErr(w, 400, err.Error())
+			return
+		}
+		if errors.Is(err, db.ErrAgentProfileNotFound) {
+			writeErr(w, 404, err.Error())
+			return
+		}
+		if errors.Is(err, db.ErrAgentProfileInvalid) {
 			writeErr(w, 400, err.Error())
 			return
 		}

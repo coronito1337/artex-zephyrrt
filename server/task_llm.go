@@ -203,13 +203,17 @@ func healthIDFor(prov llm.Provider, profileID int64) int64 {
 }
 
 // currentFor resolves the provider this role runs on, by precedence:
-// Agent binding → task LLM profile chain → global/environment configuration,
-// honoring a per-run profile pin set by the engine for per-intent rotation (#85).
+// Run Agent Profile (task snapshot) → Agent binding → task LLM profile chain →
+// global/environment configuration, honoring a per-run profile pin set by the
+// engine for per-intent rotation (#85).
 // A Bounty run with a selected chain is the exception: that chain applies to every
 // role, so the model chosen on the run is not replaced by an agent's global binding.
 // Binding wins over the task chain otherwise: a role explicitly assigned a model keeps running
 // on that model; only when the binding is missing or fails to build does it fall back
 // to the task chain, and to the global configuration when the chain is empty.
+// An Agent Profile attached at launch is an explicit operator choice for that run, so
+// it outranks both the role's global binding and the Bounty chain (the chain then
+// covers the roles the profile leaves unbound).
 // A run under stall escalation uses that profile before any of them, but an exhausted
 // chain still stops an unbound role.
 // A pin is only a dispatch preference: the chain must still be in a ready state
@@ -242,6 +246,14 @@ func (r *taskLLMRuntime) currentFor(ctx context.Context) (taskLLMSelection, erro
 	}
 	exhausted := !bound && len(pt.LLMProfileIDs) > 0 && pt.ActiveLLMProfileID == nil
 	if !exhausted && !r.noEscalation && stallEscalationFrom(ctx).apply(&sel) {
+		return sel, nil
+	}
+	// A run-level Agent Profile is an explicit operator choice for this run, so
+	// it outranks the role's global binding (and a Bounty run chain, which acts
+	// as the fallback for the roles the profile does not cover).
+	if prov, cfg, id, ok := r.s.agentProfileProvider(pt.AgentProfile, r.agentKey); ok {
+		sel.provider, sel.retry, sel.sourceID = prov, cfg.Retry, id
+		sel.healthProfileID = healthIDFor(prov, id)
 		return sel, nil
 	}
 	if bound {
@@ -289,6 +301,9 @@ func (r *taskLLMRuntime) activeCfg() (agent.Config, bool) {
 	pt, err := r.s.m.pg.GetTask(taskNum)
 	if err != nil || pt == nil {
 		return agent.Config{}, false
+	}
+	if _, cfg, _, ok := r.s.agentProfileProvider(pt.AgentProfile, r.agentKey); ok {
+		return cfg, true
 	}
 	if !bountyRunProfileOverridesBinding(pt.TaskMode, pt.LLMProfileIDs) {
 		if _, cfg, _, ok := r.s.agentBindingProvider(r.agentKey); ok {
@@ -826,6 +841,23 @@ func (s *Server) agentBindingProvider(agentKey string) (llm.Provider, agent.Conf
 	return s.poolForBinding(*id, prov, cfg), cfg, *id, true
 }
 
+// agentProfileProvider resolves the model a run's Agent Profile snapshot pins a
+// role to. ok=false when the run has no profile, the profile leaves this role
+// unbound, or the referenced LLM profile no longer builds — in each case the
+// caller falls through to the normal precedence, so a deleted profile can never
+// break a run.
+func (s *Server) agentProfileProvider(snap *db.AgentProfileSnapshot, agentKey string) (llm.Provider, agent.Config, int64, bool) {
+	id, ok := snap.ProfileFor(agentKey)
+	if !ok {
+		return nil, agent.Config{}, 0, false
+	}
+	prov, cfg, ok := s.providerForProfile(id)
+	if !ok {
+		return nil, agent.Config{}, 0, false
+	}
+	return s.poolForBinding(id, prov, cfg), cfg, id, true
+}
+
 // globalProvider returns the process-wide provider (persisted active profile or
 // environment config) — the last resort once a role has neither a binding nor a
 // task chain.
@@ -852,10 +884,11 @@ func (s *Server) globalProviderWithProfile() (llm.Provider, agent.Config, int64,
 }
 
 // taskRuntimeAvailable reports whether every listed role can resolve a provider
-// under the runtime precedence in current(): the role's own binding first, then
-// the task chain, then global. A Bounty run with a selected chain uses that chain
-// for every role, so its bindings are ignored. An exhausted chain is a hard stop
-// for unbound roles rather than a silent fall through to global — same as current().
+// under the runtime precedence in current(): the run's Agent Profile binding first,
+// then the role's own binding, then the task chain, then global. A Bounty run with a
+// selected chain uses that chain for every unbound role, so its bindings are ignored.
+// An exhausted chain is a hard stop for unbound roles rather than a silent fall
+// through to global — same as current().
 func (s *Server) taskRuntimeAvailable(t *Task, agentKeys ...string) bool {
 	if t == nil || len(agentKeys) == 0 {
 		return false
@@ -871,6 +904,9 @@ func (s *Server) taskRuntimeAvailable(t *Task, agentKeys ...string) bool {
 		_, _, unboundReady = s.globalProvider()
 	}
 	for _, key := range agentKeys {
+		if _, _, _, ok := s.agentProfileProvider(t.AgentProfile, key); ok {
+			continue
+		}
 		if !chainWins {
 			if _, _, _, ok := s.agentBindingProvider(key); ok {
 				continue

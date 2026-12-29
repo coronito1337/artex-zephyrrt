@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 
 import { toast } from "sonner";
 
+import { AgentProfileSelect } from "@/components/agent-profile-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -110,6 +111,8 @@ export default function BountyProgramPage() {
   const [runName, setRunName] = React.useState("");
   const [timeoutSec, setTimeoutSec] = React.useState("3600");
   const [llmProfileID, setLlmProfileID] = React.useState("");
+  const [agentProfileID, setAgentProfileID] = React.useState("");
+  const [agentProfileApply, setAgentProfileApply] = React.useState(false);
   const [profiles, setProfiles] = React.useState<
     Array<{ id: string; name: string; model: string; is_default?: boolean }>
   >([]);
@@ -306,6 +309,9 @@ export default function BountyProgramPage() {
           plan_quiet_mode: true,
           turbo: autoAcceptRun,
           ...(llmProfileID ? { llm_profile_id: Number(llmProfileID) } : {}),
+          ...(agentProfileID
+            ? { agent_profile_id: Number(agentProfileID), apply_agent_profile: agentProfileApply }
+            : {}),
         }),
       });
       setGoal("");
@@ -790,6 +796,15 @@ export default function BountyProgramPage() {
                     ))}
                   </NativeSelect>
                 </Field>
+                <Field label="Agent profile (optional)">
+                  <AgentProfileSelect
+                    module="bounty"
+                    value={agentProfileID}
+                    onValueChange={setAgentProfileID}
+                    applyGlobal={agentProfileApply}
+                    onApplyGlobalChange={setAgentProfileApply}
+                  />
+                </Field>
                 <div className="flex flex-col justify-end gap-1 sm:col-span-4">
                   <label htmlFor="bounty-run-auto-accept" className="flex cursor-pointer items-center gap-2 text-xs">
                     <Checkbox
@@ -806,6 +821,10 @@ export default function BountyProgramPage() {
                   <p className="text-muted-foreground text-xs">
                     A selected LLM profile runs the planner, workers, goal decomposer and reporter for this Bounty run,
                     even if those agents have their own global bindings.
+                  </p>
+                  <p className="text-muted-foreground text-xs">
+                    An Agent profile instead assigns a model per agent for this run only; roles it leaves unbound follow
+                    the LLM profile above. Tick the global box to make it the saved agent setup as well.
                   </p>
                 </div>
                 <div className="flex items-end">

@@ -33,6 +33,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -442,6 +443,16 @@ function TaskDetailInner() {
       {archiving ? <Spinner /> : <ArchiveIcon />}
     </Button>
   );
+  // The run-scoped Agent Profile snapshot: name in the header, the per-agent
+  // model mapping in the tooltip. Editing the saved profile does not alter it.
+  const agentProfileTitle = task.agent_profile
+    ? Object.entries(task.agent_profile.bindings)
+        .map(([key, profileID]) => {
+          const profile = profiles.find((candidate) => String(candidate.id) === String(profileID));
+          return `${key} → ${profile ? profile.name : `#${profileID}`}`;
+        })
+        .join("\n")
+    : "";
 
   return (
     <Tabs value={tab} onValueChange={setTab} className="flex flex-1 flex-col gap-0">
@@ -464,6 +475,16 @@ function TaskDetailInner() {
             {task.id}
           </code>
           <Separator orientation="vertical" className="mx-1 hidden h-4 sm:block" />
+          {task.agent_profile && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Badge variant="outline" className="max-w-40 truncate px-1.5 py-0 text-[10px]">
+                  {t("Profile: {name}", { name: task.agent_profile.name })}
+                </Badge>
+              </TooltipTrigger>
+              <TooltipContent className="max-w-sm whitespace-pre-line break-words">{agentProfileTitle}</TooltipContent>
+            </Tooltip>
+          )}
           <TaskLLMControl task={task} profiles={profiles} onUpdated={load} />
           <StatusBadge domain={terminal ? "task" : "engine"} value={terminal ? task.status : engineMode} dot />
           {planning && (

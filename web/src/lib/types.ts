@@ -38,6 +38,8 @@ export interface Task {
   active_llm_profile_id?: number; // profile used by the next LLM call
   llm_failover_state?: "default" | "ready" | "chain_exhausted" | string;
   llm_failover_reason?: string;
+  // Run-scoped Agent Profile snapshot (per-agent model bindings); absent = no profile selected.
+  agent_profile?: AgentProfileSnapshot;
   source_task_ids?: string[]; // directly related tasks inherited as read-only context
   archive_blocked_by_task_id?: string; // live direct dependent that must be archived first
   company_ids?: number[]; // compatibility company view derived through the task's project
@@ -806,7 +808,7 @@ export interface TaskLLMResolution {
   name: string;
   format: string;
   model: string;
-  source: "task_chain" | "agent_binding" | "global_profile" | "environment" | "global";
+  source: "task_chain" | "agent_binding" | "agent_profile" | "global_profile" | "environment" | "global";
   available: boolean;
   reason?: string;
 }
@@ -1671,6 +1673,34 @@ export interface LLMPoolStatus {
 }
 
 // ---- Agents ----
+// ---- Agent Profiles ----
+// A named bundle of per-agent model choices ("local", "cloud", "cheap", ...).
+// A null binding means the agent is explicitly unbound in this profile (it
+// follows the run/task chain, else the global active profile); a missing key
+// means the agent did not exist when the profile was saved.
+export interface AgentProfile {
+  id: number;
+  name: string;
+  description: string;
+  bindings: Record<string, number | null>;
+  created_at: string;
+  updated_at: string;
+}
+
+// One feature that can remember a default Agent Profile ("bounty", "pentest").
+export interface AgentProfileModule {
+  key: string;
+  label: string;
+}
+
+// The immutable copy of a profile attached to one task: only the roles it
+// binds are present, because unbound roles keep the normal precedence.
+export interface AgentProfileSnapshot {
+  id: number;
+  name: string;
+  bindings: Record<string, number>;
+}
+
 export interface Agent {
   id: string;
   key: string; // built-ins are goals/planner/mainagent/worker; custom agents use user-defined keys

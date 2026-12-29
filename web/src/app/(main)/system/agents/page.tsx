@@ -7,6 +7,7 @@ import { Bot, PlusIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 
 import { AgentEditor } from "@/components/agent-editor";
+import { AgentProfilesToolbar } from "@/components/agent-profiles-manager";
 import { ReadErrorNotice } from "@/components/read-error-notice";
 import {
   AlertDialog,
@@ -241,6 +242,8 @@ export default function AgentsPage() {
           }}
         />
       </div>
+
+      <AgentProfilesToolbar agents={agents} onAgentsChanged={reload} />
 
       <Card>
         <CardHeader>

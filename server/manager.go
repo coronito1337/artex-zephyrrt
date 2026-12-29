@@ -67,12 +67,15 @@ type Task struct {
 	rotateNext        int
 	LLMFailoverReason string  `json:"llm_failover_reason,omitempty"`
 	SourceTaskIDs     []int64 `json:"source_task_ids,omitempty"`
-	CompanyIDs        []int64 `json:"company_ids,omitempty"`
-	ProjectID         int64   `json:"project_id"`
-	ProjectName       string  `json:"project_name,omitempty"`
-	CompanyID         *int64  `json:"company_id,omitempty"`
-	CompanyName       string  `json:"company_name,omitempty"`
-	Status            string  `json:"status"` // persisted lifecycle status (done/failed/timeout are terminal; empty/other is derived from runtime state)
+	// AgentProfile is the run-scoped Agent Profile snapshot (per-agent model
+	// bindings) copied at creation; nil = no profile selected.
+	AgentProfile *pgdb.AgentProfileSnapshot `json:"agent_profile,omitempty"`
+	CompanyIDs   []int64                    `json:"company_ids,omitempty"`
+	ProjectID    int64                      `json:"project_id"`
+	ProjectName  string                     `json:"project_name,omitempty"`
+	CompanyID    *int64                     `json:"company_id,omitempty"`
+	CompanyName  string                     `json:"company_name,omitempty"`
+	Status       string                     `json:"status"` // persisted lifecycle status (done/failed/timeout are terminal; empty/other is derived from runtime state)
 	// Task-level timeout (see docs/task-timeout-and-settle-design.md). DeadlineAt/FirstRunAt are unix seconds, 0 = unset/not yet run.
 	TimeoutSeconds       int                    `json:"timeout_seconds"`
 	PlanHeartbeatSeconds int                    `json:"plan_heartbeat_seconds"` // planner heartbeat trigger interval (seconds)
@@ -1374,6 +1377,7 @@ func taskFromPG(pt *pgdb.Task, store *pgdb.ExplorationStore, ic *intercept.Inter
 		LLMProfileIDs: append([]int64(nil), pt.LLMProfileIDs...), ActiveLLMProfileID: pt.ActiveLLMProfileID, LLMRotate: pt.LLMRotate,
 		LLMChainRevision: pt.LLMChainRevision,
 		LLMFailoverState: pt.LLMFailoverState, LLMFailoverReason: pt.LLMFailoverReason,
+		AgentProfile:   pt.AgentProfile,
 		SourceTaskIDs:  append([]int64(nil), pt.SourceTaskIDs...),
 		CompanyIDs:     append([]int64(nil), pt.CompanyIDs...),
 		ProjectID:      pt.ProjectID,

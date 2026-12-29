@@ -44,6 +44,10 @@ export type CreateTaskForm = {
   companyIDs: number[];
   llmProfileIDs: string[];
   llmRotate: boolean;
+  /** Run-scoped Agent Profile id ("" = none); its per-agent models apply to this task only. */
+  agentProfileID: string;
+  /** Also write the selected Agent Profile to the global agent bindings. */
+  agentProfileApply: boolean;
   /** Task-level timeout (minutes); empty/0 = no limit. */
   timeoutMin: string;
   /** Planner heartbeat (minutes); default 10, minimum 10 (matching the backend). */
@@ -119,6 +123,8 @@ export const initialCreateTaskForm: CreateTaskForm = {
   companyIDs: [],
   llmProfileIDs: [],
   llmRotate: false,
+  agentProfileID: "",
+  agentProfileApply: false,
   timeoutMin: "",
   heartbeatMin: "10",
   seedFirstIntent: false,

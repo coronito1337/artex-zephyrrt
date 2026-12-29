@@ -51,6 +51,21 @@ func (s *Server) resolveTaskRoleLLM(t *Task, agentKey string) (taskLLMResolution
 		return taskLLMResolution{}, fmt.Errorf("database unavailable")
 	}
 	state := t.llmStateSnapshot()
+	// A run-scoped Agent Profile outranks the role's global binding, mirroring
+	// taskLLMRuntime.currentFor. A role the profile leaves unbound falls through
+	// to the existing chain/binding precedence.
+	if id, ok := t.AgentProfile.ProfileFor(agentKey); ok {
+		p, err := s.m.pg.ProfileByID(id)
+		if err != nil {
+			return taskLLMResolution{}, fmt.Errorf("load agent profile LLM profile: %w", err)
+		}
+		if p != nil {
+			resolved := s.resolutionFromProfile(p, "agent_profile")
+			if resolved.Available {
+				return resolved, nil
+			}
+		}
+	}
 	if !bountyRunProfileOverridesBinding(t.TaskMode, state.ProfileIDs) {
 		a, err := s.m.pg.GetAgentByKey(agentKey)
 		if err != nil {
