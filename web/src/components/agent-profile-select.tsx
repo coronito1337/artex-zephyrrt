@@ -101,6 +101,13 @@ export function AgentProfileSelect({
           <span>{t("Also make this the global agent setup (every task and chat that follows agent bindings)")}</span>
         </label>
       )}
+      {selected && (
+        <p className="text-muted-foreground text-xs">
+          {t(
+            "Applies to this run's planner, workers, goals and main agent only. Triggered chats such as the report writer keep the global bindings unless the global box is ticked.",
+          )}
+        </p>
+      )}
     </div>
   );
 }

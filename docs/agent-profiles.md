@@ -67,6 +67,12 @@ Consequences:
 Global apply does not affect chat: a conversation still runs on its agent
 binding or its own pinned LLM profile.
 
+Triggered conversations (for example the report writer fired by a task) are
+independent chat runs: a run-level profile changes the task's own agents, while
+the triggered chat follows the global agent binding. Tick **Also make this the
+global agent setup** when the whole workflow, report writer included, should run
+on the profile's models.
+
 ## Storage
 
 ```text
