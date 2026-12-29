@@ -72,6 +72,10 @@ type Server struct {
 	// mailTokenMu serializes refresh-token rotation across requests for the same
 	// process; a refreshed bundle is written back to the same sealed blob.
 	mailTokenMu sync.Mutex
+	// Local Ollama model pulls. In memory: the browser polls by job id while the
+	// local server streams pull progress. Finished jobs are pruned lazily.
+	ollamaPullMu sync.Mutex
+	ollamaPulls  map[string]*ollamaPullJob
 	// Skill refresh scheduler/run lock.
 	skillRefreshWG            sync.WaitGroup
 	skillRefreshMu            sync.Mutex
@@ -1485,6 +1489,8 @@ func (s *Server) apiRoutes() *apiMux {
 	s.handle(mux, "POST /api/llm/models", perm.Authenticated, s.pgListModels)
 	s.handle(mux, "POST /api/llm/ollama/session", perm.Authenticated, s.ollamaSession)
 	s.handle(mux, "POST /api/llm/ollama/signout", perm.Authenticated, s.ollamaSignout)
+	s.handle(mux, "POST /api/llm/ollama/pull", perm.Authenticated, s.ollamaPull)
+	s.handle(mux, "GET /api/llm/ollama/pull/{id}", perm.Authenticated, s.ollamaPullStatus)
 	s.handle(mux, "GET /api/llm/copilot/oauth", perm.Authenticated, s.pgCopilotOAuthSettings)
 	s.handle(mux, "POST /api/llm/copilot/oauth", perm.Authenticated, s.pgSaveCopilotOAuthSettings)
 	s.handle(mux, "POST /api/llm/copilot/device", perm.Authenticated, s.pgStartCopilotDevice)

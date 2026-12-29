@@ -5,6 +5,7 @@ import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronRightIcon,
+  DownloadIcon,
   Loader2Icon,
   LogInIcon,
   PlugZapIcon,
@@ -817,6 +818,141 @@ function OllamaSignIn({ baseUrl, proxy, profileId }: { baseUrl: string; proxy: s
   );
 }
 
+// A local model is listed by its exact tag; a bare publisher/model matches the
+// implicit :latest tag the server reports.
+function ollamaModelInstalled(models: string[], model: string) {
+  const id = model.trim();
+  if (!id) return false;
+  const bare = id.replace(/:latest$/, "");
+  return models.some((m) => m === id || m.replace(/:latest$/, "") === bare);
+}
+
+// Pull a model into the local Ollama server. The backend starts the pull and
+// returns a job id; this panel polls the progress and refreshes the model list
+// when it completes. Large local downloads survive closing the sheet.
+function PullOllamaModel({
+  baseUrl,
+  proxy,
+  profileId,
+  model,
+  installed,
+  onPulled,
+}: {
+  baseUrl: string;
+  proxy: string;
+  profileId?: number;
+  model: string;
+  installed: boolean;
+  onPulled: () => void;
+}) {
+  const [pending, setPending] = React.useState(false);
+  const [jobId, setJobId] = React.useState("");
+  const [status, setStatus] = React.useState("");
+  const [completed, setCompleted] = React.useState(0);
+  const [total, setTotal] = React.useState(0);
+  const [error, setError] = React.useState("");
+  const [pulled, setPulled] = React.useState(false);
+  const pulledRef = React.useRef(onPulled);
+  pulledRef.current = onPulled;
+
+  React.useEffect(() => {
+    if (!jobId) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      try {
+        const r = await api.ollamaPullStatus(jobId);
+        if (cancelled) return;
+        if (!r.ok) {
+          setError(r.error || t("Pull job not found."));
+          setJobId("");
+          return;
+        }
+        setStatus(r.status ?? "");
+        setCompleted(r.completed ?? 0);
+        setTotal(r.total ?? 0);
+        if (r.done) {
+          setJobId("");
+          if (r.error) {
+            setError(r.error);
+            return;
+          }
+          setPulled(true);
+          pulledRef.current();
+          return;
+        }
+      } catch (e) {
+        if (!cancelled) {
+          setError(t("Could not check the pull: {error}", { error: (e as Error).message }));
+          setJobId("");
+        }
+        return;
+      }
+      if (!cancelled) timer = setTimeout(tick, 1000);
+    };
+    timer = setTimeout(tick, 800);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [jobId]);
+
+  async function start() {
+    setPending(true);
+    setError("");
+    setPulled(false);
+    try {
+      const r = await api.ollamaPull(baseUrl, model.trim(), proxy, profileId);
+      if (!r.ok || !r.job_id) {
+        setError(r.error || t("Could not start the pull."));
+        return;
+      }
+      setJobId(r.job_id);
+      setStatus(t("Starting pull…"));
+    } catch (e) {
+      setError(t("Could not start the pull: {error}", { error: (e as Error).message }));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  if (!model.trim()) return null;
+
+  const percent = total > 0 ? Math.min(100, Math.floor((completed / total) * 100)) : 0;
+  let content: React.ReactNode;
+  if (installed || pulled) {
+    content = <span className="text-muted-foreground">{t("Installed on the local Ollama server")}</span>;
+  } else if (jobId) {
+    content = (
+      <>
+        <Loader2Icon className="size-3 animate-spin text-muted-foreground" />
+        <span>{status || t("Pulling…")}</span>
+        {total > 0 && (
+          <span className="text-muted-foreground">
+            {percent}% · {Math.floor(completed / 1e6)} / {Math.floor(total / 1e6)} MB
+          </span>
+        )}
+      </>
+    );
+  } else {
+    content = (
+      <>
+        <Button type="button" size="sm" variant="outline" onClick={start} disabled={pending}>
+          {pending ? <Loader2Icon className="animate-spin" /> : <DownloadIcon />}
+          {t("Pull model")}
+        </Button>
+        <span className="text-muted-foreground">{t("Not installed on the local Ollama server.")}</span>
+      </>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      {content}
+      {error && <span className="text-destructive">{error}</span>}
+    </div>
+  );
+}
+
 function warnProfileReload() {
   toast.warning(t("Profile saved, but the active profile could not be reloaded."), {
     duration: 15000,
@@ -1211,7 +1347,7 @@ function ProfileSheet({
   let modelPlaceholder = "claude-opus-4-8";
   if (format === "ollama") {
     modelPlaceholder = "llama3.2";
-    if (ollamaConnection === "docker") modelPlaceholder = "publisher/model:cloud";
+    if (ollamaConnection === "docker") modelPlaceholder = "publisher/model";
     else if (ollamaConnection === "cloud") modelPlaceholder = "gemma4:31b";
   }
   let ollamaHelp = t(
@@ -1223,7 +1359,7 @@ function ProfileSheet({
     );
   } else if (ollamaConnection === "docker") {
     ollamaHelp = t(
-      "Run ollama signin on the Docker host, then ollama run publisher/model:cloud. The server must listen on the host (OLLAMA_HOST=0.0.0.0), and host.docker.internal:11434 must be listed in ARTEX_LLM_PRIVATE_ENDPOINTS.",
+      "Run ollama signin on the Docker host, then pull a model here: cloud models use model:cloud; community models use the exact publisher/model name (no :cloud). The server must listen on the host (OLLAMA_HOST=0.0.0.0), and host.docker.internal:11434 must be listed in ARTEX_LLM_PRIVATE_ENDPOINTS.",
     );
   } else if (ollamaConnection === "custom") {
     ollamaHelp = t(
@@ -1842,6 +1978,17 @@ function ProfileSheet({
               />
             </div>
             <ProfileWindowHint info={windowInfo} onUse={() => dispatch({ type: "useSuggestedContext" })} />
+            {format === "ollama" && !ollamaCloud && (
+              <PullOllamaModel
+                key={`${baseUrl}|${proxy}|${model}`}
+                baseUrl={baseUrl}
+                proxy={proxy}
+                profileId={profile?.id ? Number(profile.id) : undefined}
+                model={model}
+                installed={ollamaModelInstalled(models, model)}
+                onPulled={loadModels}
+              />
+            )}
           </div>
 
           <div className="grid gap-2">

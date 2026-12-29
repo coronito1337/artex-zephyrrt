@@ -950,8 +950,10 @@ gh attestation verify <zip> --repo BaaRai/ARTEX   # built by the upstream releas
 **Ollama Cloud** (`https://ollama.com/v1`, with an Ollama API key), and **Custom URL**.
 For a local or Docker-host connection the sheet also shows **Ollama account → Sign in to Ollama**:
 ARTEX asks the local server's `/api/me` who is signed in and, when signed out, opens the
-`ollama.com/connect` authorization URL and polls until the server reports the account. The
-server must expose `/api/me` (recent Ollama), and its exact `host:port` must be listed in
+`ollama.com/connect` authorization URL and polls until the server reports the account. A
+**Pull model** button next to the model field starts `/api/pull` for a typed ID that is not
+installed yet and shows its progress; the pull continues if the sheet closes. The server must
+expose `/api/me` (recent Ollama), and its exact `host:port` must be listed in
 `ARTEX_LLM_PRIVATE_ENDPOINTS`. Cloud model discovery reads both `/api/tags` and `/v1/models`;
 community models published under a user namespace are supplemented from the public Ollama
 library for the configured model's namespace. Direct Ollama Cloud may still return 404 for

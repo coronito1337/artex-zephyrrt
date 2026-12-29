@@ -1551,6 +1551,23 @@ export interface OllamaSession {
   error?: string;
 }
 
+export interface OllamaPullStart {
+  ok: boolean;
+  job_id?: string;
+  error?: string;
+}
+
+export interface OllamaPullStatus {
+  ok: boolean;
+  model?: string;
+  status?: string;
+  digest?: string;
+  total?: number;
+  completed?: number;
+  done?: boolean;
+  error?: string;
+}
+
 export interface LLMProfile {
   id: string;
   name: string;

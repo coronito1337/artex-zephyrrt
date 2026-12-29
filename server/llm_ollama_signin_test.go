@@ -3,12 +3,14 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestOllamaAPIBaseURL(t *testing.T) {
@@ -126,5 +128,112 @@ func TestOllamaSessionRejectsCloudHost(t *testing.T) {
 	}
 	if out["ok"] != false || !strings.Contains(out["error"].(string), "API key") {
 		t.Fatalf("cloud session: %+v", out)
+	}
+}
+
+func TestOllamaPullProgress(t *testing.T) {
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/pull" {
+			http.NotFound(w, r)
+			return
+		}
+		var body struct {
+			Model  string `json:"model"`
+			Stream bool   `json:"stream"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body.Model != "publisher/model" || !body.Stream {
+			t.Errorf("pull body=%+v", body)
+		}
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		flusher, _ := w.(http.Flusher)
+		for _, line := range []string{
+			`{"status":"pulling manifest"}`,
+			`{"status":"pulling 123","total":100,"completed":40}`,
+			`{"status":"success"}`,
+		} {
+			_, _ = io.WriteString(w, line+"\n")
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+	}))
+	t.Cleanup(fake.Close)
+
+	s := &Server{allowLoopbackModels: true}
+	payload, _ := json.Marshal(map[string]any{"base_url": fake.URL + "/v1", "model": "publisher/model"})
+	req := httptest.NewRequest(http.MethodPost, "/api/llm/ollama/pull", bytes.NewReader(payload))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	s.ollamaPull(rec, req)
+	var start struct {
+		OK    bool   `json:"ok"`
+		JobID string `json:"job_id"`
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &start); err != nil {
+		t.Fatal(err)
+	}
+	if !start.OK || start.JobID == "" {
+		t.Fatalf("start: %+v", start)
+	}
+
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		statusReq := httptest.NewRequest(http.MethodGet, "/api/llm/ollama/pull/"+start.JobID, nil)
+		statusReq.SetPathValue("id", start.JobID)
+		statusRec := httptest.NewRecorder()
+		s.ollamaPullStatus(statusRec, statusReq)
+		var st struct {
+			OK        bool   `json:"ok"`
+			Status    string `json:"status"`
+			Total     int64  `json:"total"`
+			Completed int64  `json:"completed"`
+			Done      bool   `json:"done"`
+			Error     string `json:"error"`
+		}
+		if err := json.Unmarshal(statusRec.Body.Bytes(), &st); err != nil {
+			t.Fatal(err)
+		}
+		if !st.OK {
+			t.Fatalf("status: %+v", st)
+		}
+		if st.Done {
+			if st.Error != "" {
+				t.Fatalf("pull error: %s", st.Error)
+			}
+			if st.Status != "success" || st.Total != 100 || st.Completed != 40 {
+				t.Fatalf("final status: %+v", st)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for pull")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestOllamaPullValidation(t *testing.T) {
+	s := &Server{allowLoopbackModels: true}
+	call := func(body map[string]any) map[string]any {
+		payload, _ := json.Marshal(body)
+		req := httptest.NewRequest(http.MethodPost, "/api/llm/ollama/pull", bytes.NewReader(payload))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		s.ollamaPull(rec, req)
+		var out map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return out
+	}
+
+	out := call(map[string]any{"base_url": "https://ollama.com/v1", "model": "gemma4:cloud"})
+	if out["ok"] != false || !strings.Contains(out["error"].(string), "API key") {
+		t.Fatalf("cloud pull: %+v", out)
+	}
+
+	out = call(map[string]any{"base_url": "http://127.0.0.1:11434", "model": "   "})
+	if out["ok"] != false || !strings.Contains(out["error"].(string), "model id") {
+		t.Fatalf("empty model: %+v", out)
 	}
 }

@@ -2,9 +2,12 @@ package server
 
 import (
 	"archive/zip"
+	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -3811,6 +3814,225 @@ func (s *Server) ollamaSignout(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, 200, map[string]any{"ok": false, "error": fmt.Sprintf("Ollama sign-out failed (HTTP %d)", resp.StatusCode)})
 	}
+}
+
+// ollamaPullJob is the in-memory progress of one local Ollama pull.
+type ollamaPullJob struct {
+	Key       string
+	Model     string
+	Status    string
+	Digest    string
+	Total     int64
+	Completed int64
+	Done      bool
+	Error     string
+	Updated   time.Time
+}
+
+const ollamaPullRetention = 10 * time.Minute
+
+func newOllamaPullID() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return strconv.FormatInt(time.Now().UnixNano(), 36)
+	}
+	return hex.EncodeToString(b[:])
+}
+
+// pruneOllamaPullsLocked drops completed jobs after the retention window and
+// caps the map so a long-lived server does not keep every pull forever.
+func (s *Server) pruneOllamaPullsLocked() {
+	now := time.Now()
+	for id, j := range s.ollamaPulls {
+		if j.Done && now.Sub(j.Updated) > ollamaPullRetention {
+			delete(s.ollamaPulls, id)
+		}
+	}
+	for len(s.ollamaPulls) >= 64 {
+		var oldestID string
+		var oldest time.Time
+		for id, j := range s.ollamaPulls {
+			if j.Done && (oldestID == "" || j.Updated.Before(oldest)) {
+				oldestID, oldest = id, j.Updated
+			}
+		}
+		if oldestID == "" {
+			break
+		}
+		delete(s.ollamaPulls, oldestID)
+	}
+}
+
+func (s *Server) updateOllamaPull(jobID, status, digest string, total, completed int64) {
+	s.ollamaPullMu.Lock()
+	defer s.ollamaPullMu.Unlock()
+	j := s.ollamaPulls[jobID]
+	if j == nil {
+		return
+	}
+	if status != "" {
+		j.Status = status
+	}
+	if digest != "" {
+		j.Digest = digest
+	}
+	if total > 0 {
+		j.Total = total
+	}
+	if completed > 0 {
+		j.Completed = completed
+	}
+	j.Updated = time.Now()
+}
+
+func (s *Server) finishOllamaPull(jobID, errMsg string) {
+	s.ollamaPullMu.Lock()
+	defer s.ollamaPullMu.Unlock()
+	j := s.ollamaPulls[jobID]
+	if j == nil {
+		return
+	}
+	j.Done = true
+	j.Updated = time.Now()
+	if errMsg != "" {
+		j.Error = errMsg
+		j.Status = "error"
+		return
+	}
+	j.Status = "success"
+}
+
+// runOllamaPull consumes the local server's NDJSON progress stream. It uses a
+// detached context so closing the profile sheet does not cancel a large pull.
+func (s *Server) runOllamaPull(jobID, root, model string, client *http.Client, transport *http.Transport) {
+	defer transport.CloseIdleConnections()
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Hour)
+	defer cancel()
+	body, _ := json.Marshal(map[string]any{"model": model, "stream": true})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, root+"/api/pull", bytes.NewReader(body))
+	if err != nil {
+		s.finishOllamaPull(jobID, "failed to build the pull request")
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		s.finishOllamaPull(jobID, "Ollama server unreachable: "+err.Error())
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+		msg := strings.TrimSpace(string(b))
+		if msg == "" {
+			msg = fmt.Sprintf("pull failed (HTTP %d)", resp.StatusCode)
+		}
+		s.finishOllamaPull(jobID, msg)
+		return
+	}
+	scanner := bufio.NewScanner(resp.Body)
+	scanner.Buffer(make([]byte, 64<<10), 4<<20)
+	for scanner.Scan() {
+		line := bytes.TrimSpace(scanner.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+		var ev struct {
+			Status    string `json:"status"`
+			Digest    string `json:"digest"`
+			Total     int64  `json:"total"`
+			Completed int64  `json:"completed"`
+			Error     string `json:"error"`
+		}
+		if err := json.Unmarshal(line, &ev); err != nil {
+			continue
+		}
+		s.updateOllamaPull(jobID, ev.Status, ev.Digest, ev.Total, ev.Completed)
+		if strings.TrimSpace(ev.Error) != "" {
+			s.finishOllamaPull(jobID, ev.Error)
+			return
+		}
+		if ev.Status == "success" {
+			s.finishOllamaPull(jobID, "")
+			return
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		s.finishOllamaPull(jobID, "pull interrupted: "+err.Error())
+		return
+	}
+	s.finishOllamaPull(jobID, "pull ended before completion")
+}
+
+// ollamaPull starts a pull on the local Ollama server and returns a job id. The
+// browser polls ollamaPullStatus so a multi-gigabyte download does not hold an
+// HTTP request open, and closing the sheet does not cancel it.
+func (s *Server) ollamaPull(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ollamaAuthRequest
+		Model string `json:"model"`
+	}
+	if err := decode(w, r, &req); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	model := strings.TrimSpace(req.Model)
+	if model == "" || len(model) > 200 || strings.ContainsAny(model, " \t\r\n\x00") {
+		writeJSON(w, 200, map[string]any{"ok": false, "error": "enter a model id to pull"})
+		return
+	}
+	root, client, transport, ok := s.ollamaAuthClient(w, r, &req.ollamaAuthRequest, "/api/pull")
+	if !ok {
+		return
+	}
+	// A pull can legitimately run for hours; the job context bounds it.
+	client.Timeout = 0
+	key := root + "\x00" + model
+	s.ollamaPullMu.Lock()
+	if s.ollamaPulls == nil {
+		s.ollamaPulls = map[string]*ollamaPullJob{}
+	}
+	s.pruneOllamaPullsLocked()
+	for id, j := range s.ollamaPulls {
+		if j.Key == key && !j.Done {
+			s.ollamaPullMu.Unlock()
+			transport.CloseIdleConnections()
+			writeJSON(w, 200, map[string]any{"ok": true, "job_id": id})
+			return
+		}
+	}
+	jobID := newOllamaPullID()
+	s.ollamaPulls[jobID] = &ollamaPullJob{Key: key, Model: model, Status: "starting", Updated: time.Now()}
+	s.ollamaPullMu.Unlock()
+	go s.runOllamaPull(jobID, root, model, client, transport)
+	writeJSON(w, 200, map[string]any{"ok": true, "job_id": jobID})
+}
+
+// ollamaPullStatus reports one pull's progress.
+func (s *Server) ollamaPullStatus(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	s.ollamaPullMu.Lock()
+	j := s.ollamaPulls[id]
+	if j == nil {
+		s.ollamaPullMu.Unlock()
+		writeJSON(w, 200, map[string]any{"ok": false, "error": "pull job not found"})
+		return
+	}
+	out := map[string]any{
+		"ok":        true,
+		"model":     j.Model,
+		"status":    j.Status,
+		"digest":    j.Digest,
+		"total":     j.Total,
+		"completed": j.Completed,
+		"done":      j.Done,
+		"error":     j.Error,
+	}
+	if j.Done && time.Since(j.Updated) > ollamaPullRetention {
+		delete(s.ollamaPulls, id)
+	}
+	s.ollamaPullMu.Unlock()
+	writeJSON(w, 200, out)
 }
 
 // --- prompt template helpers (Go text/template + catalog whitelist) ---

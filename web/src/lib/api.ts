@@ -90,6 +90,8 @@ import type {
   NotificationDelivery,
   NotificationFilter,
   NotificationMeta,
+  OllamaPullStart,
+  OllamaPullStatus,
   OllamaSession,
   OOBProbe,
   OOBShellSession,
@@ -1569,6 +1571,11 @@ export const api = {
     post<OllamaSession>("/llm/ollama/session", { base_url, proxy, profile_id }),
   ollamaSignout: (base_url: string, proxy = "", profile_id?: number) =>
     post<{ ok: boolean; error?: string }>("/llm/ollama/signout", { base_url, proxy, profile_id }),
+  // Pull a model into the local Ollama server. The call returns immediately and
+  // the browser polls the job id; a large download must not hold the request.
+  ollamaPull: (base_url: string, model: string, proxy = "", profile_id?: number) =>
+    post<OllamaPullStart>("/llm/ollama/pull", { base_url, model, proxy, profile_id }),
+  ollamaPullStatus: (job_id: string) => get<OllamaPullStatus>(`/llm/ollama/pull/${encodeURIComponent(job_id)}`),
 
   // ---- GitHub Copilot sign-in (OAuth device flow) ----
   // The GitHub token never reaches the browser: the flow returns a one-time
