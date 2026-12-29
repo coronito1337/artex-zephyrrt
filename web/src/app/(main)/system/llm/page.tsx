@@ -1607,7 +1607,7 @@ function ProfileSheet({
             {format === "ollama" && (
               <p className="text-muted-foreground text-xs">
                 {t(
-                  "Local: http://localhost:11434/v1 (no key). Cloud: https://ollama.com/v1 with an Ollama API key. Community/private cloud models are read from /api/tags; if one is still missing, paste its exact model ID or use a signed-in local Ollama server.",
+                  "Local: http://localhost:11434/v1 (no key). Cloud: https://ollama.com/v1 with an Ollama API key. Community/private models are discovered from the public Ollama library, but direct Ollama Cloud may return 404 for them; to run them, use a signed-in local Ollama server (ollama signin, then pull the model) and point this profile at http://host.docker.internal:11434/v1.",
                 )}
               </p>
             )}
