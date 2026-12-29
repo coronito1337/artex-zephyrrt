@@ -133,6 +133,56 @@ func (s *Server) probeNodeHealth(ctx context.Context, n *db.OOBNode) (*nodeHealt
 	return &h, nil
 }
 
+// applyStoredNodeListeners re-pushes the panel's persisted listener set to a
+// reachable node and records the statuses the node reports. A node restart
+// starts with an empty listener table; this makes the Test action restore it
+// instead of leaving OOB callbacks silently dead.
+func (s *Server) applyStoredNodeListeners(ctx context.Context, pg *db.DB, n *db.OOBNode) error {
+	ls, err := pg.ListOOBListeners(ctx, n.ID)
+	if err != nil {
+		return err
+	}
+	if len(ls) == 0 {
+		return nil
+	}
+	nc, err := s.nodeClient(ctx, n)
+	if err != nil {
+		return err
+	}
+	var resp struct {
+		Listeners []map[string]any `json:"listeners"`
+	}
+	code, raw, err := nc.do(ctx, http.MethodPut, "/v1/listeners", ls, &resp)
+	if err != nil {
+		return err
+	}
+	if code < 200 || code >= 300 {
+		return errors.New(nodeErrorText(code, raw))
+	}
+	applied := convertNodeListeners(resp.Listeners)
+	byKey := map[string]*db.OOBListener{}
+	for _, a := range applied {
+		byKey[fmt.Sprintf("%d/%s", a.Port, a.Transport)] = a
+	}
+	for _, l := range ls {
+		if a, ok := byKey[fmt.Sprintf("%d/%s", l.Port, l.Transport)]; ok {
+			l.Status = a.Status
+			l.StatusDetail = a.StatusDetail
+			if a.Mode != "" {
+				l.Mode = a.Mode
+			}
+		} else {
+			l.Status = "error"
+			l.StatusDetail = "node did not report this listener"
+		}
+	}
+	if err := pg.ReplaceOOBListeners(ctx, n.ID, ls); err != nil {
+		return err
+	}
+	_ = nc.notifyListeners(ctx, ls)
+	return nil
+}
+
 // ---------- system OOB nodes ----------
 
 func (s *Server) pgListOOBNodes(w http.ResponseWriter, r *http.Request) {
@@ -346,6 +396,18 @@ func (s *Server) pgTestOOBNode(w http.ResponseWriter, r *http.Request) {
 		_ = pg.SetOOBNodeHealth(r.Context(), id, "offline", "", "", herr.Error())
 		writeJSON(w, 200, map[string]any{"ok": false, "error": herr.Error()})
 		return
+	}
+	if n.Kind == "artex_node" {
+		if lerr := s.applyStoredNodeListeners(r.Context(), pg, n); lerr != nil {
+			msg := "node reachable, but listeners could not be applied: " + lerr.Error()
+			_ = pg.SetOOBNodeHealth(r.Context(), id, "degraded", "", "", msg)
+			writeJSON(w, 200, map[string]any{"ok": false, "error": msg})
+			return
+		}
+		// Reprobe so the response reports the listeners now attached.
+		if h2, err := s.probeNodeHealth(r.Context(), n); err == nil {
+			h = h2
+		}
 	}
 	caps := h.Capabilities
 	if len(caps) == 0 {
