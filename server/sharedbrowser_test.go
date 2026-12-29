@@ -22,6 +22,7 @@ import (
 
 	"github.com/Autumn-27/artex/agent"
 	"github.com/Autumn-27/artex/db"
+	"github.com/Autumn-27/artex/internal/browserheaders"
 	"github.com/gorilla/websocket"
 )
 
@@ -203,6 +204,7 @@ func TestSharedBrowserArgsHardening(t *testing.T) {
 	args := sharedBrowserArgs("/data/browser-profiles/task-7", "http://127.0.0.1:8788", spki, "linux", false)
 	hasPipe := false
 	hasSPKI := false
+	hasUA := false
 	for _, a := range args {
 		if a == "--remote-debugging-pipe" {
 			hasPipe = true
@@ -210,13 +212,16 @@ func TestSharedBrowserArgsHardening(t *testing.T) {
 		if a == "--ignore-certificate-errors-spki-list="+spki {
 			hasSPKI = true
 		}
+		if strings.HasPrefix(a, "--user-agent="+browserheaders.UserAgent) {
+			hasUA = true
+		}
 		if a == "--ignore-certificate-errors" {
 			t.Fatalf("forbidden --ignore-certificate-errors present in args: %v", args)
 		}
 		if strings.HasPrefix(a, "--remote-debugging-port") || strings.HasPrefix(a, "--remote-debugging-address") {
 			t.Fatalf("Linux must not open a DevTools TCP port: %v", args)
 		}
-		if strings.Contains(a, "AutomationControlled") || strings.HasPrefix(a, "--user-agent") {
+		if strings.Contains(a, "AutomationControlled") {
 			t.Fatalf("anti-bot stealth flag must not be emitted: %v", args)
 		}
 	}
@@ -225,6 +230,9 @@ func TestSharedBrowserArgsHardening(t *testing.T) {
 	}
 	if !hasSPKI {
 		t.Fatalf("expected --ignore-certificate-errors-spki-list=%s, got %v", spki, args)
+	}
+	if !hasUA {
+		t.Fatalf("expected a regular browser --user-agent, got %v", args)
 	}
 }
 
@@ -249,13 +257,13 @@ func TestSharedBrowserHeadedMode(t *testing.T) {
 	if has(headed, "--headless=new") {
 		t.Fatalf("headed mode must not pass --headless=new: %v", headed)
 	}
-	for _, want := range []string{"--remote-debugging-pipe", "--user-data-dir=" + profile, "--no-sandbox", "about:blank"} {
+	for _, want := range []string{"--remote-debugging-pipe", "--user-agent=" + browserheaders.UserAgent, "--lang=en-US", "--user-data-dir=" + profile, "--no-sandbox", "about:blank"} {
 		if !has(headed, want) {
 			t.Fatalf("headed args missing %q: %v", want, headed)
 		}
 	}
 	for _, a := range headed {
-		if a == "--ignore-certificate-errors" || strings.Contains(a, "AutomationControlled") || strings.HasPrefix(a, "--user-agent") {
+		if a == "--ignore-certificate-errors" || strings.Contains(a, "AutomationControlled") {
 			t.Fatalf("headed mode must keep hardening flags intact: %v", headed)
 		}
 	}

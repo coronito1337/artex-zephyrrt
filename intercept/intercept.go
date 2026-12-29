@@ -28,7 +28,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Autumn-27/artex/config"
 	"github.com/Autumn-27/artex/db"
 	"golang.org/x/text/unicode/norm"
 	shsyntax "mvdan.cc/sh/v3/syntax"
@@ -120,8 +119,6 @@ type TargetScope struct {
 	Turbo          func() bool
 	WaitBound      time.Duration
 	Interceptor    *Interceptor
-
-	AssessmentIdentity config.AssessmentIdentity // operator-configured identity of this task only
 }
 
 // WithTargetScope returns a child context carrying the target-gate scope of the

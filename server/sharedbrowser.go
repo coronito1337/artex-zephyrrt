@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Autumn-27/artex/internal/browserheaders"
 	"github.com/Autumn-27/artex/traffic"
 )
 
@@ -50,10 +51,11 @@ import (
 //   - With traffic capture on, Chromium trusts only the recording proxy CA SPKI
 //     pin (--ignore-certificate-errors-spki-list) and never passes
 //     --ignore-certificate-errors.
-//   - Policy: ARTEX does not apply anti-bot stealth flags
-//     (--disable-blink-features=AutomationControlled or HeadlessChrome UA
-//     rewriting). Human verification challenges are detected and handed off to
-//     the operator via ask_operator.
+//   - Policy: ZephyrRT does not apply anti-bot stealth flags
+//     (--disable-blink-features=AutomationControlled). It does launch with a
+//     regular desktop Chrome User-Agent and language so headless Chromium does
+//     not advertise HeadlessChrome on target traffic. Human verification
+//     challenges are detected and handed off to the operator via ask_operator.
 
 const (
 	sharedBrowserWidth  = 1280
@@ -332,6 +334,8 @@ func sharedBrowserArgs(profileDir, proxy, caSPKI, goos string, headed bool) []st
 		args = append(args, "--remote-debugging-pipe")
 	}
 	args = append(args,
+		"--user-agent="+browserheaders.UserAgent,
+		"--lang=en-US",
 		"--user-data-dir="+profileDir,
 		"--no-first-run",
 		"--no-default-browser-check",

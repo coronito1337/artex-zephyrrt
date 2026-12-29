@@ -25,11 +25,11 @@ import (
 	"time"
 
 	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/config"
 	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/artex/egress"
 	"github.com/Autumn-27/artex/guard"
 	"github.com/Autumn-27/artex/intercept"
+	"github.com/Autumn-27/artex/internal/browserheaders"
 	"github.com/Autumn-27/artex/notify"
 	"github.com/Autumn-27/artex/sandbox"
 	"github.com/Autumn-27/norma/permission"
@@ -878,12 +878,12 @@ func (s *Server) runHTTPTool(ctx context.Context, key string, execRaw json.RawMe
 	for k, v := range spec.Headers {
 		req.Header.Set(k, renderTemplate(v, params, identity))
 	}
+	// Default to a normal browser fingerprint; the tool's configured headers
+	// above win, and the old assessment label is deliberately not applied.
+	browserheaders.Apply(req.Header)
 	client := &http.Client{Timeout: timeoutOr(spec.TimeoutMs, 30000)}
 	// Every redirect hop goes through the target gate, as the rendered URL did.
 	client.CheckRedirect = intercept.RedirectCheck(key)
-	if intercept.ApplyAssessmentUserAgent(req) {
-		client.CheckRedirect = assessmentRedirectCheck(client.CheckRedirect)
-	}
 	if sbPolicy != nil {
 		client.CheckRedirect = sandboxRedirectCheck(policyFn, client.CheckRedirect)
 	}
@@ -1148,19 +1148,6 @@ func secretOriginRedirectCheck(origin string, check func(*http.Request, []*http.
 		next, err := canonicalOrigin(req.URL)
 		if err != nil || next != origin {
 			return errors.New("redirect to a different origin refused: this HTTP tool sends stored headers or body")
-		}
-		return check(req, via)
-	}
-}
-
-// assessmentRedirectCheck sheds the generated identifier on the first redirect
-// to another origin. net/http copies headers from the initial request for each
-// hop, so check the previous hop to keep the identifier off after that point.
-func assessmentRedirectCheck(check func(*http.Request, []*http.Request) error) func(*http.Request, []*http.Request) error {
-	return func(req *http.Request, via []*http.Request) error {
-		previous := via[len(via)-1]
-		if previous.Header.Get("User-Agent") == "" || !config.SameAssessmentOrigin(previous.URL, req.URL) {
-			req.Header.Del("User-Agent")
 		}
 		return check(req, via)
 	}

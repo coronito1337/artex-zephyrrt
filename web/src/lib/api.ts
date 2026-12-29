@@ -1564,7 +1564,7 @@ export const api = {
     }),
 
   // ---- Local Ollama account (ollama signin) ----
-  // The local server owns the credential; ARTEX only asks who is signed in and,
+  // The local server owns the credential; ZephyrRT only asks who is signed in and,
   // when signed out, gets the authorization URL that adds this server's key to
   // the account. Poll ollamaSession until signed_in becomes true.
   ollamaSession: (base_url: string, proxy = "", profile_id?: number) =>

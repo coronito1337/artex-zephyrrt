@@ -146,8 +146,8 @@ not the console afterwards.
   [Option 4](README.md#option-4-cross-platform-release-archives).
 - Build the single binary from source: see
   [Option 3](README.md#option-3-build-the-single-binary-from-source).
-- Prebuilt binaries and GHCR images are upstream ARTEX, not this fork; see
-  [Upstream ARTEX images and release binaries](README.md#upstream-artex-images-and-release-binaries-reference-only).
+- Prebuilt binaries and GHCR images are upstream ZephyrRT, not this fork; see
+  [Upstream ZephyrRT images and release binaries](README.md#upstream-artex-images-and-release-binaries-reference-only).
 - Kubernetes: the Helm chart in [`deploy/helm/artex`](deploy/helm/artex/README.md) runs the panel,
   PostgreSQL and the sandbox runner with its Kubernetes backend: each task runs in its own pods, and
   no container runtime socket is mounted. It needs Kubernetes 1.31 or later, a CNI that enforces

@@ -127,8 +127,6 @@ type Task struct {
 	turbo       atomic.Bool
 	interceptor *intercept.Interceptor // owner of the target gate, handed to the scope
 
-	assessmentIdentity config.AssessmentIdentity // assigned by the manager before publishing the task
-
 	// pendingTriggers accumulates the concrete changes (worker done / finding) that
 	// fired planning rounds since the last one consumed them. The debounce coalesces
 	// a burst into one round, so several may pile up before drainTriggers() clears them.
@@ -357,8 +355,6 @@ type Manager struct {
 	oob         *oobLink               // opt-in task-scoped OOB callback listener (oob.go); nil while off
 	engine      atomic.Pointer[Engine] // running engine, set by NewEngine
 
-	taskUserAgents config.TaskUserAgents // existing tasks verified at startup
-
 	// Capture-proxy rewrite rules: rewriteMu serializes reloads, rewriteSet is
 	// the snapshot last compiled, rewriteErrors outlives the reloads.
 	rewriteMu     sync.Mutex
@@ -564,10 +560,6 @@ func (m *Manager) Enrich() *enrich.Engine { return m.enrich }
 func NewManager(dir, proxyAddr string) (*Manager, error) {
 	// Before any agent or tool exists (datadir_private.go).
 	disableNormaRipgrepInstall()
-	cfg, err := config.Load()
-	if err != nil {
-		return nil, err
-	}
 	// An ARTEX_JEPA_* value that cannot be read stops the start, like any other
 	// configuration error. Everything else about the world model fails open.
 	jepaCfg, err := jepa.FromEnv()
@@ -602,20 +594,6 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Reject deferred activation: a configured ID that does not exist at startup
-	// must not start tagging requests if a task is assigned that ID later.
-	for taskID := range cfg.TaskUserAgents {
-		id, _ := strconv.ParseInt(taskID, 10, 64) // validated when the config was loaded
-		task, err := pg.GetTask(id)
-		if err != nil {
-			pg.Close()
-			return nil, fmt.Errorf("check task_user_agents task ID %s: %w", taskID, err)
-		}
-		if task == nil {
-			log.Printf("[config] task_user_agents task ID %s is unavailable, ignoring its entry", taskID)
-			delete(cfg.TaskUserAgents, taskID)
-		}
-	}
 	// Before anything reads a stored secret: load the key, encrypt legacy plaintext.
 	if err := pg.InitSecrets(config.KeyDir()); err != nil {
 		pg.Close()
@@ -642,7 +620,6 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	}
 	m := &Manager{
 		dir: dir, pg: pg, assets: pg.Assets(), tasks: map[string]*Task{}, interceptor: intercept.New(pg),
-		taskUserAgents: cfg.TaskUserAgents,
 	}
 	// Load the global egress proxy before starting listeners so a read error
 	// fails closed instead of silently serving direct egress.
@@ -1421,7 +1398,6 @@ func taskFromPG(pt *pgdb.Task, store *pgdb.ExplorationStore, ic *intercept.Inter
 
 func (m *Manager) taskFromPG(pt *pgdb.Task) *Task {
 	t := taskFromPG(pt, m.pg.Exploration(pt.ExplorationID), m.interceptor)
-	t.assessmentIdentity = m.taskUserAgents[t.ID]
 	return t
 }
 
@@ -1433,7 +1409,6 @@ func (m *Manager) taskFromPG(pt *pgdb.Task) *Task {
 func (t *Task) targetScope(wait time.Duration) intercept.TargetScope {
 	return intercept.TargetScope{
 		TaskID: t.ID, Enabled: t.targetGate.Load, Turbo: t.turbo.Load, WaitBound: wait, Interceptor: t.interceptor,
-		AssessmentIdentity: t.assessmentIdentity,
 	}
 }
 

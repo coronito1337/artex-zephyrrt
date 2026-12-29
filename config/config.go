@@ -31,9 +31,8 @@ type Database struct {
 
 // Config is the on-disk config file shape.
 type Config struct {
-	Database       Database       `json:"database"`
-	SkillDir       string         `json:"skill_dir"`
-	TaskUserAgents TaskUserAgents `json:"task_user_agents,omitempty"`
+	Database Database `json:"database"`
+	SkillDir string   `json:"skill_dir"`
 }
 
 // BaseDir is the directory that anchors all runtime artifacts (config.json and
@@ -143,13 +142,9 @@ func Load() (Config, error) {
 	}
 	var disk struct {
 		Config
-		LegacyTaskUserAgents json.RawMessage `json:"assessment_identification"`
 	}
 	if err := json.Unmarshal(b, &disk); err != nil {
 		return Config{}, fmt.Errorf("parse config file %s: %w", path, err)
-	}
-	if disk.LegacyTaskUserAgents != nil {
-		return Config{}, fmt.Errorf("parse config file %s: assessment_identification was replaced by task_user_agents. Move each task entry to task_user_agents with its origins list", path)
 	}
 	return disk.Config, nil
 }

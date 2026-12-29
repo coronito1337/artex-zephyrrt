@@ -25,6 +25,7 @@ import (
 	"github.com/Autumn-27/artex/agent"
 	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/artex/guard"
+	"github.com/Autumn-27/artex/internal/browserheaders"
 	"github.com/Autumn-27/artex/llmrec"
 	"github.com/Autumn-27/artex/traffic"
 )
@@ -874,7 +875,7 @@ func TestBanCheckSendsOneLightRequest(t *testing.T) {
 		if c.Status != 429 || c.Header.Get("Retry-After") != "900" || !strings.HasPrefix(string(c.Body), "slow x") || len(c.Body) > banCheckMaxRead || c.NotSent {
 			t.Fatalf("tls=%v: %d %v, %d bytes", useTLS, c.Status, c.Header, len(c.Body))
 		}
-		if want := []string{fmt.Sprintf("GET / %s map[Accept:[*/*] Connection:[close] User-Agent:[artex-health-check]]", addr)}; !reflect.DeepEqual(got, want) {
+		if want := []string{fmt.Sprintf("GET / %s map[Accept:[*/*] Accept-Language:[en-US,en;q=0.9] Connection:[close] User-Agent:[%s]]", addr, browserheaders.UserAgent)}; !reflect.DeepEqual(got, want) {
 			t.Fatalf("tls=%v: requests %q, want %q", useTLS, got, want)
 		}
 	}

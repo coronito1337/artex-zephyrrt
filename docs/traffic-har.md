@@ -107,7 +107,7 @@ inputs use the browser's local timezone and convert to UTC for API requests.
 
 ### HAR 1.2 compliance & unknown placeholders
 
-- `log.version` is `"1.2"` and `log.creator` is `{"name": "ARTEX", "version": "<build-version>"}`.
+- `log.version` is `"1.2"` and `log.creator` is `{"name": "ZephyrRT", "version": "<build-version>"}`.
 - `startedDateTime` is formatted from `exchanges.ts` as UTC RFC 3339, and `_artexExchangeId` carries the exchange's stored ID.
 - Request and response headers are parsed from the stored raw heads (`req_head` / `resp_head`). ZephyrRT does not invent `serverIPAddress` or headers that are not present in the store.
 - Required HAR 1.2 fields whose values are not recorded by ZephyrRT are emitted with explicit **unknown placeholders** rather than fabricated measurements:

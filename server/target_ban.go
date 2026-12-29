@@ -23,6 +23,7 @@ import (
 	"github.com/Autumn-27/artex/agent"
 	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/artex/intercept"
+	"github.com/Autumn-27/artex/internal/browserheaders"
 	"github.com/Autumn-27/artex/llmrec"
 	"github.com/Autumn-27/artex/traffic"
 )
@@ -506,7 +507,7 @@ func banCheckWithDial(ctx context.Context, target, scheme string, dial targetLiv
 			return traffic.BanCheck{}
 		}
 	}
-	if _, err := io.WriteString(conn, "GET / HTTP/1.1\r\nHost: "+name+"\r\nUser-Agent: artex-health-check\r\nAccept: */*\r\nConnection: close\r\n\r\n"); err != nil {
+	if _, err := io.WriteString(conn, "GET / HTTP/1.1\r\nHost: "+name+"\r\nUser-Agent: "+browserheaders.UserAgent+"\r\nAccept: */*\r\nAccept-Language: en-US,en;q=0.9\r\nConnection: close\r\n\r\n"); err != nil {
 		return traffic.BanCheck{}
 	}
 	resp, err := http.ReadResponse(bufio.NewReader(io.LimitReader(conn, banCheckMaxRead)), &http.Request{Method: http.MethodGet})

@@ -1,7 +1,7 @@
 # Sandbox runtime evaluation: current decision and historical research
 
 Reconciled 2026-12-02 against main
-[`8f91643`](https://github.com/BaaRai/ARTEX/tree/8f91643).
+[`8f91643`](https://github.com/BaaRai/ZephyrRT/tree/8f91643).
 **Current execution backend: Docker, already integrated upstream.**
 Companions: [scope/audit status](managed-execution-scope-and-audit.md) and
 [backend decision](bubblewrap-backend-plan.md).
@@ -14,7 +14,7 @@ architecture and selected a new bubblewrap adapter. That selection is superseded
 it must not be presented as an outstanding implementation prerequisite.
 
 The detailed, dated research is preserved in
-[the previous evaluation](https://github.com/renaesop/ARTEX/blob/bd3547a3d65a609a2d5483a3593ce1113f7c8de7/docs/sandbox-runtime-evaluation.md).
+[the previous evaluation](https://github.com/renaesop/ZephyrRT/blob/bd3547a3d65a609a2d5483a3593ce1113f7c8de7/docs/sandbox-runtime-evaluation.md).
 Its package/release numbers, vendor feature claims and Windows limitations are a
 historical snapshot, not current version recommendations or new qualification.
 This revision checks ZephyrRT source/PR state; it does not repeat every vendor survey,
@@ -24,7 +24,7 @@ install an alternative runtime or run new cross-platform containment benchmarks.
 
 Main already provides an authenticated Go runner, per-task Docker workers and
 networks, scope-enforcing proxies, isolation defaults, image packaging and
-lifecycle cleanup. [#764](https://github.com/BaaRai/ARTEX/pull/764) is now merged.
+lifecycle cleanup. [#764](https://github.com/BaaRai/ZephyrRT/pull/764) is now merged.
 Building a parallel bubblewrap supervisor/private gateway bridge would duplicate
 substantial delivered work and introduce another lifecycle/support contract.
 
@@ -37,7 +37,7 @@ or happens to use Go.
 Docker is not declared universally superior, and existing integration is not
 proof of complete security qualification. Keep hardening the current implementation
 against its stated guarantees. The exact distinction between main and pending
-[#596](https://github.com/BaaRai/ARTEX/pull/596) is maintained in the
+[#596](https://github.com/BaaRai/ZephyrRT/pull/596) is maintained in the
 [completion matrix](managed-execution-scope-and-audit.md#completion-assessment).
 
 ## Four different portability claims

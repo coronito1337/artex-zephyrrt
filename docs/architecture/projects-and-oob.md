@@ -2,7 +2,7 @@
 
 - **Status:** Draft for review (revised 3 — adds skill refresh job)
 - **Date:** 2026-12-26
-- **Baseline:** [`BaaRai/ARTEX`](https://github.com/BaaRai/ARTEX) `main` @ `fbfc2a99f9e3db06994fe0b306f8d4893aa21d0e`
+- **Baseline:** [`BaaRai/ZephyrRT`](https://github.com/BaaRai/ZephyrRT) `main` @ `fbfc2a99f9e3db06994fe0b306f8d4893aa21d0e`
 - **Scope:** Architecture and data model for:
   1. Clients → projects, with strict per-project isolation of credentials and all engagement data.
   2. A Burp-Collaborator-style, self-hostable OOB node usable on the operator's machine or on a remote host (e.g. an AWS EC2 instance), with arbitrary listener ports/protocols.

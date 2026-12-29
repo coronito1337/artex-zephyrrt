@@ -1,6 +1,6 @@
 # ZephyrRT engagement console — fresh deployment
 
-This is the ZephyrRT fork used for engagement work: company-filtered projects,
+This is the ZephyrRT fork of ARTEX used for engagement work: company-filtered projects,
 project-scoped engagement data, OOB callbacks, task-owned reverse shells,
 loot inventory and USD costs.
 

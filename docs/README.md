@@ -67,7 +67,7 @@ the fresh-deploy path, and the README covers configuration.
 - [Black-box external attack-surface methodology (field lessons)](external-surface-methodology.md)
 - [Reviewing a published vulnerability advisory](operator-advisory-review.md)
 - [Managed execution scope and access audit](managed-execution-scope-and-audit.md)
-- [Scanner User-Agent](scanner-user-agent.md)
+- [Target HTTP headers](scanner-user-agent.md)
 - [AI PR Review: REA Analysis and ZephyrRT Integration Plan](ai-pr-review-technology.md)
 
 ## Testing and benchmarking

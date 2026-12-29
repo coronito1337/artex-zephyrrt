@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Autumn-27/artex/db"
+	"github.com/Autumn-27/artex/internal/browserheaders"
 	"github.com/Autumn-27/artex/skillrefresh"
 	"github.com/Autumn-27/norma/llm"
 )
@@ -535,7 +536,7 @@ func (s *Server) skillRefreshPipeline(ctx context.Context, run *db.SkillRefreshR
 		}
 		auth, _ := pg.SkillRefreshSourceAuth(ctx, src.ID)
 		res, ferr := skillrefresh.Fetch(ctx, src.Kind, src.URL, auth, src.ETag, src.LastModified, skillrefresh.FetchOptions{
-			AllowPrivate: skillRefreshAllowPrivate(), MaxItems: st.MaxItemsPerSource, UserAgent: "artex-skill-refresh/1.0",
+			AllowPrivate: skillRefreshAllowPrivate(), MaxItems: st.MaxItemsPerSource, UserAgent: browserheaders.UserAgent,
 		})
 		interval := time.Duration(src.PollIntervalS) * time.Second
 		if interval < time.Hour {

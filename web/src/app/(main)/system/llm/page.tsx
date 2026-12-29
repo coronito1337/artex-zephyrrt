@@ -638,12 +638,12 @@ function CopilotSignIn({
   );
 }
 
-// Local Ollama sign-in. The local server owns the ollama.com credential; ARTEX
+// Local Ollama sign-in. The local server owns the ollama.com credential; ZephyrRT
 // asks /api/me who is signed in. When signed out, the server returns a
 // https://ollama.com/connect?... URL that authorizes this server's public key.
 // The browser opens that URL and this panel polls until the server reports the
 // account. This is what makes community/cloud models usable through a local
-// Ollama without passing an API key to ARTEX.
+// Ollama without passing an API key to ZephyrRT.
 function OllamaSignIn({ baseUrl, proxy, profileId }: { baseUrl: string; proxy: string; profileId?: number }) {
   const [user, setUser] = React.useState<OllamaUser | null>(null);
   const [signinUrl, setSigninUrl] = React.useState("");

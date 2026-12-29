@@ -37,6 +37,7 @@ import (
 	"github.com/Autumn-27/artex/agent"
 	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/artex/intercept"
+	"github.com/Autumn-27/artex/internal/browserheaders"
 	"github.com/Autumn-27/artex/notify"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/skill"
@@ -3605,7 +3606,7 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 			if _, err := guard.validateURL(r.Context(), libraryURL, "endpoint"); err == nil {
 				req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, libraryURL, nil)
 				if err == nil {
-					req.Header.Set("User-Agent", "ARTEX/model-list")
+					req.Header.Set("User-Agent", browserheaders.UserAgent)
 					resp, err := client.Do(req)
 					if err == nil {
 						body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))

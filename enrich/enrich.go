@@ -30,6 +30,7 @@ import (
 	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/artex/egress"
 	"github.com/Autumn-27/artex/intercept"
+	"github.com/Autumn-27/artex/internal/browserheaders"
 	"github.com/Autumn-27/artex/sandbox"
 
 	"github.com/miekg/dns"
@@ -552,7 +553,7 @@ func (e *Engine) doHTTP(ctx context.Context, rawURL string) {
 	if err != nil {
 		return
 	}
-	intercept.ApplyAssessmentUserAgent(req)
+	browserheaders.Apply(req.Header)
 	client := e.client
 	if e.sandboxPolicy != nil {
 		if policy := e.sandboxPolicy(ctx); policy != nil {

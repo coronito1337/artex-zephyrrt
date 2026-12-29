@@ -19,6 +19,7 @@ import (
 
 	"github.com/Autumn-27/artex/egress"
 	"github.com/Autumn-27/artex/intercept"
+	"github.com/Autumn-27/artex/internal/browserheaders"
 	"github.com/Autumn-27/artex/sandbox"
 	actool "github.com/Autumn-27/norma/tool"
 )
@@ -217,7 +218,7 @@ func (c *cveLookupClient) lookupVia(ctx context.Context, rawID, proxy, caCert st
 		return "", errors.New("CVE lookup request could not be prepared")
 	}
 	request.Header.Set("Accept", "application/json")
-	request.Header.Set("User-Agent", "ARTEX-cve-lookup")
+	request.Header.Set("User-Agent", browserheaders.UserAgent)
 	if proxy != "" && caCert != "" && !SandboxRequired() {
 		proxy = RecordingProxyTaskURLFor(proxy, recordingProxyTaskID(ctx, nil), false)
 	}
