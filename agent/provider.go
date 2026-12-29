@@ -175,13 +175,18 @@ const DefaultOllamaBaseURL = "http://127.0.0.1:11434/v1"
 const ollamaPlaceholderKey = "ollama"
 
 // normalizeOllamaBaseURL maps whatever the operator typed onto the /v1 root the
-// OpenAI-compatible provider expects: it trims trailing slashes, strips a pasted
-// "/chat/completions" suffix, an empty value becomes the local default, and a
-// missing "/v1" is appended so the natural "http://host:11434" also works.
-// Shared by the saved profile path (ConfigFrom) and the environment path
-// (FromEnv): both used to differ, and only the profile path normalized.
+// OpenAI-compatible provider expects. It accepts the server root, /v1, the native
+// /api root, /api/chat, and a full /chat/completions endpoint, so an Ollama Cloud
+// value copied from the docs does not become the invalid /api/v1. An empty value
+// becomes the local default. Shared by the saved profile path (ConfigFrom) and
+// the environment path (FromEnv).
 func normalizeOllamaBaseURL(raw string) string {
-	b := strings.TrimRight(strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(raw), "/ "), "/chat/completions"), "/")
+	b := strings.TrimRight(strings.TrimSpace(raw), "/ ")
+	for _, suffix := range []string{"/v1/chat/completions", "/chat/completions", "/api/chat"} {
+		b = strings.TrimSuffix(b, suffix)
+	}
+	b = strings.TrimSuffix(b, "/api")
+	b = strings.TrimRight(b, "/ ")
 	if b == "" {
 		return DefaultOllamaBaseURL
 	}

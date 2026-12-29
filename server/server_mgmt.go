@@ -37,6 +37,7 @@ import (
 	"github.com/Autumn-27/artex/notify"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/skill"
+	"golang.org/x/net/html"
 	"gopkg.in/yaml.v3"
 )
 
@@ -3139,6 +3140,107 @@ func firstTokenCount(fields ...json.RawMessage) int {
 	return 0
 }
 
+// ollamaListURLs derives the native /api/tags and OpenAI-compatible /v1/models
+// URLs from any of the Ollama base URL forms users paste: the server root, /v1,
+// /api, /api/chat, or a full chat-completions endpoint. A query or fragment is
+// dropped because the model-list endpoints do not use them.
+func ollamaListURLs(raw string) (tagsURL, modelsURL string) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		u, _ = url.Parse(agent.DefaultOllamaBaseURL)
+	}
+	u.RawQuery = ""
+	u.Fragment = ""
+	p := strings.TrimRight(u.Path, "/")
+	for _, suffix := range []string{"/v1/chat/completions", "/chat/completions", "/api/chat"} {
+		p = strings.TrimSuffix(p, suffix)
+	}
+	if strings.HasSuffix(p, "/v1") {
+		p = strings.TrimSuffix(p, "/v1")
+	}
+	if strings.HasSuffix(p, "/api") {
+		p = strings.TrimSuffix(p, "/api")
+	}
+	u.Path = strings.TrimRight(p, "/")
+	tags := *u
+	tags.Path = u.Path + "/api/tags"
+	models := *u
+	models.Path = u.Path + "/v1/models"
+	return tags.String(), models.String()
+}
+
+// ollamaCloudHost reports whether a base URL points at the hosted Ollama Cloud.
+func ollamaCloudHost(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return host == "ollama.com" || strings.HasSuffix(host, ".ollama.com")
+}
+
+// ollamaCommunityNamespace returns the publisher namespace of a community model
+// id such as "andreachupateclas/deepseek-v4.1-uncensored-tools". Official/model
+// ids without a slash return "".
+func ollamaCommunityNamespace(model string) string {
+	model = strings.TrimSpace(model)
+	ns, _, ok := strings.Cut(model, "/")
+	if !ok || strings.TrimSpace(ns) == "" || strings.ContainsAny(ns, " \t\r\n?&=") {
+		return ""
+	}
+	return ns
+}
+
+// parseOllamaLibraryHTML extracts model ids from the public Ollama library
+// search page. The page has no JSON API: the hosted /api/tags endpoint lists the
+// official cloud catalog only, while community cloud models are published in the
+// library under a user namespace. This is a best-effort supplement and never
+// replaces the API lists.
+func parseOllamaLibraryHTML(body io.Reader) []string {
+	doc, err := html.Parse(body)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	seen := make(map[string]bool)
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		if n.Type == html.ElementNode && n.Data == "a" {
+			class, href := "", ""
+			for _, attr := range n.Attr {
+				switch attr.Key {
+				case "class":
+					class = attr.Val
+				case "href":
+					href = attr.Val
+				}
+			}
+			if strings.Contains(class, "group grid") {
+				if u, err := url.Parse(href); err == nil {
+					parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+					if len(parts) == 2 {
+						id := strings.TrimSpace(parts[1])
+						if parts[0] == "library" {
+							id = strings.TrimSpace(parts[1])
+						} else if !strings.ContainsAny(parts[0], " \t") {
+							id = parts[0] + "/" + parts[1]
+						}
+						if id != "" && !seen[id] {
+							seen[id] = true
+							out = append(out, id)
+						}
+					}
+				}
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(doc)
+	return out
+}
+
 // pgListModels fetches available models from the provider's API endpoint.
 // Supports OpenAI-format (GET /models), Anthropic-format (GET /v1/models),
 // Ollama (keyless OpenAI-compatible GET /v1/models on the local server) and
@@ -3148,6 +3250,7 @@ func firstTokenCount(fields ...json.RawMessage) int {
 func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Provider  string `json:"provider"` // "openai" | "anthropic" | "ollama" | "copilot"
+		Model     string `json:"model"`    // current model id; Ollama Cloud uses its namespace for community discovery
 		BaseURL   string `json:"base_url"`
 		APIKey    string `json:"api_key"`
 		Proxy     string `json:"proxy"`
@@ -3243,21 +3346,23 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 		b := strings.TrimRight(strings.TrimSuffix(strings.TrimSuffix(baseURL, "/chat/completions"), "/responses"), "/")
 		candidates = append(candidates, candidate{b + "/models", bearerHdr()})
 	case "ollama":
-		// OpenAI-compatible list at {base}/v1/models. Tolerate base URLs with or
-		// without the /v1 suffix (and a full endpoint URL). No auth needed; when a
-		// key was provided anyway, send it as Bearer (Ollama ignores it).
+		// Ollama exposes two relevant lists:
+		//   /api/tags   native list: installed local models and cloud models
+		//               available to the account (including community/private
+		//               namespaces when Ollama returns them)
+		//   /v1/models  OpenAI-compatible catalog
+		// The public /v1/models catalog does not contain community cloud models,
+		// so query both and merge. A key is optional for a local server and
+		// required for https://ollama.com; if supplied, it is sent to both.
 		if baseURL == "" {
 			baseURL = agent.DefaultOllamaBaseURL
 		}
-		b := strings.TrimSuffix(baseURL, "/chat/completions")
-		if !strings.HasSuffix(b, "/v1") {
-			b += "/v1"
-		}
+		tagsURL, modelsURL := ollamaListURLs(baseURL)
 		hdr := http.Header{}
 		if apiKey != "" {
 			hdr.Set("Authorization", "Bearer "+apiKey)
 		}
-		candidates = append(candidates, candidate{b + "/models", hdr})
+		candidates = append(candidates, candidate{tagsURL, hdr}, candidate{modelsURL, hdr})
 	case "copilot":
 		// The Copilot root is fixed unless the profile overrides it. The GitHub
 		// token is exchanged for a short-lived API token first; the model list
@@ -3332,6 +3437,12 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Try each candidate; return the first that yields a non-empty model list.
+	// Ollama is the exception: /api/tags and /v1/models expose different subsets
+	// (community/private cloud names may appear only on /api/tags), so merge both.
+	mergeOllama := provider == "ollama"
+	var ollamaModels []string
+	ollamaSeen := make(map[string]bool)
+	ollamaLimits := make(map[string]modelTokenLimits)
 	var lastErr string
 	emptyOK := false
 	for i, c := range candidates {
@@ -3362,6 +3473,9 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 		if resp.StatusCode != http.StatusOK {
 			// The status only: echoing the body would let the caller read what
 			// any host this endpoint can reach answers.
+			if mergeOllama {
+				slog.Info("[llm-models] ollama list endpoint failed", "url", c.url, "status", resp.StatusCode)
+			}
 			lastErr = fmt.Sprintf("API returned %d %s (the response body is not shown)", resp.StatusCode, http.StatusText(resp.StatusCode))
 			continue
 		}
@@ -3377,13 +3491,33 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 				// opencode.ai/inference/go) nest the model's limits under "limit".
 				Limit json.RawMessage `json:"limit"`
 			} `json:"data"`
+			// /api/tags uses {"models":[{"name":"...","model":"..."}]} rather than
+			// the OpenAI {"data":[{"id":"..."}]} shape. Accept both on either
+			// endpoint so a gateway that only implements one still works.
+			Models []struct {
+				Name        string `json:"name"`
+				Model       string `json:"model"`
+				RemoteModel string `json:"remote_model"`
+			} `json:"models"`
 		}
 		if err := json.Unmarshal(body, &parsed); err != nil {
 			lastErr = "failed to parse response: " + err.Error()
 			continue
 		}
-		models := make([]string, 0, len(parsed.Data))
+		models := make([]string, 0, len(parsed.Data)+len(parsed.Models))
 		limits := make(map[string]modelTokenLimits)
+		for _, m := range parsed.Models {
+			id := strings.TrimSpace(m.Name)
+			if id == "" {
+				id = strings.TrimSpace(m.Model)
+			}
+			if id == "" {
+				id = strings.TrimSpace(m.RemoteModel)
+			}
+			if id != "" {
+				models = append(models, id)
+			}
+		}
 		for _, m := range parsed.Data {
 			if m.ID == "" {
 				continue
@@ -3413,7 +3547,22 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 				limits[m.ID] = l
 			}
 		}
+		if mergeOllama {
+			slog.Info("[llm-models] ollama list endpoint", "url", c.url, "models", len(models))
+		}
 		if len(models) > 0 {
+			if mergeOllama {
+				for _, id := range models {
+					if !ollamaSeen[id] {
+						ollamaSeen[id] = true
+						ollamaModels = append(ollamaModels, id)
+					}
+				}
+				for id, l := range limits {
+					ollamaLimits[id] = l
+				}
+				continue
+			}
 			result := map[string]any{"ok": true, "models": models}
 			if len(limits) > 0 {
 				result["limits"] = limits
@@ -3422,6 +3571,42 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		emptyOK = true // 200 but no model ids — keep trying other candidates
+	}
+	if mergeOllama && ollamaCloudHost(baseURL) {
+		if ns := ollamaCommunityNamespace(req.Model); ns != "" {
+			libraryURL := "https://ollama.com/search?c=cloud&q=" + url.QueryEscape(ns)
+			if _, err := guard.validateURL(r.Context(), libraryURL, "endpoint"); err == nil {
+				req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, libraryURL, nil)
+				if err == nil {
+					req.Header.Set("User-Agent", "ARTEX/model-list")
+					resp, err := client.Do(req)
+					if err == nil {
+						body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+						resp.Body.Close()
+						if resp.StatusCode == http.StatusOK {
+							added := 0
+							for _, id := range parseOllamaLibraryHTML(bytes.NewReader(body)) {
+								if !strings.HasPrefix(id, ns+"/") || ollamaSeen[id] {
+									continue
+								}
+								ollamaSeen[id] = true
+								ollamaModels = append(ollamaModels, id)
+								added++
+							}
+							slog.Info("[llm-models] ollama community library", "namespace", ns, "models", added)
+						}
+					}
+				}
+			}
+		}
+	}
+	if mergeOllama && len(ollamaModels) > 0 {
+		result := map[string]any{"ok": true, "models": ollamaModels}
+		if len(ollamaLimits) > 0 {
+			result["limits"] = ollamaLimits
+		}
+		writeJSON(w, 200, result)
+		return
 	}
 	if emptyOK {
 		writeJSON(w, 200, map[string]any{"ok": true, "models": []string{}})

@@ -73,6 +73,12 @@ func TestNormalizeOllamaBaseURL(t *testing.T) {
 		{"full endpoint", "http://host:11434/v1/chat/completions", "http://host:11434/v1"},
 		{"full endpoint with space and slash", "http://host:11434/v1/chat/completions /", "http://host:11434/v1"},
 		{"full endpoint with trailing slash", "http://host:11434/v1/chat/completions/", "http://host:11434/v1"},
+		{"native api root", "http://host:11434/api", "http://host:11434/v1"},
+		{"native api chat", "http://host:11434/api/chat", "http://host:11434/v1"},
+		{"cloud base", "https://ollama.com", "https://ollama.com/v1"},
+		{"cloud v1", "https://ollama.com/v1", "https://ollama.com/v1"},
+		{"cloud api", "https://ollama.com/api", "https://ollama.com/v1"},
+		{"cloud api chat", "https://ollama.com/api/chat", "https://ollama.com/v1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := normalizeOllamaBaseURL(tc.raw); got != tc.want {

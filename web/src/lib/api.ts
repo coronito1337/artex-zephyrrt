@@ -1548,6 +1548,7 @@ export const api = {
     proxy = "",
     profile_id?: number,
     copilot_login_id?: string,
+    model = "",
   ) =>
     post<{ ok: boolean; error?: string; models?: string[]; limits?: Record<string, LLMModelLimits> }>("/llm/models", {
       provider,
@@ -1556,6 +1557,7 @@ export const api = {
       proxy,
       profile_id,
       copilot_login_id,
+      model,
     }),
 
   // ---- GitHub Copilot sign-in (OAuth device flow) ----

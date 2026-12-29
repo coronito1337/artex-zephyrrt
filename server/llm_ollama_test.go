@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -180,15 +181,24 @@ func TestOllamaKeylessProfileLifecycle(t *testing.T) {
 }
 
 // Model listing for an Ollama server works without an API key and tolerates a
-// base URL with or without the /v1 suffix.
-func TestOllamaListModels(t *testing.T) {
+// base URL with or without the /v1 suffix. Both the native /api/tags list and
+// the OpenAI-compatible /v1/models list are merged, because community/private
+// cloud models can appear on only one of them.
+func TestOllamaListModelsMergesTagsAndV1(t *testing.T) {
 	skipWithoutDSN(t)
 	var calls atomic.Value // []string paths
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
 		paths, _ := calls.Load().([]string)
 		calls.Store(append(paths, r.URL.Path))
-		_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"llama3.2"},{"id":"qwen2.5:14b"}]}`))
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/tags":
+			_, _ = w.Write([]byte(`{"models":[{"name":"andrea/community-cloud"},{"name":"llama3.2"}]}`))
+		case "/v1/models":
+			_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"llama3.2","context_window":131072},{"id":"qwen2.5:14b"}]}`))
+		default:
+			http.NotFound(w, r)
+		}
 	}))
 	t.Cleanup(fake.Close)
 
@@ -219,19 +229,100 @@ func TestOllamaListModels(t *testing.T) {
 		_ = json.Unmarshal(rec.Body.Bytes(), &resp)
 		return resp.OK, resp.Models
 	}
-	// Base WITH /v1.
-	ok, models := call(fake.URL + "/v1")
-	if !ok || len(models) != 2 {
-		t.Fatalf("listing with /v1 base failed: ok=%v models=%v", ok, models)
+	want := []string{"andrea/community-cloud", "llama3.2", "qwen2.5:14b"}
+	for _, base := range []string{fake.URL + "/v1", fake.URL} {
+		ok, models := call(base)
+		if !ok || len(models) != len(want) {
+			t.Fatalf("listing with base %q failed: ok=%v models=%v", base, ok, models)
+		}
+		for i := range want {
+			if models[i] != want[i] {
+				t.Fatalf("listing with base %q models=%v, want %v", base, models, want)
+			}
+		}
 	}
-	// Base WITHOUT /v1 must still be normalized onto the OpenAI-compatible path
-	// (/v1/models); both calls hit the same endpoint.
-	ok2, models2 := call(fake.URL)
-	if !ok2 || len(models2) != 2 {
-		t.Fatalf("listing without /v1 base failed: ok=%v models=%v", ok2, models2)
+	paths, _ := calls.Load().([]string)
+	wantPaths := []string{"/api/tags", "/v1/models", "/api/tags", "/v1/models"}
+	if len(paths) != len(wantPaths) {
+		t.Fatalf("paths=%v, want %v", paths, wantPaths)
 	}
-	if paths, _ := calls.Load().([]string); len(paths) != 2 || paths[0] != "/v1/models" || paths[1] != "/v1/models" {
-		t.Fatalf("both calls must hit /v1/models, got %v", paths)
+	for i := range wantPaths {
+		if paths[i] != wantPaths[i] {
+			t.Fatalf("paths=%v, want %v", paths, wantPaths)
+		}
+	}
+}
+
+// A gateway that only implements the OpenAI list must still work when /api/tags
+// is absent (404), which is common for Ollama-compatible proxies.
+func TestOllamaListModelsFallsBackToV1(t *testing.T) {
+	skipWithoutDSN(t)
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/tags" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"llama3.2"}]}`))
+	}))
+	t.Cleanup(fake.Close)
+
+	m, err := NewManager(t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { m.Close() })
+	if m.pg == nil {
+		db.SkipNoPG(t)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	s := New(ctx, m, t.TempDir(), t.TempDir(), t.TempDir())
+	s.allowLoopbackModels = true
+
+	body, _ := json.Marshal(map[string]any{"provider": "ollama", "base_url": fake.URL + "/v1"})
+	req := httptest.NewRequest(http.MethodPost, "/api/llm/models", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	s.pgListModels(rec, req)
+	var resp struct {
+		OK     bool     `json:"ok"`
+		Models []string `json:"models"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if !resp.OK || len(resp.Models) != 1 || resp.Models[0] != "llama3.2" {
+		t.Fatalf("fallback list failed: %+v", resp)
+	}
+}
+
+func TestParseOllamaLibraryHTML(t *testing.T) {
+	body := `<html><body>
+		<a class="group grid grid-cols-1" href="/library/gpt-oss"><span>gpt-oss</span></a>
+		<a class="group grid" href="/andreachupateclas/deepseek-v4.1-uncensored-tools"><span>community</span></a>
+		<a class="group grid" href="/andreachupateclas/kimi-k3.1-pro-uncensored-tools"><span>community</span></a>
+		<a class="group grid" href="/andreachupateclas/deepseek-v4.1-uncensored-tools"><span>duplicate</span></a>
+		<a class="not-a-card" href="/public/icon.png"><span>icon</span></a>
+	</body></html>`
+	got := parseOllamaLibraryHTML(strings.NewReader(body))
+	want := []string{"gpt-oss", "andreachupateclas/deepseek-v4.1-uncensored-tools", "andreachupateclas/kimi-k3.1-pro-uncensored-tools"}
+	if len(got) != len(want) {
+		t.Fatalf("parsed %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("parsed %v, want %v", got, want)
+		}
+	}
+}
+
+func TestOllamaListURLs(t *testing.T) {
+	for _, raw := range []string{"https://ollama.com", "https://ollama.com/v1", "https://ollama.com/api", "https://ollama.com/api/chat"} {
+		tags, models := ollamaListURLs(raw)
+		if tags != "https://ollama.com/api/tags" || models != "https://ollama.com/v1/models" {
+			t.Fatalf("%s -> tags=%s models=%s", raw, tags, models)
+		}
 	}
 }
 

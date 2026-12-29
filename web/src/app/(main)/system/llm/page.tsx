@@ -50,7 +50,13 @@ import { ModelPicker } from "./_components/model-picker";
 import { ProfileRetryFields, RetryPolicyPanel, ZERO_OVERRIDE } from "./_components/retry";
 import { copilotPriceFor, copilotPriceStrings, copilotPricesMatch } from "./_state/copilot-pricing";
 import { initialLLMPageState, llmPageReducer } from "./_state/llm-page.reducer";
-import { catalogIsFallback, catalogNeedsBaseUrl, profileWindow, suggestedBaseUrlFor } from "./_state/model-catalog";
+import {
+  catalogIsFallback,
+  catalogNeedsBaseUrl,
+  isOllamaCloudBase,
+  profileWindow,
+  suggestedBaseUrlFor,
+} from "./_state/model-catalog";
 import {
   createProfileSheetState,
   type ProfileForm,
@@ -100,6 +106,7 @@ const MAX_TOKENS_FIELD_HINTS: Record<string, string> = {
   ollama: t("Only selectable for the openai format. Ollama's field name is fixed as max_tokens."),
 };
 const OLLAMA_DEFAULT_BASE_URL = "http://127.0.0.1:11434/v1";
+const OLLAMA_CLOUD_BASE_URL = "https://ollama.com/v1";
 const EFFORT_LEVELS: { value: string; label: string }[] = [
   { value: NONE, label: t("Not sent (default)") },
   { value: "low", label: "low" },
@@ -748,9 +755,9 @@ function ProfileSheet({
     () => ({
       id: Symbol("profile route"),
       open,
-      load: () => api.fetchLLMModels(format, baseUrl, apiKey, proxy, profileId, copilotLoginId || undefined),
+      load: () => api.fetchLLMModels(format, baseUrl, apiKey, proxy, profileId, copilotLoginId || undefined, model),
     }),
-    [open, profileId, format, baseUrl, apiKey, proxy, copilotLoginId],
+    [open, profileId, format, baseUrl, apiKey, proxy, copilotLoginId, model],
   );
   const timeoutSeconds = Math.min(86400, Math.max(-1, Math.trunc(Number(requestTimeout) || 0)));
   const activeRoute = React.useRef(route.id);
@@ -779,9 +786,12 @@ function ProfileSheet({
   // A route without a credential cannot list models, so the picker offers the
   // built-in catalogue instead of a request that is bound to fail. Ollama lists
   // keylessly; the Bedrock gateway has no list endpoint at all.
+  const ollamaCloud = format === "ollama" && isOllamaCloudBase(baseUrl);
   const canFetchModels =
     format !== "bedrock-gateway" &&
-    (format === "ollama" || apiKey.trim() !== "" || keyHint !== "" || copilotLoginId !== "");
+    (format === "ollama"
+      ? !ollamaCloud || apiKey.trim() !== "" || keyHint !== ""
+      : apiKey.trim() !== "" || keyHint !== "" || copilotLoginId !== "");
   const currentListAttempt = modelsRequest.variables?.revision === route.id;
   let modelListError: string | undefined;
   if (currentListAttempt) {
@@ -990,9 +1000,11 @@ function ProfileSheet({
   let basePlaceholder = format === "anthropic" ? "https://<host>" : "https://api.openai.com/v1";
   let baseLabel = needsBaseUrl ? t("Base URL (required)") : t("Base URL (optional)");
   if (format === "ollama") {
-    keyPlaceholder = t("optional — a local Ollama server runs keyless");
-    keyLabel = t("API Key (optional for Ollama)");
-    basePlaceholder = OLLAMA_DEFAULT_BASE_URL;
+    keyPlaceholder = ollamaCloud
+      ? t("ollama_… (required for Ollama Cloud)")
+      : t("optional — a local Ollama server runs keyless");
+    keyLabel = ollamaCloud ? t("Ollama API Key") : t("API Key (optional for local Ollama)");
+    basePlaceholder = ollamaCloud ? OLLAMA_CLOUD_BASE_URL : OLLAMA_DEFAULT_BASE_URL;
   } else if (format === "bedrock-gateway") {
     keyLabel = "Bearer token";
     baseLabel = "Gateway base URL (required)";
@@ -1539,7 +1551,7 @@ function ProfileSheet({
                   <SelectItem value="openai">OpenAI (Chat Completions)</SelectItem>
                   <SelectItem value="openai-responses">OpenAI (Responses API)</SelectItem>
                   <SelectItem value={OPENAI_COMPATIBLE_PRESET}>Custom OpenAI-compatible</SelectItem>
-                  <SelectItem value="ollama">{t("Ollama (local, no key needed)")}</SelectItem>
+                  <SelectItem value="ollama">{t("Ollama (local or cloud)")}</SelectItem>
                   <SelectItem value="bedrock-gateway">Bedrock gateway</SelectItem>
                   <SelectItem value="copilot">GitHub Copilot</SelectItem>
                 </SelectContent>
@@ -1592,6 +1604,13 @@ function ProfileSheet({
               value={baseUrl}
               onChange={(e) => dispatch({ type: "formFieldChanged", patch: { baseUrl: e.target.value } })}
             />
+            {format === "ollama" && (
+              <p className="text-muted-foreground text-xs">
+                {t(
+                  "Local: http://localhost:11434/v1 (no key). Cloud: https://ollama.com/v1 with an Ollama API key. Community/private cloud models are read from /api/tags; if one is still missing, paste its exact model ID or use a signed-in local Ollama server.",
+                )}
+              </p>
+            )}
             {(() => {
               const suggestedUrl = suggestedBaseUrlFor(state.form);
               if (!suggestedUrl) return null;

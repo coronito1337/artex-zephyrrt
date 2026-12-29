@@ -1,6 +1,7 @@
 import {
   catalogIsFallback,
   catalogNeedsBaseUrl,
+  isOllamaCloudBase,
   MODEL_CATALOG,
   profileWindow,
   suggestedBaseUrlFor,
@@ -59,13 +60,32 @@ test("the bundled catalogue is only a fallback, and never for Copilot", () => {
   // A route that delivered a list keeps the picker to that list.
   assert.equal(catalogIsFallback("openai", true), false);
   assert.equal(catalogIsFallback("ollama", true), false);
-  // No credential, no list endpoint, a failure or an empty answer: the catalogue covers it.
-  for (const format of ["anthropic", "openai", "openai-responses", "ollama", "bedrock-gateway"]) {
+  // No credential, no list endpoint, a failure or an empty answer: the catalogue covers it
+  // for the providers whose IDs it contains.
+  for (const format of ["anthropic", "openai", "openai-responses", "bedrock-gateway"]) {
     assert.equal(catalogIsFallback(format, false), true);
   }
-  // Copilot has no entries in the catalogue, so it must never be offered there.
-  assert.equal(catalogIsFallback("copilot", false), false);
-  assert.equal(catalogIsFallback("copilot", true), false);
+  // Copilot and Ollama have no entries in the catalogue, so it must never be offered there.
+  for (const format of ["copilot", "ollama"]) {
+    assert.equal(catalogIsFallback(format, false), false);
+    assert.equal(catalogIsFallback(format, true), false);
+  }
+});
+
+test("Ollama cloud detection accepts the documented base URL forms", () => {
+  for (const url of [
+    "https://ollama.com",
+    "https://ollama.com/",
+    "https://ollama.com/v1",
+    "https://ollama.com/api",
+    "https://ollama.com/api/chat",
+    "ollama.com/v1",
+  ]) {
+    assert.equal(isOllamaCloudBase(url), true, url);
+  }
+  for (const url of ["", "http://localhost:11434", "http://127.0.0.1:11434/v1", "https://example.com/v1"]) {
+    assert.equal(isOllamaCloudBase(url), false, url);
+  }
 });
 
 test("catalog IDs are unique, versioned choices with no baked endpoints", () => {

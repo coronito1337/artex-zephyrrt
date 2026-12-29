@@ -164,8 +164,8 @@ func TestLLMModelsDefaultOllamaAllowedWithoutSeam(t *testing.T) {
 		"base_url": "",
 		"api_key":  "",
 	})
-	if ollamaHits.Load() != 1 {
-		t.Fatalf("expected default ollama endpoint to be contacted once, got %d", ollamaHits.Load())
+	if ollamaHits.Load() != 2 {
+		t.Fatalf("expected default ollama endpoints (/api/tags + /v1/models) to be contacted, got %d", ollamaHits.Load())
 	}
 	if resp["ok"] != true {
 		t.Fatalf("expected ok=true for default ollama without allowLoopbackModels, got %v", resp)
@@ -226,7 +226,7 @@ func TestLLMModelsPrivateEndpointsAllowList(t *testing.T) {
 		"base_url": allowedSrv.URL,
 		"api_key":  "",
 	})
-	if allowedHits.Load() != 1 || okResp["ok"] != true {
+	if allowedHits.Load() != 2 || okResp["ok"] != true {
 		t.Fatalf("allow-listed endpoint should work, hits=%d resp=%v", allowedHits.Load(), okResp)
 	}
 	rawModels, _ := okResp["models"].([]any)
@@ -249,6 +249,10 @@ func TestLLMModelsPrivateEndpointsAllowList(t *testing.T) {
 	var dockerHits atomic.Int32
 	dockerSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		dockerHits.Add(1)
+		if strings.HasSuffix(r.URL.Path, "/api/tags") {
+			http.NotFound(w, r)
+			return
+		}
 		if r.URL.Path == "/redirect/v1/models" {
 			http.Redirect(w, r, otherPortSrv.URL+"/secret", http.StatusFound)
 			return
@@ -276,7 +280,7 @@ func TestLLMModelsPrivateEndpointsAllowList(t *testing.T) {
 		"base_url": "http://host.docker.internal:11434",
 		"api_key":  "",
 	})
-	if dockerHits.Load() != 1 || dockerOK["ok"] != true {
+	if dockerHits.Load() != 2 || dockerOK["ok"] != true {
 		t.Fatalf("allow-listed docker host should work, hits=%d resp=%v", dockerHits.Load(), dockerOK)
 	}
 

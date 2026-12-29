@@ -123,11 +123,27 @@ export function catalogNeedsBaseUrl({ catalogFormat, format }: Pick<ProfileForm,
  *
  * The endpoint's own list always wins; the catalogue exists for the routes that
  * cannot supply one (no credential yet, no list endpoint, a failed or empty
- * answer). GitHub Copilot is excluded outright: the catalogue holds none of its
- * model IDs, so offering them there would set a model the account cannot use.
+ * answer). Copilot and Ollama are excluded outright: the catalogue holds none of
+ * their model IDs, so offering it would set a model that route cannot use.
  */
 export function catalogIsFallback(format: string, liveListUsable: boolean): boolean {
-  return format !== "copilot" && !liveListUsable;
+  return format !== "copilot" && format !== "ollama" && !liveListUsable;
+}
+
+/**
+ * Whether an Ollama base URL points at Ollama Cloud (ollama.com) rather than a
+ * local/LAN server. Cloud discovery needs an API key; a local server is keyless.
+ * Accepts empty, root, /v1, /api and full endpoint forms.
+ */
+export function isOllamaCloudBase(baseUrl: string): boolean {
+  const raw = baseUrl.trim();
+  if (!raw) return false;
+  try {
+    const host = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `http://${raw}`).hostname.toLowerCase();
+    return host === "ollama.com" || host.endsWith(".ollama.com");
+  } catch {
+    return false;
+  }
 }
 
 // Optional one-click official URL hint for OpenAI-compatible catalog models.
