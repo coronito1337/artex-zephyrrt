@@ -141,7 +141,7 @@ export default function BountyTasksPage() {
                   const count = findingCount(task);
                   const high = highCount(task);
                   const program = programs.find((p) => p.project_id === task.project_id);
-                  const runLabel = task.name ? task.name : task.description ? task.description : task.id;
+                  const runLabel = task.name ? task.name : task.id;
                   return (
                     <TableRow key={task.id}>
                       <TableCell className="max-w-md">

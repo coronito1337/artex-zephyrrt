@@ -43,6 +43,7 @@ export function DeleteBountyRunDialog({
   const [deleting, setDeleting] = React.useState(false);
   const [options, setOptions] = React.useState<DeleteTaskOptions>(emptyOptions);
   const prefix = React.useId();
+  const shownLabel = runLabel.length > 60 ? `${runLabel.slice(0, 60)}…` : runLabel;
 
   const setOption = (key: keyof DeleteTaskOptions, checked: boolean) =>
     setOptions((current) => ({ ...current, [key]: checked }));
@@ -80,7 +81,7 @@ export function DeleteBountyRunDialog({
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete run "{runLabel}"?</AlertDialogTitle>
+          <AlertDialogTitle>Delete run "{shownLabel}"?</AlertDialogTitle>
           <AlertDialogDescription>
             The run's task, execution records and exploration graph are permanently deleted. Choose any related data to
             remove as well; anything left unticked is kept.
