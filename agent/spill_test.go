@@ -133,6 +133,13 @@ func TestToolOutputDir(t *testing.T) {
 		hooks.PreToolUse(ctx, "Bash", nil)
 		hooks.Stop(ctx, nil)
 	}
+	// The context-budget wrapper writes its own manifest instead of Norma's
+	// persisted-output marker; sharing must fire for that result too.
+	shared = nil
+	SpillHooks(nil, task7).PostToolUse(ctx, "Bash", nil, []byte(outputBudgetMarker+"\nartifact=/x"), false)
+	if len(shared) != 1 || shared[0] != task7 {
+		t.Errorf("sharer calls after a budgeted result = %v, want [%s]", shared, task7)
+	}
 	if block, msg, _ := SpillHooks(inner, task7).PreToolUse(ctx, "Bash", nil); !block || msg != "blocked" {
 		t.Errorf("PreToolUse = %v %q, want the inner answer", block, msg)
 	}

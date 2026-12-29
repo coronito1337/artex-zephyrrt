@@ -2,6 +2,16 @@ package agent
 
 import "testing"
 
+func TestCompactionConfigCarriesProfileOutputCap(t *testing.T) {
+	cfg := compactionConfig(60_000, 4096)
+	if cfg.ContextWindow != 60_000 || cfg.MaxOutputTokens != 4096 {
+		t.Fatalf("compactionConfig = window %d output %d, want 60000/4096", cfg.ContextWindow, cfg.MaxOutputTokens)
+	}
+	if cfg := compactionConfig(60_000); cfg.MaxOutputTokens != 0 {
+		t.Fatalf("default compactionConfig output=%d, want 0 (compactor default)", cfg.MaxOutputTokens)
+	}
+}
+
 func TestContextWindowTokensDoesNotApplyCompactionFloor(t *testing.T) {
 	cases := []struct {
 		k, wantTokens, wantCompaction int

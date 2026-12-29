@@ -111,6 +111,8 @@ func spillDirCall(ctx context.Context, base, tool string, in json.RawMessage) (s
 }
 
 // spillMarker is in every result whose full output Capture wrote to a spill file.
+// outputBudgetMarker marks a result spilled by the context-budget wrapper instead;
+// both kinds need the executor share step before the model gets the path.
 var spillMarker = []byte("persisted-output")
 
 // spillHooks shares the spill files of dir with the executor once the tool call that
@@ -138,7 +140,7 @@ func (h spillHooks) PreToolUse(ctx context.Context, name string, input []byte) (
 }
 
 func (h spillHooks) PostToolUse(ctx context.Context, name string, input, result []byte, isErr bool) {
-	if bytes.Contains(result, spillMarker) {
+	if bytes.Contains(result, spillMarker) || bytes.Contains(result, []byte(outputBudgetMarker)) {
 		if err := h.share(h.dir); err != nil {
 			slog.Warn("[agent] failed to share spill files", "dir", h.dir, "err", err)
 		}

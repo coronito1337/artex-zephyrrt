@@ -458,6 +458,7 @@ export const api = {
     coverageEnabled?: boolean;
     taskMode?: "goal" | "coverage" | "ctf";
     coverageProfile?: CoverageProfile;
+    toolPack?: "auto" | "web" | "network" | "mobile" | "code";
     interceptRules?: AssetInterceptRuleInput[];
     credentials?: TaskCredentialInput[];
     targetGate?: boolean; // omitted = backend default (on for scoped tasks); false = explicit opt-out
@@ -478,6 +479,7 @@ export const api = {
       coverage_enabled: input.coverageEnabled ?? true, // on by default; false disables the asset coverage feature
       task_mode: input.taskMode, // undefined is dropped by JSON.stringify: backend defaults to "goal"
       coverage_profile: input.taskMode === "coverage" ? input.coverageProfile : undefined,
+      tool_pack: input.toolPack ?? "auto", // task-scoped worker tool filter; auto keeps the full bound list
       intercept_rules: input.interceptRules ?? [], // task-level asset interception rules
       credentials: input.credentials ?? [], // test accounts declared at creation; an empty password = the agent generates and records it (#3)
       target_gate: input.targetGate, // undefined is dropped by JSON.stringify: the backend then defaults it on for scoped tasks

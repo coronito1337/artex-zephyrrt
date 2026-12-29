@@ -565,7 +565,7 @@ func workerSystemParts(proxyAddr, caCert, dataDir, runDir string) (staticPart, d
 	// caCert is present only when the recording MITM is on, which is exactly when
 	// the traffic_* tools are registered — so it gates the traffic-tool note.
 	// Optional finding guidance is added for every role after tool resolution.
-	staticPart = body + untrustedContentTail(body) + workerGrantsRule + workerTrafficBlock(caCert != "") + workerDebriefBlock()
+	staticPart = body + untrustedContentTail(body) + workerGrantsRule + workerTrafficBlock(caCert != "") + workerDebriefBlock() + outputBudgetRule
 	dynamicHead = workerArtifactSpec(runDir) + noiseProfileBlock()
 	return staticPart, dynamicHead
 }
@@ -918,7 +918,7 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 		Provider:        w.prov,
 		SystemPrompt:    system,
 		DynamicBoundary: boundary,
-		Tools:           withWebFetch(ctx, tools, w.proxyAddr, w.proxyCACert),
+		Tools:           ensureOutputBudget("worker", withWebFetch(ctx, tools, w.proxyAddr, w.proxyCACert)),
 		DeferredTools:   def.Deferred,
 		UnlockSet:       def.Unlock,
 		PermissionMode:  permission.ModeBypass,
@@ -942,14 +942,16 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 		// deadline → task-timeout prompt; turns = the turn budget ran out inside the
 		// clamped window → fall back to the per-run prompt. Non-clamped stays pure per-run.
 		Settlement: settle,
-		// large tool output spills to a file with a head + pointer (SDK tool.Capture);
-		// full output preserved on disk, in cmd-output/ or in the task's spill
-		// directory (spill.go). The truncation cap uses the SDK default (30000 chars).
+		// Oversized tool output spills to a file (SDK tool.Capture); the full output
+		// stays on disk in cmd-output/ or the task's spill directory (spill.go).
+		// The context-budget wrapper caps the in-context view, adds a top manifest
+		// and head+tail, and points at the complete file; the SDK 30K net remains
+		// the backstop if a tool bypasses the wrapper.
 		ToolOutputDir: TaskToolOutputDir(w.workDir, taskID, runDir),
-		Compaction:    compactionConfig(w.compactionWindow()), // long tool-heavy runs stay within the window
-		Todos:         actool.NewTodoStore(),                  // session-level scratch todos (TodoWrite), pure planning, discarded on exit
-		NonStreaming:  w.nonStreaming(),                       // when this profile selects non-streaming, use Provider.Complete
-		MaxTokens:     w.maxTokens(),                          // 0 = send no cap; the server default decides
+		Compaction:    compactionConfig(w.compactionWindow(), w.maxTokens()), // long tool-heavy runs stay within the window
+		Todos:         actool.NewTodoStore(),                                 // session-level scratch todos (TodoWrite), pure planning, discarded on exit
+		NonStreaming:  w.nonStreaming(),                                      // when this profile selects non-streaming, use Provider.Complete
+		MaxTokens:     w.maxTokens(),                                         // 0 = send no cap; the server default decides
 
 		// On by default; ARTEX_UNTRUSTED_BOUNDARY=0 opts out: nonce-frame tool output as untrusted data.
 		UntrustedOutputBoundary: untrustedBoundaryEnabled(),

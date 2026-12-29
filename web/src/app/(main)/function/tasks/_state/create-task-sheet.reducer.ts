@@ -56,6 +56,8 @@ export type CreateTaskForm = {
   taskMode: TaskMode;
   /** Curated risk-class profile used when taskMode is "coverage". */
   coverageProfile: CoverageProfile;
+  /** Task-scoped worker tool filter; auto keeps the complete bound list. */
+  toolPack: "auto" | "web" | "network" | "mobile" | "code";
   /** Task-level asset intercept rules (this task only, never entering the global table). */
   interceptRules: AssetInterceptRuleInput[];
   /**
@@ -123,6 +125,7 @@ export const initialCreateTaskForm: CreateTaskForm = {
   coverageEnabled: true,
   taskMode: "goal",
   coverageProfile: "web_api",
+  toolPack: "auto",
   interceptRules: [],
   targetGateMode: "auto",
   turbo: true,

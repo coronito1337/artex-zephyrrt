@@ -49,6 +49,7 @@ export interface Task {
   task_mode?: TaskMode | string; // "goal" (default), "coverage" (Active-SLAM frontier mode) or "ctf" (isolated lab)
   coverage_profile?: string; // built-in coverage profile name when in coverage mode
   coverage_risk_classes?: string[]; // normalized risk classes tracked in coverage mode
+  tool_pack?: "auto" | "web" | "network" | "mobile" | "code" | string; // task-scoped worker tool filter; fixed at creation
   planning?: TaskPlanning; // planner recovery state; task detail only, absent without a planner_progress row
   target_gate?: boolean; // target approval gate (opt-in; defaults on for scoped tasks); off = no network-target approval and no target rule enforcement
   turbo?: boolean; // Turbo mode (on by default): the platform accepts this task's approvals automatically; block rules and network controls still apply

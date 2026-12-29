@@ -1,6 +1,7 @@
 package db
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -552,6 +553,23 @@ VALUES ($1,$2,$3,'grey_box','testing') RETURNING id`,
 	}
 	if task.ProjectID != projectID {
 		t.Fatalf("creation result project ID=%d, want %d", task.ProjectID, projectID)
+	}
+	if task.ToolPack != ToolPackAuto {
+		t.Fatalf("default tool_pack=%q, want %q", task.ToolPack, ToolPackAuto)
+	}
+	packed, err := d.CreateTaskWithOptions("web pack task", "goal", TaskCreateOptions{ProjectID: &projectID, ToolPack: ToolPackWeb})
+	if err != nil {
+		t.Fatal(err)
+	}
+	packedGot, err := d.GetTask(packed.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if packedGot.ToolPack != ToolPackWeb {
+		t.Fatalf("tool_pack=%q, want %q", packedGot.ToolPack, ToolPackWeb)
+	}
+	if _, err := d.CreateTaskWithOptions("bad pack", "goal", TaskCreateOptions{ProjectID: &projectID, ToolPack: "full"}); !errors.Is(err, ErrToolPackInvalid) {
+		t.Fatalf("invalid pack error=%v, want ErrToolPackInvalid", err)
 	}
 	if task.CompanyID == nil || *task.CompanyID != companyID {
 		t.Fatalf("creation result company=%v, want %d", task.CompanyID, companyID)

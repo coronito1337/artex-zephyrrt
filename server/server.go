@@ -2395,6 +2395,7 @@ type createTaskReq struct {
 	BootstrapGraceSeconds int      `json:"bootstrap_grace_seconds,omitempty"`
 	CoverageProfile       string   `json:"coverage_profile,omitempty"` // built-in profile: web_api, auth_access, recon_surface
 	CoverageRiskClasses   []string `json:"coverage_risk_classes,omitempty"`
+	ToolPack              string   `json:"tool_pack,omitempty"` // task-scoped worker tool filter: auto (default), web, network, mobile, code
 	// InterceptRules: task-level asset interception/allow rules (entered at creation, stored in task_intercept_rules, never the global table).
 	InterceptRules []taskInterceptRuleReq `json:"intercept_rules,omitempty"`
 	// Credentials: test accounts declared at creation (#3). An empty password means
@@ -2531,6 +2532,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		TaskMode:            req.TaskMode,
 		CoverageProfile:     req.CoverageProfile,
 		CoverageRiskClasses: req.CoverageRiskClasses,
+		ToolPack:            req.ToolPack,
 		InterceptRules:      interceptRules,
 		Credentials:         credentials,
 		LLMRotate:           req.LLMRotate,
@@ -2548,14 +2550,14 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, "linked company not found or invalid")
 			return
 		}
-		if errors.Is(err, db.ErrTaskCredentialInvalid) || errors.Is(err, db.ErrTaskModeInvalid) || errors.Is(err, db.ErrCoverageProfileInvalid) {
+		if errors.Is(err, db.ErrTaskCredentialInvalid) || errors.Is(err, db.ErrTaskModeInvalid) || errors.Is(err, db.ErrCoverageProfileInvalid) || errors.Is(err, db.ErrToolPackInvalid) {
 			writeErr(w, 400, err.Error())
 			return
 		}
 		writeErr(w, 500, err.Error())
 		return
 	}
-	log.Printf("[task] created task #%s description=%q goal=%q", t.ID, req.Description, req.Goal)
+	log.Printf("[task] created task #%s description=%q goal=%q tool_pack=%q", t.ID, req.Description, req.Goal, t.ToolPack)
 	// The description is final now: promotion already ran before the task was
 	// published, so the launch text and the task row carry the same paths.
 	req.Description = t.Description

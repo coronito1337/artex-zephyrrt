@@ -82,6 +82,9 @@ type Task struct {
 	TaskMode            string   `json:"task_mode"`
 	CoverageProfile     string   `json:"coverage_profile,omitempty"`
 	CoverageRiskClasses []string `json:"coverage_risk_classes,omitempty"`
+	// ToolPack is the task-scoped worker tool filter. "auto" keeps the complete
+	// bound tool list; the other values only remove known built-in tools.
+	ToolPack string `json:"tool_pack"`
 }
 
 // TaskDeleteResult reports optional related-data cleanup performed in the same
@@ -219,6 +222,9 @@ type TaskCreateOptions struct {
 	TaskMode            string
 	CoverageProfile     string
 	CoverageRiskClasses []string
+	// ToolPack selects a task-scoped worker tool filter. Empty = "auto" (the
+	// complete bound list). A pack can only remove known built-in tools.
+	ToolPack string
 	// InterceptRules are task-level asset interception rules, written into task_intercept_rules in the same transaction as the task at creation.
 	InterceptRules []TaskInterceptRuleInput
 	Credentials    []TaskCredentialInput
@@ -276,11 +282,11 @@ func (d *DB) CreateTaskWithContext(ctx context.Context, description, goal string
 	// Every task belongs to a project. Older schemas (<0050) have no
 	// tasks.project_id column at all; upgrade-replay tests still create tasks
 	// there, so skip project resolution until the column exists.
-	var hasProjectColumn bool
-	if err := tx.QueryRow(`SELECT EXISTS (
-		SELECT 1 FROM information_schema.columns
-		WHERE table_schema=current_schema() AND table_name='tasks' AND column_name='project_id'
-	)`).Scan(&hasProjectColumn); err != nil {
+	var hasProjectColumn, hasToolPackColumn bool
+	if err := tx.QueryRow(`SELECT
+		EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='tasks' AND column_name='project_id'),
+		EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='tasks' AND column_name='tool_pack')
+	`).Scan(&hasProjectColumn, &hasToolPackColumn); err != nil {
 		return nil, err
 	}
 	projectID := int64(0)
@@ -320,6 +326,10 @@ VALUES ($1, 'fact', $2, 0, 'origin', 'system')`, expID, string(originPayload)); 
 	}
 	opts.PlanHeartbeatSeconds = NormalizePlanHeartbeat(opts.PlanHeartbeatSeconds)
 	taskMode, coverageProfile, coverageRiskClasses, err := NormalizeTaskModeAndCoverage(opts.TaskMode, opts.CoverageProfile, opts.CoverageRiskClasses)
+	if err != nil {
+		return nil, err
+	}
+	toolPack, err := NormalizeToolPack(opts.ToolPack)
 	if err != nil {
 		return nil, err
 	}
@@ -368,6 +378,7 @@ VALUES ($1, 'fact', $2, 0, 'origin', 'system')`, expID, string(originPayload)); 
 		TaskMode:            taskMode,
 		CoverageProfile:     coverageProfile,
 		CoverageRiskClasses: coverageRiskClasses,
+		ToolPack:            toolPack,
 	}
 	rotate := false
 	if opts.LLMRotate != nil {
@@ -392,9 +403,16 @@ VALUES ($1, 'fact', $2, 0, 'origin', 'system')`, expID, string(originPayload)); 
 	insertCols := `name, category_id, description, goal, exploration_id, llm_profile_id, active_llm_profile_id, timeout_seconds, plan_heartbeat_seconds, plan_quiet_mode, coverage_enabled, llm_rotate, target_gate, target_gate_opt_out, task_mode, coverage_profile, coverage_risk_classes, turbo`
 	insertVals := `$1,$2,$3,$4,$5,$6,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17`
 	insertArgs := []any{opts.Name, opts.CategoryID, description, goal, expID, active, opts.TimeoutSeconds, opts.PlanHeartbeatSeconds, quietMode, coverageEnabled, rotate, t.TargetGate, targetGateOptOut, taskMode, coverageProfile, string(riskClassesJSON), opts.Turbo}
+	nextArg := 18
+	if hasToolPackColumn {
+		insertCols += `, tool_pack`
+		insertVals += fmt.Sprintf(",$%d", nextArg)
+		insertArgs = append(insertArgs, toolPack)
+		nextArg++
+	}
 	if hasProjectColumn {
 		insertCols += `, project_id`
-		insertVals += `,$18`
+		insertVals += fmt.Sprintf(",$%d", nextArg)
 		insertArgs = append(insertArgs, projectID)
 	}
 	if err := tx.QueryRow(`
@@ -537,13 +555,14 @@ description, goal, exploration_id, status, paused, queued, queued_at, COALESCE(q
  COALESCE(project_id,0),
  COALESCE((SELECT p.name FROM projects p WHERE p.id=tasks.project_id),''),
  (SELECT p.company_id FROM projects p WHERE p.id=tasks.project_id),
- COALESCE((SELECT c.name FROM projects p JOIN companies c ON c.id=p.company_id WHERE p.id=tasks.project_id),'')`
+ COALESCE((SELECT c.name FROM projects p JOIN companies c ON c.id=p.company_id WHERE p.id=tasks.project_id),''),
+ COALESCE(tool_pack,'auto')`
 
 func scanTask(sc interface{ Scan(...any) error }) (*Task, error) {
 	var t Task
 	var rawRiskClasses []byte
 	var companyID sql.NullInt64
-	if err := sc.Scan(&t.ID, &t.Name, &t.CategoryID, &t.CategoryName, &t.Description, &t.Goal, &t.ExplorationID, &t.Status, &t.Paused, &t.Queued, &t.QueuedAt, &t.QueueMode, &t.LLMProfileID, &t.ActiveLLMProfileID, &t.ParentRef, &t.PinnedAt, &t.CreatedAt, &t.CompletedAt, &t.TimeoutSeconds, &t.PlanHeartbeatSeconds, &t.PlanQuietMode, &t.CoverageEnabled, &t.LLMRotate, &t.FirstRunAt, &t.DeadlineAt, &t.TargetGate, &t.TaskMode, &t.CoverageProfile, &rawRiskClasses, &t.Turbo, &t.ProjectID, &t.ProjectName, &companyID, &t.CompanyName); err != nil {
+	if err := sc.Scan(&t.ID, &t.Name, &t.CategoryID, &t.CategoryName, &t.Description, &t.Goal, &t.ExplorationID, &t.Status, &t.Paused, &t.Queued, &t.QueuedAt, &t.QueueMode, &t.LLMProfileID, &t.ActiveLLMProfileID, &t.ParentRef, &t.PinnedAt, &t.CreatedAt, &t.CompletedAt, &t.TimeoutSeconds, &t.PlanHeartbeatSeconds, &t.PlanQuietMode, &t.CoverageEnabled, &t.LLMRotate, &t.FirstRunAt, &t.DeadlineAt, &t.TargetGate, &t.TaskMode, &t.CoverageProfile, &rawRiskClasses, &t.Turbo, &t.ProjectID, &t.ProjectName, &companyID, &t.CompanyName, &t.ToolPack); err != nil {
 		return nil, err
 	}
 	if companyID.Valid {

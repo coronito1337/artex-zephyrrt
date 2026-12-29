@@ -230,12 +230,19 @@ func (c Config) ContextWindowTokens() int {
 
 // compactionConfig builds the agent-core compaction config for a context window
 // in tokens. agentcore.NewSession wires the summarizer (same provider) when this
-// is set on Options.Compaction.
-func compactionConfig(windowTokens int) *compaction.Config {
+// is set on Options.Compaction. maxOutputTokens, when supplied, is the profile's
+// real per-reply cap: the compactor reserves min(maxOutput, 20000) for the
+// summary, so leaving it at the 8000 default on a 4K-output profile compacts
+// earlier than necessary. Zero keeps the compactor default.
+func compactionConfig(windowTokens int, maxOutputTokens ...int) *compaction.Config {
 	if windowTokens <= 0 {
 		windowTokens = defaultWindowK * 1000
 	}
-	return &compaction.Config{ContextWindow: windowTokens}
+	cfg := &compaction.Config{ContextWindow: windowTokens}
+	if len(maxOutputTokens) > 0 {
+		cfg.MaxOutputTokens = maxOutputTokens[0]
+	}
+	return cfg
 }
 
 // defaultOpenAIResponsesModel is the model used by the openai-responses format

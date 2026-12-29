@@ -132,7 +132,7 @@ func assembleChatTools(ctx context.Context, agentKey, workDir, proxyAddr, proxyC
 	}
 	tools, def, cleanup := AugmentTools(ctx, agentKey, base)
 	if !isOrchestrationChatAgent(agentKey) && agentKey != "reporter" && !noSandbox && !standalone {
-		tools = withWebFetch(ctx, tools, proxyAddr, proxyCACert) // WebFetch: routed through the recording proxy for tracing; loads the proxy CA to verify MITM-resigned HTTPS certificates; every redirect hop is gated
+		tools = ensureOutputBudget(agentKey, withWebFetch(ctx, tools, proxyAddr, proxyCACert)) // WebFetch: routed through the recording proxy for tracing; loads the proxy CA to verify MITM-resigned HTTPS certificates; every redirect hop is gated
 	}
 	return tools, def, cleanup
 }
@@ -247,7 +247,7 @@ func (c *ChatAgent) Chat(ctx context.Context, agentKey, sessionID, message strin
 		bashEnv = proxyEnvForTaskID(c.proxyAddr, c.proxyCACert, recordingProxyTaskID(ctx, nil)) // Bash subcommands go through the proxy + trust the CA by default
 	}
 
-	systemPrompt := chatSystem(agentKey, c.workDir, sessionWorkDir)
+	systemPrompt := chatSystem(agentKey, c.workDir, sessionWorkDir) + outputBudgetRule
 	if !isOrchestrationChatAgent(agentKey) && noSandbox && !isStandaloneChat(ctx) {
 		systemPrompt += chatNoSandboxNote
 	}
@@ -270,11 +270,12 @@ func (c *ChatAgent) Chat(ctx context.Context, agentKey, sessionID, message strin
 		WorkingDir:      sessionWorkDir,
 		MaxTurns:        maxTurns,
 		MaxDuration:     maxDuration,
-		Compaction:      compactionConfig(c.window),
+		Compaction:      compactionConfig(c.window, c.maxTokens()),
 		Todos:           actool.NewTodoStore(),
 		// large tool output spills to cmd-output/ under the session dir, or to the
-		// session's spill directory (spill.go).
-		// the truncation cap uses the SDK default (30000 chars of tool.Capture).
+		// session's spill directory (spill.go). The context-budget wrapper caps the
+		// in-context view and points at the complete file; the SDK 30K net remains
+		// the backstop.
 		ToolOutputDir: SessionToolOutputDir(c.workDir, sessionID, sessionWorkDir),
 		// hitting the budget (steps) → the SDK runs wrap-up: output a one-line summary. The prompt and
 		// wrap-up rounds are editable in the backend per agent key

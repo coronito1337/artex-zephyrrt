@@ -1902,6 +1902,7 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		}
 		taskIDInt, _ := strconv.ParseInt(t.ID, 10, 64)
 		pctx := e.withTaskSandbox(e.budgetRoundCtx(e.plannerGateContext(ectx, t, intercept.DefaultTargetWaitBound), t.ID, ledger, false), t.ID)
+		pctx = agent.WithToolPack(pctx, t.ToolPack)
 		pctx = e.withHostSignals(pctx, t)
 		if e.plannerEscalation != nil {
 			pctx = e.plannerEscalation(pctx, t, planner)
@@ -2318,6 +2319,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		workCtx = agent.WithCTFMode(workCtx)
 	}
 	workCtx = e.withBountyMode(workCtx, t)
+	workCtx = agent.WithToolPack(workCtx, t.ToolPack)
 	if sg := e.statefulGuardForTask(t); sg != nil {
 		workCtx = intercept.WithStatefulGuard(workCtx, sg)
 		workCtx = intercept.WithStatefulActorSummary(workCtx, t.ID, iid, intentSummaryOf(intent))

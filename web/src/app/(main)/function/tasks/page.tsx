@@ -3199,6 +3199,7 @@ function CreateTaskSheet({
     coverageEnabled,
     taskMode,
     coverageProfile,
+    toolPack,
     interceptRules,
     targetGateMode,
     turbo,
@@ -3207,10 +3208,7 @@ function CreateTaskSheet({
   const { profiles, companies: _companies, projects } = state.options;
   const activeCompanyID = useActiveCompanyID();
   const visibleProjects = React.useMemo(
-    () =>
-      activeCompanyID === null
-        ? projects
-        : projects.filter((project) => project.company_id === activeCompanyID),
+    () => (activeCompanyID === null ? projects : projects.filter((project) => project.company_id === activeCompanyID)),
     [projects, activeCompanyID],
   );
   // A task must belong to a project. When the active company narrows the list,
@@ -3310,6 +3308,7 @@ function CreateTaskSheet({
         coverageEnabled,
         taskMode: taskMode === "goal" ? undefined : taskMode,
         coverageProfile: taskMode === "coverage" ? coverageProfile : undefined,
+        toolPack,
         targetGate: targetGateMode === "auto" ? undefined : targetGateMode === "on",
         turbo, // always sent explicitly because the server defaults omitted turbo to true
         interceptRules: interceptRules
@@ -3602,7 +3601,7 @@ function CreateTaskSheet({
                 <ChevronRightIcon className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-90" />
                 {t("Advanced settings")}
                 <span className="ms-auto font-normal text-muted-foreground text-xs">
-                  {t("Timeout · Heartbeat · First intent · Coverage · Target gate")}
+                  {t("Timeout · Heartbeat · First intent · Coverage · Tool pack · Target gate")}
                 </span>
               </CollapsibleTrigger>
               <CollapsibleContent className="grid gap-5 pt-5">
@@ -3725,6 +3724,35 @@ function CreateTaskSheet({
                     </p>
                   </div>
                 )}
+                <div className="grid gap-2">
+                  <Label htmlFor="tool-pack">{t("Worker tool pack")}</Label>
+                  <NativeSelect
+                    id="tool-pack"
+                    className="w-80"
+                    value={toolPack}
+                    onChange={(e) =>
+                      dispatch({
+                        type: "formFieldChanged",
+                        patch: { toolPack: e.target.value as "auto" | "web" | "network" | "mobile" | "code" },
+                      })
+                    }
+                  >
+                    <NativeSelectOption value="auto">{t("Auto — keep every bound tool")}</NativeSelectOption>
+                    <NativeSelectOption value="web">
+                      {t("Web / API — defer binary and mobile schemas")}
+                    </NativeSelectOption>
+                    <NativeSelectOption value="network">
+                      {t("Network — defer mobile, source and binary schemas")}
+                    </NativeSelectOption>
+                    <NativeSelectOption value="mobile">{t("Mobile — defer source-tree schemas")}</NativeSelectOption>
+                    <NativeSelectOption value="code">{t("Code / binary — defer mobile schemas")}</NativeSelectOption>
+                  </NativeSelect>
+                  <p className="text-muted-foreground text-xs">
+                    {t(
+                      "The pack defers optional schemas from what is already bound to the worker; those tools remain available through SearchExtraTools/ExecuteExtraTool. It never adds a tool, changes scope, or defers write-back/evidence tools. Auto preserves the full bound list.",
+                    )}
+                  </p>
+                </div>
                 <div className="grid gap-2">
                   <Label htmlFor="target-gate-mode">{t("Network target gate")}</Label>
                   <NativeSelect
