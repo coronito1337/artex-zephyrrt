@@ -42,6 +42,10 @@ cd artex-zephyrrt
 Choose **1) all-Docker**. The script creates `.env`, starts the stack and prints the URL. It can
 also install Docker on supported Linux distributions.
 
+Choose **2) Run locally** on Linux. The script generates `config.json`, builds the embedded
+binary as your user, and starts the server with `sudo` because the agent-isolation self-test needs
+root. For a non-root development run without the embedded binary, use `./dev.sh` instead.
+
 Open <http://localhost:8787>. On the first visit, `/setup` asks for the one-time setup token printed
 at startup:
 
@@ -215,6 +219,21 @@ Install the buildx plugin:
 - Debian/Ubuntu: `sudo apt-get install docker-buildx-plugin`
 - Fedora: `sudo dnf install docker-buildx-plugin`
 - macOS with Colima: `brew install docker-buildx`
+
+### `failed to solve: error getting credentials - err: exec: "docker-credential-desktop.exe": executable file not found`
+
+Docker's CLI config points at a credential helper that is not available in this shell (common in WSL when `~/.docker/config.json` says `"credsStore": "desktop.exe"` but the Windows helper is not on `PATH`). The base images are public, so either repair Docker Desktop CLI integration or build with a minimal Docker config that does not use the helper:
+
+```bash
+mkdir -p /tmp/artex-docker-config/cli-plugins
+printf '{}\n' > /tmp/artex-docker-config/config.json
+ln -sf "$HOME/.docker/cli-plugins/docker-buildx" /tmp/artex-docker-config/cli-plugins/docker-buildx
+DOCKER_CONFIG=/tmp/artex-docker-config docker compose build artex artex-runner
+DOCKER_CONFIG=/tmp/artex-docker-config docker compose --profile build-only build artex-worker artex-egress-proxy
+DOCKER_CONFIG=/tmp/artex-docker-config docker compose up -d
+```
+
+Back up `~/.docker/config.json` before editing it. Do not paste credentials or `.env` contents into a bug report.
 
 ### A local build stops with `agent isolation self-test failed`
 

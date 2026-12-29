@@ -196,6 +196,37 @@ install_docker_linux(){
   fi
 }
 
+# prepare_docker_build_config works around a Docker Desktop CLI config that names
+# a credential helper not installed in this shell (common in WSL:
+# "credsStore": "desktop.exe"). The base images are public, so a minimal config
+# without a helper is sufficient for the build. It is used only when the config
+# has no explicit auths entries; private-registry users keep their own config and
+# get the normal error/instructions instead. The original config is never edited.
+prepare_docker_build_config(){
+  local orig cfg store dst src
+  orig="${DOCKER_CONFIG:-$HOME/.docker}"
+  cfg="$orig/config.json"
+  [ -f "$cfg" ] || return 0
+  store="$(sed -n 's/.*"credsStore"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$cfg" | head -n1)"
+  [ -n "$store" ] || return 0
+  command -v "docker-credential-$store" >/dev/null 2>&1 && return 0
+  if grep -q '"auths"[[:space:]]*:[[:space:]]*{' "$cfg"; then
+    warn "Docker credential helper '$store' is unavailable and the config has explicit auths; leaving it untouched"
+    return 0
+  fi
+  dst="${XDG_CACHE_HOME:-$HOME/.cache}/artex/docker-build-config"
+  mkdir -p "$dst/cli-plugins"
+  printf '{}\n' > "$dst/config.json"
+  src="$(command -v docker-buildx 2>/dev/null || true)"
+  [ -n "$src" ] || src="$orig/cli-plugins/docker-buildx"
+  [ -x "$src" ] || src="/usr/libexec/docker/cli-plugins/docker-buildx"
+  if [ -x "$src" ]; then
+    ln -sf "$src" "$dst/cli-plugins/docker-buildx"
+  fi
+  export DOCKER_CONFIG="$dst"
+  warn "Docker credential helper '$store' is unavailable; using $dst for public image builds (original config untouched)"
+}
+
 # The Dockerfile uses --platform=$BUILDPLATFORM, which needs BuildKit. Without the
 # buildx plugin Compose only warns, falls back to the legacy builder and fails on
 # the first FROM with 'failed to parse platform'.
@@ -355,6 +386,7 @@ use_desktop_overlay_on_windows(){
 # ── 1) All-Docker ───────────────────────────────
 install_docker(){
   ensure_docker
+  prepare_docker_build_config
   ensure_buildx
   ensure_docker_engine
   normalize_env
@@ -391,8 +423,11 @@ install_local(){
   if [ "$DOCKER_HOST_OS" != Linux ]; then
     die "a local build only runs on Linux (the agent isolation self-test needs it); on $DOCKER_HOST_OS choose 1) All-Docker, or run this script inside WSL2"
   fi
+  LOCAL_RUN_SUDO=0
   if [ "$(id -u)" != "0" ]; then
-    warn "not running as root: ./artex will stop at start-up with 'agent isolation self-test failed'; rerun with sudo (see INSTALL.md, Troubleshooting)"
+    command -v sudo >/dev/null 2>&1 || die "option 2 needs root for agent isolation and sudo is not installed; run it as root, or use ./dev.sh for non-root development"
+    LOCAL_RUN_SUDO=1
+    warn "not running as root: the build runs as $(id -un), and the server will be started with sudo (agent isolation needs root)"
   fi
   echo "Database setup:"
   echo "  1) Connect to an existing PostgreSQL"
@@ -457,11 +492,16 @@ JSON
     info "compiling embedded single binary..."
     CGO_ENABLED=0 go build -tags embedui -trimpath -ldflags "${LDFLAGS}" -o artex ./cmd/artex
   else
-    warn "npm not detected: building a backend WITHOUT the embedded frontend (run npm run dev separately for the frontend)"
+    [ -d server/webui/dist ] || die "npm/Node.js >= 20.9 is required to build the embedded frontend; install Node 22, or use the Docker option. (ARTEX_SKIP_FRONTEND-style reuse is only available when server/webui/dist already exists.)"
+    warn "npm not detected: reusing server/webui/dist (backend without a fresh embedded frontend build)"
     CGO_ENABLED=0 go build -ldflags "${LDFLAGS}" -o artex ./cmd/artex
   fi
   ok "build complete → ./artex"
 
+  if [ "$LOCAL_RUN_SUDO" = 1 ]; then
+    info "starting with sudo (agent isolation needs root)... (Ctrl-C to exit)"
+    exec sudo -E ./artex
+  fi
   info "starting... (Ctrl-C to exit)"
   ./artex
 }

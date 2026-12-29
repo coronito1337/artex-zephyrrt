@@ -17,6 +17,26 @@ set -u
 
 cd "$(dirname "$0")" || exit 1
 
+# Fail early with an actionable message instead of letting the server build/start
+# and then fail its first database read. Docker passes ARTEX_PG_HOST, and a source
+# or release install uses config.json (or ARTEX_CONFIG/ARTEX_PG_DSN).
+if [ -z "${ARTEX_PG_DSN:-}" ] && [ -z "${ARTEX_PG_HOST:-}" ]; then
+	cfg="${ARTEX_CONFIG:-$PWD/config.json}"
+	if [ ! -f "$cfg" ]; then
+		echo "[artex] no database config found (looked for $cfg)." >&2
+		echo "[artex] Copy config.example.json to config.json and set the database fields, or export ARTEX_PG_DSN, or use ./install.sh." >&2
+		echo "[artex] Docker users should start the Compose stack instead of this host script." >&2
+		exit 1
+	fi
+fi
+
+# Non-root starts are allowed only in the explicit development mode; otherwise the
+# server's isolation self-test refuses to run. Warn before the build/start attempt.
+if [ "$(id -u)" != 0 ] && [ "${ARTEX_ALLOW_UNISOLATED:-}" != 1 ]; then
+	echo "[artex] warning: running as $(id -un); agent isolation needs root." >&2
+	echo "[artex] Use 'sudo ./start.sh', or set ARTEX_ALLOW_UNISOLATED=1 for development-only degraded isolation." >&2
+fi
+
 BIN=""
 if [ -n "${ARTEX_BIN:-}" ]; then
 	BIN=$ARTEX_BIN

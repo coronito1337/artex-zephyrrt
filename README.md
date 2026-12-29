@@ -68,6 +68,36 @@ OOB and reverse-shell control, a loot inventory and a USD cost view.
 
 ## Quick start
 
+A fresh clone supports two paths: the one-click installer, or the manual commands below.
+
+### Fastest path: one-click installer
+
+```bash
+git clone https://github.com/coronito1337/artex-zephyrrt.git
+cd artex-zephyrrt
+./install.sh
+```
+
+Choose **1) All-Docker** to build the panel, runner, worker and egress-proxy images and start the
+full stack, or **2) Run locally** to generate `config.json`, build the embedded binary, and start it.
+On Linux the local path builds as your user and starts the server with `sudo` because the
+agent-isolation self-test needs root.
+
+If this is WSL and Docker Desktop's credential helper is missing
+(`docker-credential-desktop.exe: executable file not found`), the installer automatically uses a
+temporary Docker config with your existing buildx plugin and leaves `~/.docker/config.json`
+untouched. Manual-build users can use the same workaround in
+[INSTALL.md](INSTALL.md#failed-to-solve-error-getting-credentials---err-exec-docker-credential-desktopexe-executable-file-not-found).
+
+Open **http://localhost:8787**. On the first visit `/setup` asks for the one-time setup token
+printed at startup:
+
+```bash
+docker compose logs artex | grep "Setup token"
+```
+
+### Manual Docker Compose
+
 ```bash
 git clone https://github.com/coronito1337/artex-zephyrrt.git
 cd artex-zephyrrt
@@ -82,12 +112,10 @@ instantiates them per task from the Docker socket, and a plain `docker compose u
 does not build them, so the first task of a fresh install would fail with
 `No such image: artex-egress-proxy:local` (#900).
 
-Open **http://localhost:8787**. On the first visit `/setup` asks for the one-time setup token
-printed at startup:
-
-```bash
-docker compose logs artex | grep "Setup token"
-```
+The checkout build needs Docker **buildx** (BuildKit). If `docker buildx version` fails, install
+`docker-buildx-plugin` or `docker-buildx`. If the build fails while resolving
+`docker/dockerfile:1` with `docker-credential-desktop.exe` not found, use the temporary-config
+workaround in the [INSTALL troubleshooting](INSTALL.md#failed-to-solve-error-getting-credentials---err-exec-docker-credential-desktopexe-executable-file-not-found).
 
 > **On Docker Desktop for Windows or macOS**, add the Desktop overlay so agent isolation holds:
 > run the two build commands above, then start with
@@ -623,7 +651,8 @@ cd artex-zephyrrt
 
 The script detects or installs Docker, then offers **① all-Docker** (writes `.env`, builds the
 panel, runner and sandbox images, starts the stack) or **② local build and run** (generates
-`config.json`, builds the embedded binary, starts it).
+`config.json`, builds the embedded binary as your user, and starts the server with `sudo` on Linux
+so the agent-isolation self-test passes).
 
 Open **http://localhost:8787**; `/setup` asks for the one-time setup token printed at startup
 (`docker compose logs artex | grep "Setup token"`).
@@ -742,13 +771,19 @@ Requires Node.js >= 20.9 (Node 22 LTS recommended; the frontend uses Next.js 16)
 cd web && npm ci && npm run build:static && cd ..
 rm -rf server/webui/dist && mkdir -p server/webui && cp -r web/out server/webui/dist
 CGO_ENABLED=0 go build -tags embedui -o artex ./cmd/artex
-./start.sh
+cp config.example.json config.json   # set the database fields
+sudo ./start.sh                      # root is required for agent isolation on Linux
 ```
 
 Only `-tags embedui` embeds the frontend into the binary. Running `./start.sh` in a
 source checkout with no binary now builds `./artex` once with `./build.sh`; set
 `ARTEX_AUTO_BUILD=0` to require an explicit build. It also finds the native
 `build.sh` output under `dist/artex-<os>-<arch>/artex`.
+
+On Linux, a host binary must run as root for the agent-isolation self-test. For a
+non-root development loop use `./dev.sh`; `ARTEX_ALLOW_UNISOLATED=1 ./start.sh` is the
+explicit development-only opt-out. Docker Compose does not need either and is the
+recommended fresh-clone path.
 
 ### Option 4: cross-platform release archives
 
@@ -877,7 +912,8 @@ cp config.example.json config.json   # fill in the database connection
 ```
 
 Start with `start.sh` / `start.bat`, not `./artex`: it is a daemon script that restarts the process
-after a backoff. To keep it in the background: `nohup ./start.sh >artex.log 2>&1 &`.
+after a backoff. On Linux run the host binary with `sudo` (agent isolation needs root); on Windows
+use `start.bat`. To keep it in the background: `nohup sudo ./start.sh >artex.log 2>&1 &`.
 
 #### Verifying an upstream release
 
