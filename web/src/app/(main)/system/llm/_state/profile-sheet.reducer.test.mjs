@@ -3,6 +3,7 @@ import {
   catalogNeedsBaseUrl,
   isOllamaCloudBase,
   MODEL_CATALOG,
+  ollamaConnectionFor,
   profileWindow,
   suggestedBaseUrlFor,
 } from "./model-catalog.ts";
@@ -21,6 +22,7 @@ import test from "node:test";
 const form = {
   name: "",
   format: "anthropic",
+  ollamaConnection: "local",
   model: "",
   baseUrl: "",
   proxy: "",
@@ -154,6 +156,30 @@ test("compatible catalog presets offer an optional official base URL only when b
     const switched = reduce([{ type: "formFieldChanged", patch: { format } }], deepseek);
     assert.equal(suggestedBaseUrlFor(switched.form), undefined);
   }
+});
+
+test("Ollama connection presets are derived from the base URL", () => {
+  assert.equal(ollamaConnectionFor(""), "local");
+  assert.equal(ollamaConnectionFor("http://127.0.0.1:11434/v1"), "local");
+  assert.equal(ollamaConnectionFor("localhost:11434"), "local");
+  assert.equal(ollamaConnectionFor("http://host.docker.internal:11434/v1"), "docker");
+  assert.equal(ollamaConnectionFor("https://ollama.com/v1"), "cloud");
+  assert.equal(ollamaConnectionFor("http://192.168.1.14:11434/v1"), "custom");
+});
+
+test("typing a base URL re-derives the Ollama connection", () => {
+  for (const [baseUrl, connection] of [
+    ["https://ollama.com/v1", "cloud"],
+    ["http://host.docker.internal:11434/v1", "docker"],
+    ["http://192.168.1.14:11434/v1", "custom"],
+  ]) {
+    const state = reduce([{ type: "formFieldChanged", patch: { baseUrl } }]);
+    assert.equal(state.form.ollamaConnection, connection);
+  }
+  const explicit = reduce([
+    { type: "formFieldChanged", patch: { baseUrl: "https://ollama.com/v1", ollamaConnection: "custom" } },
+  ]);
+  assert.equal(explicit.form.ollamaConnection, "custom");
 });
 
 test("local and Bedrock deployments only use a public context when explicitly accepted", () => {

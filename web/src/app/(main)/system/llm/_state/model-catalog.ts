@@ -146,6 +146,31 @@ export function isOllamaCloudBase(baseUrl: string): boolean {
   }
 }
 
+/**
+ * Which Ollama connection a base URL represents:
+ * - local: this machine (keyless)
+ * - docker: the Docker host, where a signed-in Ollama serves community/cloud models
+ * - cloud: the hosted ollama.com API
+ * - custom: any other Ollama-compatible endpoint
+ */
+export type OllamaConnection = "local" | "docker" | "cloud" | "custom";
+
+export function ollamaConnectionFor(baseUrl: string): OllamaConnection {
+  const raw = baseUrl.trim();
+  if (!raw) return "local";
+  if (isOllamaCloudBase(raw)) return "cloud";
+  try {
+    const host = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `http://${raw}`).hostname.toLowerCase();
+    if (host === "host.docker.internal" || host === "gateway.docker.internal") return "docker";
+    if (host === "localhost" || host === "127.0.0.1" || host === "0.0.0.0" || host === "[::1]" || host === "::1") {
+      return "local";
+    }
+  } catch {
+    // Not a parseable URL: let the operator edit it as a custom endpoint.
+  }
+  return "custom";
+}
+
 // Optional one-click official URL hint for OpenAI-compatible catalog models.
 // Only shown while baseUrl is empty so an explicit gateway or saved route is
 // never overwritten or redirected silently.

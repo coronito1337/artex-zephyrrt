@@ -54,6 +54,7 @@ import {
   catalogIsFallback,
   catalogNeedsBaseUrl,
   isOllamaCloudBase,
+  ollamaConnectionFor,
   profileWindow,
   suggestedBaseUrlFor,
 } from "./_state/model-catalog";
@@ -106,6 +107,7 @@ const MAX_TOKENS_FIELD_HINTS: Record<string, string> = {
   ollama: t("Only selectable for the openai format. Ollama's field name is fixed as max_tokens."),
 };
 const OLLAMA_DEFAULT_BASE_URL = "http://127.0.0.1:11434/v1";
+const OLLAMA_DOCKER_BASE_URL = "http://host.docker.internal:11434/v1";
 const OLLAMA_CLOUD_BASE_URL = "https://ollama.com/v1";
 const EFFORT_LEVELS: { value: string; label: string }[] = [
   { value: NONE, label: t("Not sent (default)") },
@@ -387,6 +389,7 @@ function profileFormOf(profile: LLMProfile | null): ProfileForm {
         : "anthropic",
     // UI-only preset, never stored: re-derived from the saved base URL when a profile reopens.
     compatPreset: openAICompatiblePresetSelected(profile?.format, profile?.base_url),
+    ollamaConnection: ollamaConnectionFor(profile?.base_url ?? ""),
     model: profile?.model ?? "",
     baseUrl: profile?.base_url ?? "",
     proxy: profile?.proxy ?? "",
@@ -675,6 +678,7 @@ function ProfileSheet({
     name,
     format,
     compatPreset,
+    ollamaConnection,
     model,
     baseUrl,
     proxy,
@@ -1004,7 +1008,10 @@ function ProfileSheet({
       ? t("ollama_… (required for Ollama Cloud)")
       : t("optional — a local Ollama server runs keyless");
     keyLabel = ollamaCloud ? t("Ollama API Key") : t("API Key (optional for local Ollama)");
-    basePlaceholder = ollamaCloud ? OLLAMA_CLOUD_BASE_URL : OLLAMA_DEFAULT_BASE_URL;
+    let presetUrl = OLLAMA_DEFAULT_BASE_URL;
+    if (ollamaCloud || ollamaConnection === "cloud") presetUrl = OLLAMA_CLOUD_BASE_URL;
+    else if (ollamaConnection === "docker") presetUrl = OLLAMA_DOCKER_BASE_URL;
+    basePlaceholder = presetUrl;
   } else if (format === "bedrock-gateway") {
     keyLabel = "Bearer token";
     baseLabel = "Gateway base URL (required)";
@@ -1020,6 +1027,29 @@ function ProfileSheet({
     keyPlaceholder = t("Set ({hint}); leave empty to keep it", { hint: keyHint });
   }
   if (needsBaseUrl && format !== "anthropic") basePlaceholder = OPENAI_COMPATIBLE_BASE_PLACEHOLDER;
+
+  let modelPlaceholder = "claude-opus-4-8";
+  if (format === "ollama") {
+    modelPlaceholder = "llama3.2";
+    if (ollamaConnection === "docker") modelPlaceholder = "publisher/model:cloud";
+    else if (ollamaConnection === "cloud") modelPlaceholder = "gemma4:31b";
+  }
+  let ollamaHelp = t(
+    "Keyless local Ollama. The URL is called by the ARTEX server, not by your browser; in Docker use the Docker-host option.",
+  );
+  if (ollamaConnection === "cloud") {
+    ollamaHelp = t(
+      "Hosted Ollama Cloud with an Ollama API key. Community/private models are library-only here and return 404; use the Docker-host option for those.",
+    );
+  } else if (ollamaConnection === "docker") {
+    ollamaHelp = t(
+      "Run ollama signin on the Docker host, then ollama run publisher/model:cloud. The server must listen on the host (OLLAMA_HOST=0.0.0.0), and host.docker.internal:11434 must be listed in ARTEX_LLM_PRIVATE_ENDPOINTS.",
+    );
+  } else if (ollamaConnection === "custom") {
+    ollamaHelp = t(
+      "Enter the /v1 base URL of an Ollama-compatible server. Local and private addresses must be listed in ARTEX_LLM_PRIVATE_ENDPOINTS.",
+    );
+  }
 
   const advancedSettings = (
     <Collapsible className="border-t pt-2">
@@ -1559,13 +1589,52 @@ function ProfileSheet({
             </div>
           </div>
 
+          {format === "ollama" && (
+            <div className="grid gap-2">
+              <Label htmlFor="p-ollama-connection">{t("Ollama connection")}</Label>
+              <Select
+                value={ollamaConnection}
+                onValueChange={(v) => {
+                  if (v === "custom") {
+                    // Custom starts from an empty field so the operator can type
+                    // any /v1 endpoint without inheriting a preset by accident.
+                    dispatch({
+                      type: "formFieldChanged",
+                      patch: { ollamaConnection: "custom", baseUrl: "" },
+                    });
+                    return;
+                  }
+                  const preset = v as "local" | "docker" | "cloud";
+                  let presetUrl = OLLAMA_DEFAULT_BASE_URL;
+                  if (preset === "cloud") presetUrl = OLLAMA_CLOUD_BASE_URL;
+                  else if (preset === "docker") presetUrl = OLLAMA_DOCKER_BASE_URL;
+                  dispatch({
+                    type: "formFieldChanged",
+                    patch: { ollamaConnection: preset, baseUrl: presetUrl },
+                  });
+                }}
+              >
+                <SelectTrigger id="p-ollama-connection">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="local">{t("Local server (keyless)")}</SelectItem>
+                  <SelectItem value="docker">{t("Docker host / signed-in Ollama (community models)")}</SelectItem>
+                  <SelectItem value="cloud">{t("Ollama Cloud (API key)")}</SelectItem>
+                  <SelectItem value="custom">{t("Custom URL")}</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-muted-foreground text-xs">{ollamaHelp}</p>
+            </div>
+          )}
+
           <div className="grid gap-2">
             <Label htmlFor="p-model">{t("Model")}</Label>
             <div className="flex gap-2">
               <Input
                 id="p-model"
                 className="font-mono"
-                placeholder={format === "ollama" ? "llama3.2" : "claude-opus-4-8"}
+                placeholder={modelPlaceholder}
                 value={model}
                 onChange={(e) => dispatch({ type: "formFieldChanged", patch: { model: e.target.value } })}
               />
@@ -1604,13 +1673,6 @@ function ProfileSheet({
               value={baseUrl}
               onChange={(e) => dispatch({ type: "formFieldChanged", patch: { baseUrl: e.target.value } })}
             />
-            {format === "ollama" && (
-              <p className="text-muted-foreground text-xs">
-                {t(
-                  "Local: http://localhost:11434/v1 (no key). Cloud: https://ollama.com/v1 with an Ollama API key. Community/private models are discovered from the public Ollama library, but direct Ollama Cloud may return 404 for them; to run them, use a signed-in local Ollama server (ollama signin, then pull the model) and point this profile at http://host.docker.internal:11434/v1.",
-                )}
-              </p>
-            )}
             {(() => {
               const suggestedUrl = suggestedBaseUrlFor(state.form);
               if (!suggestedUrl) return null;

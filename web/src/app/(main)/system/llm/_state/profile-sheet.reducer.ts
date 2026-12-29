@@ -1,7 +1,7 @@
 import type { LLMModelLimits, LLMProfile, LLMRetryOverride } from "@/lib/types";
 
 import { copilotPriceFor, copilotPriceStrings } from "./copilot-pricing";
-import { type ModelPreset, modelLimitsFor } from "./model-catalog";
+import { type ModelPreset, modelLimitsFor, type OllamaConnection, ollamaConnectionFor } from "./model-catalog";
 
 export function profileTimeoutInput(profile: Partial<LLMProfile> | null): string {
   return String(profile?.request_timeout_seconds ?? 0);
@@ -42,6 +42,8 @@ export type ProfileForm = {
   format: ProfileFormat;
   /** The "Custom OpenAI-compatible" preset: UI-only, selects the openai format, never stored. */
   compatPreset: boolean;
+  /** UI-only Ollama connection preset; stored as the base URL. */
+  ollamaConnection: OllamaConnection;
   model: string;
   baseUrl: string;
   proxy: string;
@@ -156,6 +158,11 @@ export function profileSheetReducer(state: ProfileSheetState, action: ProfileShe
     case "formFieldChanged": {
       const { patch } = action;
       const form = { ...state.form, ...patch };
+      // Typing a base URL re-derives the Ollama connection; choosing a preset
+      // sets both fields explicitly.
+      if (patch.baseUrl !== undefined && patch.ollamaConnection === undefined) {
+        form.ollamaConnection = ollamaConnectionFor(form.baseUrl);
+      }
       const repriced = repricedAfterModelChange(state.form, form.model, form.format);
       if (repriced) {
         form.prices = repriced;
@@ -214,7 +221,8 @@ export function profileSheetReducer(state: ProfileSheetState, action: ProfileShe
       const { form } = state;
       const { id, format } = action.preset;
       // Never reroute a configured endpoint or a credential when choosing a model.
-      const separateDeployment = form.format === "ollama" || form.format === "bedrock-gateway" || form.format === "copilot";
+      const separateDeployment =
+        form.format === "ollama" || form.format === "bedrock-gateway" || form.format === "copilot";
       const setFormat =
         action.isNew && !form.baseUrl.trim() && !form.apiKey && !form.customHeaders && !separateDeployment;
       const compatible = format === "compatible";
