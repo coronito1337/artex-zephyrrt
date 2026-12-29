@@ -947,11 +947,12 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 		// The context-budget wrapper caps the in-context view, adds a top manifest
 		// and head+tail, and points at the complete file; the SDK 30K net remains
 		// the backstop if a tool bypasses the wrapper.
-		ToolOutputDir: TaskToolOutputDir(w.workDir, taskID, runDir),
-		Compaction:    compactionConfig(w.compactionWindow(), w.maxTokens()), // long tool-heavy runs stay within the window
-		Todos:         actool.NewTodoStore(),                                 // session-level scratch todos (TodoWrite), pure planning, discarded on exit
-		NonStreaming:  w.nonStreaming(),                                      // when this profile selects non-streaming, use Provider.Complete
-		MaxTokens:     w.maxTokens(),                                         // 0 = send no cap; the server default decides
+		ToolOutputDir:      TaskToolOutputDir(w.workDir, taskID, runDir),
+		MaxToolOutputChars: DefaultMaxToolOutputChars,
+		Compaction:         compactionConfig(w.compactionWindow(), w.maxTokens()), // long tool-heavy runs stay within the window
+		Todos:              actool.NewTodoStore(),                                 // session-level scratch todos (TodoWrite), pure planning, discarded on exit
+		NonStreaming:       w.nonStreaming(),                                      // when this profile selects non-streaming, use Provider.Complete
+		MaxTokens:          w.maxTokens(),                                         // 0 = send no cap; the server default decides
 
 		// On by default; ARTEX_UNTRUSTED_BOUNDARY=0 opts out: nonce-frame tool output as untrusted data.
 		UntrustedOutputBoundary: untrustedBoundaryEnabled(),

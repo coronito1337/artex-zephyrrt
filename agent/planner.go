@@ -932,19 +932,20 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 	}
 	observedProvider := &planningProvider{Provider: p.prov, budget: budgetRound.Meter}
 	opts := agentcore.Options{
-		Provider:        observedProvider,
-		SystemPrompt:    system,
-		DynamicBoundary: boundary,
-		Tools:           ensureOutputBudget("planner", withWebFetch(ctx, tools, p.proxyAddr, p.proxyCACert)), // WebFetch: route through the recording proxy for traceability; load the proxy CA to verify MITM-re-signed HTTPS certs; every redirect hop is gated
-		DeferredTools:   def.Deferred,
-		UnlockSet:       def.Unlock,
-		PermissionMode:  permission.ModeBypass,
-		BashEnv:         append(proxyEnvForTask(p.proxyAddr, p.proxyCACert, taskID), taskEnv(taskID)), // Bash subcommands go through the proxy + trust its CA by default
-		WorkingDir:      taskDir,                                                                      // the main run directory <workDir>/tasks/<taskID>/main
-		ToolOutputDir:   TaskToolOutputDir(p.workDir, taskID, taskDir),
-		MaxTurns:        p.turnCap(ctx), // 0 = unlimited; clamped by task turn budget and forced wrap-up cap
-		MaxDuration:     maxDur,         // 0=unlimited; with a deadline = time remaining until it
-		Compaction:      compactionConfig(p.compactionWindow(), p.maxTokens()),
+		Provider:           observedProvider,
+		SystemPrompt:       system,
+		DynamicBoundary:    boundary,
+		Tools:              ensureOutputBudget("planner", withWebFetch(ctx, tools, p.proxyAddr, p.proxyCACert)), // WebFetch: route through the recording proxy for traceability; load the proxy CA to verify MITM-re-signed HTTPS certs; every redirect hop is gated
+		DeferredTools:      def.Deferred,
+		UnlockSet:          def.Unlock,
+		PermissionMode:     permission.ModeBypass,
+		BashEnv:            append(proxyEnvForTask(p.proxyAddr, p.proxyCACert, taskID), taskEnv(taskID)), // Bash subcommands go through the proxy + trust its CA by default
+		WorkingDir:         taskDir,                                                                      // the main run directory <workDir>/tasks/<taskID>/main
+		ToolOutputDir:      TaskToolOutputDir(p.workDir, taskID, taskDir),
+		MaxToolOutputChars: DefaultMaxToolOutputChars,
+		MaxTurns:           p.turnCap(ctx), // 0 = unlimited; clamped by task turn budget and forced wrap-up cap
+		MaxDuration:        maxDur,         // 0=unlimited; with a deadline = time remaining until it
+		Compaction:         compactionConfig(p.compactionWindow(), p.maxTokens()),
 		// Planning todos shared across wake-ups: keep the serial chain across rounds (the session is new; the store isn't).
 		Todos: p.todoFor(ts.ID()),
 		// Hitting [this round's] turn budget → the SDK runs wrap-up: land what this round

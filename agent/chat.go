@@ -276,7 +276,8 @@ func (c *ChatAgent) Chat(ctx context.Context, agentKey, sessionID, message strin
 		// session's spill directory (spill.go). The context-budget wrapper caps the
 		// in-context view and points at the complete file; the SDK 30K net remains
 		// the backstop.
-		ToolOutputDir: SessionToolOutputDir(c.workDir, sessionID, sessionWorkDir),
+		ToolOutputDir:      SessionToolOutputDir(c.workDir, sessionID, sessionWorkDir),
+		MaxToolOutputChars: DefaultMaxToolOutputChars,
 		// hitting the budget (steps) → the SDK runs wrap-up: output a one-line summary. The prompt and
 		// wrap-up rounds are editable in the backend per agent key
 		// (each custom agent gets its own copy; empty/0 uses the generic default: 10 rounds).
