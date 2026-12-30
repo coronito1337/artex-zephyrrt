@@ -573,3 +573,55 @@ func RenderLessons(lessons []Lesson, maxChars int) (block string, renderedIDs []
 	}
 	return b.String(), renderedIDs
 }
+
+// SaveLesson writes one lesson immediately from an agent or operator, outside
+// the closed-task extraction path, so a reusable business-logic or vulnclass
+// outcome can enter the shared library mid-engagement. It shares the evidence
+// gate and dedupe key with ExtractLessonsForTask, so saving the same
+// kind+cue+action+scope twice is idempotent and only refreshes the row. When
+// the caller omits a scope, the task's own category and company are used, and
+// evidence is attached to the task so the lesson names where it came from.
+func (d *DB) SaveLesson(ctx context.Context, taskID int64, kind, cue, action string, categoryID, companyID int64) (int64, error) {
+	kind = strings.ToLower(strings.TrimSpace(kind))
+	switch kind {
+	case "":
+		kind = "positive"
+	case "positive", "negative", "caution":
+	default:
+		return 0, fmt.Errorf("invalid lesson kind %q", kind)
+	}
+	cue = lessonText(cue, lessonCueMax)
+	action = lessonText(action, lessonActionMax)
+	if cue == "" || action == "" {
+		return 0, fmt.Errorf("cue and action are required")
+	}
+	if taskID <= 0 {
+		return 0, fmt.Errorf("task id is required")
+	}
+	if categoryID == 0 || companyID == 0 {
+		cat, companyIDs, err := taskLessonScope(ctx, d, taskID)
+		if err != nil {
+			return 0, err
+		}
+		if categoryID == 0 {
+			categoryID = cat
+		}
+		if companyID == 0 {
+			companyID = lessonExtractCompanyID(companyIDs)
+		}
+	}
+	key := lessonDedupeKey(kind, categoryID, companyID, cue, action)
+	id, err := upsertLessonQ(ctx, d, key, kind, cue, action, categoryID, companyID)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := d.ExecContext(ctx, `
+		INSERT INTO rsi_lesson_evidence(lesson_id,source_kind,source_id,detail)
+		VALUES($1,'task',$2,$3)
+		ON CONFLICT (lesson_id, source_kind, source_id) WHERE withdrawn_at IS NULL
+		DO UPDATE SET detail=EXCLUDED.detail`,
+		id, taskID, lessonText("saved mid-run by agent/operator", lessonDetailMax)); err != nil {
+		return 0, err
+	}
+	return id, nil
+}

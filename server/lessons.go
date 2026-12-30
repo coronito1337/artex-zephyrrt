@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -112,4 +113,46 @@ func (s *Server) extractTaskLessons(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"extracted": n})
+}
+
+// saveLesson stores one lesson immediately, so an agent or operator can feed a
+// reusable outcome into the shared library mid-engagement instead of waiting
+// for task closure and a manual extract. kind, cue and action are required;
+// scope defaults to the task's own category and company. Repeated saves are
+// idempotent because SaveLesson dedupes on kind+cue+action+scope.
+func (s *Server) saveLesson(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeErr(w, 400, "invalid task id")
+		return
+	}
+	var req struct {
+		TaskID     int64  `json:"task_id"`
+		Kind       string `json:"kind"`
+		Cue        string `json:"cue"`
+		Action     string `json:"action"`
+		CategoryID int64  `json:"category_id"`
+		CompanyID  int64  `json:"company_id"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
+		writeErr(w, 400, "invalid request body")
+		return
+	}
+	if req.TaskID != 0 && req.TaskID != id {
+		writeErr(w, 400, "task_id in body does not match path")
+		return
+	}
+	cue := strings.TrimSpace(req.Cue)
+	action := strings.TrimSpace(req.Action)
+	if cue == "" || action == "" {
+		writeErr(w, 400, "cue and action are required")
+		return
+	}
+	lessonID, err := s.m.PG().SaveLesson(r.Context(), id, req.Kind, cue, action, req.CategoryID, req.CompanyID)
+	if err != nil {
+		log.Printf("[rsi] save lesson failed for task %d: %v", id, err)
+		writeErr(w, 400, "save lesson failed: "+err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"saved": 1, "lesson_id": lessonID})
 }

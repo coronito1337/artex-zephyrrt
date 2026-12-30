@@ -224,6 +224,9 @@ ENV NUCLEI_TEMPLATES_DIR=/opt/nuclei-templates \
     DISABLE_NUCLEI_TEMPLATES_PUBLIC_DOWNLOAD=true \
     WORDLISTS_DIR=/opt/wordlists \
     FFUF_WORDLISTS_DIR=/opt/wordlists
+# RSI lessons on by default: prior-task lessons are appended to planner and
+# worker prompts (inject). Compose can still override via ARTEX_RSI_LESSONS.
+ENV ARTEX_RSI_LESSONS=inject
 # -duc is what keeps this a check rather than an update: `nuclei -tl` runs the
 # automatic nuclei/templates update check first, so it could replace the pinned set
 # with the latest release inside the layer we are about to inspect.
