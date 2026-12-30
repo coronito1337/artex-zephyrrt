@@ -3,6 +3,7 @@ import {
   Bug,
   Crosshair,
   FolderOpen,
+  Globe,
   KeyRound,
   LayoutDashboard,
   type LucideIcon,
@@ -81,7 +82,6 @@ export const evidenceHubTabs: HubTab[] = [
   { id: "assets", title: t("Assets"), url: "/function/assets" },
   { id: "sync", title: t("Asset Sync"), url: "/function/sync" },
   { id: "traffic", title: t("Traffic"), url: "/function/traffic" },
-  { id: "browser", title: t("Browser"), url: "/function/browser" },
   { id: "commands", title: t("Tool Execution"), url: "/function/commands" },
   { id: "llm-records", title: t("LLM Recording"), url: "/function/llm-records" },
   { id: "workspace", title: t("Workspace"), url: "/function/workspace" },
@@ -137,6 +137,7 @@ export const sidebarItems: NavGroup[] = [
         icon: LayoutDashboard,
         match: ["/dashboard", "/costs"],
       },
+      { id: "browser", title: t("Browser"), url: "/function/browser", icon: Globe },
       {
         id: "pentest",
         title: t("Pentest"),

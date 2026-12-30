@@ -37,6 +37,7 @@ export function pageTitleForPath(pathname: string): string {
   if (path === "/dashboard") return t("Overview");
   if (path === "/costs") return t("Costs");
   if (path === "/chat") return t("Chat");
+  if (path === "/function/browser") return t("Browser");
   if (path === "/projects") return t("Projects");
   if (path === "/function/tasks") return t("Tasks");
   if (path.startsWith("/function/tasks/")) return t("Task");
