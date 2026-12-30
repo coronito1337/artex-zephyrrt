@@ -2059,6 +2059,26 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 		if !findingTrafficBindingEnabled() {
 			a.TrafficRefs, a.EvidenceHintID = nil, nil
 		}
+		// evidence must contain a runnable reproduction command so that a verified
+		// evidence must contain a runnable reproduction command so that a verified
+		// finding always has a reproducible PoC. Accept a bare `curl <url>` command or
+		// a Python script when the model explicitly notes it's the only option (contains
+		// "python" or "py_exec"). Without it, the finding stays recorded but is marked
+		// evidence_status="no_poc" and the reporter cannot close the goal via prove_goal
+		// until a PoC is supplied.
+		hasPython := strings.Contains(a.Evidence, "python") || strings.Contains(a.Evidence, "py_exec")
+if a.Evidence == "" || (!strings.Contains(a.Evidence, "curl ") && !hasPython) {
+a.Evidence = ""
+			return atool.Errorf(`report_finding: evidence must include a reproducible curl command (e.g. \`curl "http://host/api?q=INJECTION"\`) or a Python script that reproduces the vulnerability. Found no runnable command.`),
+}
+		// a Python script when the model explicitly notes it's the only option (contains
+		// "python" or "py_exec"). Without it, the finding stays recorded but is marked
+		// evidence_status="no_poc" and the reporter cannot close the goal via prove_goal
+		// until a PoC is supplied.
+		if a.Evidence == "" || (!strings.Contains(a.Evidence, "curl ") && !hasPython) {
+			a.Evidence = ""
+			return actool.Errorf("report_finding: evidence must include a reproducible curl command (e.g. 'curl \"http://host/api?q=INJECTION\"') or a Python script that reproduces the vulnerability. Found no runnable command."), nil
+		}
 		// A model routinely emits "evidence_hint_id": 0 (or null/"") meaning "absent",
 		// or passes a stale/non-hint node ID. Because evidence_hint_id is optional and
 		// findings without bound traffic are valid (the report agent binds traffic later),

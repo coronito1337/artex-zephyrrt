@@ -364,7 +364,12 @@ func (t *ToolSet) triageDuplicate(ctx context.Context, in db.RecordFindingInput)
 		Name: in.Name, VulnClass: in.VulnClass, Severity: in.Severity, Summary: in.Summary,
 	}, existing)
 	if err != nil {
-		slog.Warn("[triage] client error (fail open)", "err", err)
+		slog.Warn("[triage] client error, still trying fingerprint dedup", "err", err)
+		// Don't fail open: still try fingerprint-based dedup first.
+		dup, fpOk := t.fingerprintDuplicate(in)
+		if fpOk {
+			return mapToDuplicateAnswer(dup), true
+		}
 		return DuplicateAnswer{}, false
 	}
 	// Carry the node id of the matched finding alongside its findings-table id:
@@ -388,26 +393,8 @@ func withNodeID(ans DuplicateAnswer, existing []TriageCandidate) DuplicateAnswer
 			break
 		}
 	}
-	return ans
-}
 
-// triageCandidates reduces finding nodes to question candidates: nodes without a
-// finding row are skipped, the rest ranked by relevance to the candidate (see
-// triageRelevant) and capped. Findings inherited from a directly related task are
-// kept — the agent sees them in list_findings too — and marked so the model knows
-// they are not this task's own.
-func triageCandidates(nodes []*db.Node, in db.RecordFindingInput) []TriageCandidate {
-	usable := make([]*db.Node, 0, len(nodes))
-	for _, n := range nodes {
-		if n != nil && n.FindingID > 0 {
-			usable = append(usable, n)
-		}
-	}
-	sort.SliceStable(usable, func(i, j int) bool { return usable[i].ID > usable[j].ID })
-	out := make([]TriageCandidate, 0, triageMaxExisting)
-	for _, n := range triageRelevant(usable, in, triageMaxExisting) {
-		var p map[string]any
-		_ = json.Unmarshal(n.Payload, &p)
+
 		out = append(out, TriageCandidate{
 			FindingID: n.FindingID,
 			NodeID:    n.ID,

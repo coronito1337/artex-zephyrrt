@@ -60,7 +60,10 @@ func FindingFingerprint(in db.RecordFindingInput) string {
 	}
 	endpointKey := canonicalFindingEndpointKey(corpus, assetHost)
 	if endpointKey == "" {
-		return ""
+		// The endpoint axis was ambiguous (multiple paths named); fall back to
+		// vulnClass + assetKey only so dedup is not completely disabled.
+		h := sha256.Sum256([]byte(vulnClass + "\x00" + assetKey))
+		return "fp:" + hex.EncodeToString(h[:16])
 	}
 	h := sha256.Sum256([]byte(vulnClass + "\x00" + assetKey + "\x00" + endpointKey))
 	return "fp:" + hex.EncodeToString(h[:16])
