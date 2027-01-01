@@ -119,6 +119,36 @@ The release binary is **NOT sufficient** for:
 - Running worker containers
 - Proper egress filtering
 
+## Disabling the Bounty Module
+
+The bug bounty workspace is enabled by default. To disable it:
+
+### Docker Compose Mode
+
+Set `ARTEX_BOUNTY=off` in your `.env` file:
+
+```bash
+cp .env.example .env
+# Edit .env and change:
+# ARTEX_BOUNTY=on
+ARTEX_BOUNTY=off
+```
+
+This removes:
+- Bounty panel and API
+- Daily sync with HackerOne/Bugcrowd
+- Built-in bounty agent
+
+The Bounty tables stay in the database (can be re-enabled later).
+
+### Standalone Mode
+
+Set the environment variable when starting the binary:
+
+```bash
+ARTEX_BOUNTY=off ./artex
+```
+
 ## Recommended Setup
 
 **Easiest option** - Use Docker Compose:

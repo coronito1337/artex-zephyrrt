@@ -88,6 +88,41 @@ The release binary includes:
 - LLM API keys (configure in UI or via env vars)
 - OOB provider setup (Interactsh or self-hosted OOB node)
 
+## Disabling the Bounty Module
+
+The bug bounty workspace is enabled by default. To disable it:
+
+### Docker Compose Mode
+
+Set `ARTEX_BOUNTY=off` in your `.env` file before starting:
+
+```bash
+cp .env.example .env
+# Edit .env and change:
+ARTEX_BOUNTY=off
+```
+
+Or set it when running:
+
+```bash
+ARTEX_BOUNTY=off docker compose up -d
+```
+
+This removes:
+- Bounty panel and API
+- Daily sync with HackerOne/Bugcrowd
+- Built-in bounty agent
+
+The Bounty database tables remain (can be re-enabled by setting `ARTEX_BOUNTY=on` again).
+
+### Standalone Mode
+
+Set the environment variable when starting the binary:
+
+```bash
+ARTEX_BOUNTY=off ./start.sh
+```
+
 ## Verification
 
 The binary has been tested and verified:
