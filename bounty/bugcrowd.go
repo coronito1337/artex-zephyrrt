@@ -242,9 +242,3 @@ func bugcrowdTarget(m map[string]any, effect string) Entry {
 	}
 	return e
 }
-
-// SubmitReport is not available: Bugcrowd's draft submission endpoint is
-// documented as "coming soon". The UI exports the report for manual submission.
-func (b *Bugcrowd) SubmitReport(context.Context, string, ReportDraft) (*SubmittedReport, error) {
-	return nil, fmt.Errorf("%w: Bugcrowd draft submissions are not available yet", ErrNotSupported)
-}

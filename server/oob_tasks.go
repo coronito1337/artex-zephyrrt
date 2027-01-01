@@ -21,11 +21,14 @@ import (
 
 // taskReverseShellPort is one enabled interactive listener a stager can target.
 type taskReverseShellPort struct {
-	Port      int    `json:"port"`
-	Transport string `json:"transport"`
-	Mode      string `json:"mode"`
-	TLS       bool   `json:"tls"`
-	Status    string `json:"status"`
+	Port        int    `json:"port"`
+	Transport   string `json:"transport"`
+	Mode        string `json:"mode"`
+	TLS         bool   `json:"tls"`
+	Status      string `json:"status"`
+	PublicHost  string `json:"public_host,omitempty"`
+	PublicPort  int    `json:"public_port,omitempty"`
+	Interactive bool   `json:"interactive"`
 }
 
 // taskReverseShellInfo is the task-owned reverse-shell endpoint plus its sessions.
@@ -76,24 +79,63 @@ func (s *Server) resolveTaskShellTarget(ctx context.Context, projectID int64) (*
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if node.Kind != "artex_node" {
-		return ep, node, nil, errNoReverseShellPort
-	}
-	listeners, err := pg.ListOOBListeners(ctx, node.ID)
-	if err != nil {
-		return ep, node, nil, err
-	}
-	ports := []taskReverseShellPort{}
-	for _, l := range listeners {
-		if !l.Enabled || !l.Interactive || l.Transport != "tcp" {
-			continue
+	var ports []taskReverseShellPort
+	if node.Kind == "ngrok" {
+		// For ngrok nodes, get TCP endpoint from capabilities
+		var caps struct {
+			TCPHost string `json:"tcp_host"`
+			TCPPort int    `json:"tcp_port"`
 		}
-		if l.Mode != "raw_tcp" && l.Mode != "tls" {
-			continue
+		if len(node.Capabilities) > 0 {
+			_ = json.Unmarshal(node.Capabilities, &caps)
 		}
-		ports = append(ports, taskReverseShellPort{
-			Port: l.Port, Transport: l.Transport, Mode: l.Mode, TLS: l.TLS, Status: l.Status,
-		})
+		if caps.TCPHost == "" || caps.TCPPort == 0 {
+			return ep, node, ports, errors.New("reverse shell needs an ngrok login (authtoken) and a TCP tunnel")
+		}
+		// Build ports from the node's interactive listener but report the PUBLIC port
+		// The listener port is local, we need to report the public ngrok port
+		listeners, err := pg.ListOOBListeners(ctx, node.ID)
+		if err != nil {
+			return ep, node, ports, err
+		}
+		var interactivePort int
+		for _, l := range listeners {
+			if l.Enabled && l.Interactive && l.Transport == "tcp" {
+				interactivePort = l.Port
+				break
+			}
+		}
+		if interactivePort == 0 {
+			interactivePort = caps.TCPPort // fallback to public port
+		}
+		ports = []taskReverseShellPort{{
+			Port:        caps.TCPPort,
+			Transport:   "tcp",
+			Mode:        "raw_tcp",
+			TLS:         false,
+			Status:      "listening",
+			PublicHost:  caps.TCPHost,
+			PublicPort:  caps.TCPPort,
+			Interactive: true,
+		}}
+	} else if node.Kind == "artex_node" {
+		listeners, err := pg.ListOOBListeners(ctx, node.ID)
+		if err != nil {
+			return ep, node, nil, err
+		}
+		for _, l := range listeners {
+			if !l.Enabled || !l.Interactive || l.Transport != "tcp" {
+				continue
+			}
+			if l.Mode != "raw_tcp" && l.Mode != "tls" {
+				continue
+			}
+			ports = append(ports, taskReverseShellPort{
+				Port: l.Port, Transport: l.Transport, Mode: l.Mode, TLS: l.TLS, Status: l.Status,
+			})
+		}
+	} else {
+		return ep, node, ports, errNoReverseShellPort
 	}
 	if len(ports) == 0 {
 		return ep, node, ports, errNoReverseShellPort
@@ -132,28 +174,6 @@ func (s *Server) buildTaskReverseShellInfo(ctx context.Context, taskID int64, cr
 		return info, nil
 	}
 
-	// A custom operator-run endpoint is used verbatim. ARTEX cannot see sessions
-	// on a listener it does not host, so this path is endpoint-only.
-	if cfg, cfgErr := s.oobConfig(); cfgErr == nil && cfg.ShellMode == "custom" {
-		if cfg.ShellHost == "" {
-			info.Reason = "custom reverse-shell endpoint is not configured; set it in System → OOB"
-			return info, nil
-		}
-		mode := "raw_tcp"
-		if cfg.ShellTLS {
-			mode = "tls"
-		}
-		info.Provisioned = true
-		info.Host = cfg.ShellHost
-		info.CallbackDomain = cfg.ShellDomain
-		info.Ports = []taskReverseShellPort{{
-			Port: cfg.ShellPort, Transport: "tcp", Mode: mode, TLS: cfg.ShellTLS, Status: "configured",
-		}}
-		info.HostNote = "custom external endpoint; ARTEX does not track sessions on listeners it does not host"
-		info.Sessions, _ = pg.ListShellSessionsByTask(ctx, pid, taskID, 100)
-		info.Hint = customReverseShellHint(info)
-		return info, nil
-	}
 
 	probe, perr := pg.GetActiveTaskProbe(ctx, pid, taskID, "reverse_shell")
 	if perr != nil && !errors.Is(perr, db.ErrNotFound) {
@@ -175,7 +195,11 @@ func (s *Server) buildTaskReverseShellInfo(ctx context.Context, taskID int64, cr
 	if ep != nil {
 		info.EndpointDomain = ep.Domain
 	}
-	if node != nil && nodePublicHost(node) != "" {
+	if node != nil && node.Kind == "ngrok" {
+		var caps ngrokCapabilities
+		_ = json.Unmarshal(node.Capabilities, &caps)
+		info.Host = caps.TCPHost
+	} else if node != nil && nodePublicHost(node) != "" {
 		info.Host = nodePublicHost(node)
 	} else if ep != nil {
 		info.Host = ep.Domain
@@ -206,6 +230,7 @@ func (s *Server) buildTaskReverseShellInfo(ctx context.Context, taskID int64, cr
 		if err != nil {
 			return nil, err
 		}
+		s.m.registerProbeToken(token, taskID, 0, probe.Label)
 	}
 
 	if probe != nil {
@@ -307,23 +332,6 @@ func reverseShellHint(info *taskReverseShellInfo) string {
 		b.WriteString(info.HostNote)
 		b.WriteString(".")
 	}
-	return b.String()
-}
-
-func customReverseShellHint(info *taskReverseShellInfo) string {
-	if info == nil || !info.Provisioned || len(info.Ports) == 0 {
-		return ""
-	}
-	p := info.Ports[0]
-	var b strings.Builder
-	fmt.Fprintf(&b, "Send the stager to %s:%d", info.Host, p.Port)
-	if p.TLS {
-		b.WriteString(" over TLS")
-	}
-	if info.CallbackDomain != "" {
-		fmt.Fprintf(&b, " (SNI/callback domain %s)", info.CallbackDomain)
-	}
-	b.WriteString(". This is an external endpoint; ARTEX does not auto-attribute or track its sessions. Use an ARTEX OOB node listener instead if you want automatic attribution and the in-panel console.")
 	return b.String()
 }
 

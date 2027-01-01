@@ -252,19 +252,41 @@ func itoa(n int) string {
 // an untrusted title or asset cannot forge another entry.
 func digestLine(it Item, idx int, lim Limits) string {
 	if it.IsTaskIssue() {
-		line := fmt.Sprintf("%d. %s", idx, it.Title())
+		var b strings.Builder
+		b.WriteString(fmt.Sprintf("%d. %s", idx, it.Title()))
 		if it.IssueLabel != "" {
-			line += " · " + it.IssueLabel
+			b.WriteString(" · " + it.IssueLabel)
 		}
 		if it.Summary != "" {
-			line += " — " + it.Summary
+			b.WriteString(" — " + it.Summary)
 		}
-		return OneLine(line, 0)
+		if it.Project != "" && !strings.Contains(it.Summary, it.Project) {
+			b.WriteString(" · Project " + it.Project)
+		}
+		return OneLine(b.String(), 0)
 	}
+	var b strings.Builder
+	b.WriteString(fmt.Sprintf("%d. %s", idx, withSeverity("%s · %s", it.Severity, it.Title())))
 	if a := assetLine(it.Assets, lim.AssetsShown); a != "" {
-		return OneLine(fmt.Sprintf("%d. %s — %s", idx, withSeverity("%s · %s", it.Severity, it.Title()), a), 0)
+		b.WriteString(" — " + a)
 	}
-	return OneLine(fmt.Sprintf("%d. %s", idx, withSeverity("%s · %s", it.Severity, it.Title())), 0)
+	if ctx := itemTaskProjectSuffix(it); ctx != "" {
+		b.WriteString(" · " + ctx)
+	}
+	return OneLine(b.String(), 0)
+}
+
+// itemTaskProjectSuffix renders the "Task #12 · Project X" context suffix for a
+// finding item, or "" when neither is known.
+func itemTaskProjectSuffix(it Item) string {
+	var parts []string
+	if it.TaskID > 0 {
+		parts = append(parts, fmt.Sprintf("Task #%d", it.TaskID))
+	}
+	if it.Project != "" {
+		parts = append(parts, "Project "+it.Project)
+	}
+	return strings.Join(parts, " · ")
 }
 
 // digestTitle renders the digest title. The count shown first is the batch
@@ -273,6 +295,23 @@ func digestTitle(m Message, items []Item, total int) string {
 	title := fmt.Sprintf("Vulnerability digest · %d total", total)
 	if m.Kind == EventTaskIssue {
 		title = fmt.Sprintf("Task issue digest · %d total", total)
+	}
+	// When every item in the batch belongs to the same task, name it once in
+	// the title instead of repeating it on every line.
+	if items := m.Items; len(items) > 0 {
+		first := items[0]
+		same := true
+		for _, it := range items[1:] {
+			if it.TaskID != first.TaskID || it.Project != first.Project {
+				same = false
+				break
+			}
+		}
+		if same {
+			if ctx := itemTaskProjectSuffix(first); ctx != "" {
+				title += " (" + ctx + ")"
+			}
+		}
 	}
 	if extra := total - len(items); extra > 0 {
 		title += fmt.Sprintf(" (showing the first %d, %d more in the next message)", len(items), extra)

@@ -468,6 +468,35 @@ func (d *DB) NotificationAssetNames(ctx context.Context, ids []int64) ([]string,
 	return out, nil
 }
 
+// NotificationTaskProjectNames resolves the human-readable task name and project
+// name for a notification snapshot. Missing rows (deleted task, no project) are
+// not errors: the caller falls back to the numeric task ID and omits the project.
+func (d *DB) NotificationTaskProjectNames(ctx context.Context, taskID, projectID int64) (taskName, projectName string, err error) {
+	if taskID > 0 {
+		err = d.QueryRowContext(ctx, `SELECT name FROM tasks WHERE id=$1`, taskID).Scan(&taskName)
+		if errors.Is(err, sql.ErrNoRows) {
+			err = nil
+		} else if err != nil {
+			return "", "", err
+		}
+	}
+	if projectID > 0 {
+		if perr := d.QueryRowContext(ctx, `SELECT name FROM projects WHERE id=$1`, projectID).Scan(&projectName); perr != nil && !errors.Is(perr, sql.ErrNoRows) {
+			return taskName, "", perr
+		}
+	} else {
+		// The snapshot may carry a task without an explicit project id; resolve
+		// the task's project so the message still names it.
+		if taskID > 0 {
+			var pid sql.NullInt64
+			if perr := d.QueryRowContext(ctx, `SELECT project_id FROM tasks WHERE id=$1`, taskID).Scan(&pid); perr == nil && pid.Valid && pid.Int64 > 0 {
+				_ = d.QueryRowContext(ctx, `SELECT name FROM projects WHERE id=$1`, pid.Int64).Scan(&projectName)
+			}
+		}
+	}
+	return strings.TrimSpace(taskName), strings.TrimSpace(projectName), nil
+}
+
 // assetDisplayName picks the most recognizable identifier for an asset type.
 // It falls back to an empty string and lets the caller decide how to present an asset
 // whose name cannot be resolved — this function does not invent placeholders, otherwise

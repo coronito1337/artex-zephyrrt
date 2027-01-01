@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -234,19 +236,32 @@ func (s *Server) pgCreateOOBNode(w http.ResponseWriter, r *http.Request) {
 	if req.Kind == "" {
 		req.Kind = "artex_node"
 	}
-	if req.Kind != "artex_node" && req.Kind != "interactsh" {
-		writeErr(w, 400, "kind must be artex_node or interactsh")
+	if req.Kind != "artex_node" && req.Kind != "interactsh" && req.Kind != "ngrok" {
+		writeErr(w, 400, "kind must be artex_node, interactsh or ngrok")
 		return
 	}
-	if strings.TrimSpace(req.Name) == "" || strings.TrimSpace(req.APIURL) == "" || strings.TrimSpace(req.BaseDomain) == "" {
-		writeErr(w, 400, "name, api_url and base_domain are required")
+	if req.Kind == "ngrok" && strings.TrimSpace(req.BaseDomain) == "" {
+		req.BaseDomain = "ngrok.local"
+	}
+	if strings.TrimSpace(req.Name) == "" || strings.TrimSpace(req.BaseDomain) == "" {
+		writeErr(w, 400, "name and base_domain are required")
 		return
 	}
 	if req.Kind == "artex_node" && strings.TrimSpace(req.Token) == "" {
 		writeErr(w, 400, "token is required for an artex_node")
 		return
 	}
+	if req.Kind == "ngrok" {
+		req.APIURL = fmt.Sprintf("http://127.0.0.1:%d", ngrokDefaultAdminPort)
+	}
 	n := &db.OOBNode{Name: req.Name, Kind: req.Kind, APIURL: req.APIURL, BaseDomain: req.BaseDomain, IsDefault: req.IsDefault}
+	if req.Kind == "ngrok" {
+		n.Managed = true
+		tr := &ngrokTransport{TCPEnabled: true}
+		tr.normalize()
+		n.Transport, _ = json.Marshal(tr)
+		n.Capabilities = json.RawMessage(`{}`)
+	}
 	if req.Kind == "artex_node" {
 		tmp := &db.OOBNode{APIURL: req.APIURL}
 		c := &nodeClient{base: strings.TrimRight(req.APIURL, "/"), token: req.Token, http: &http.Client{Timeout: 8 * time.Second}}
@@ -266,7 +281,7 @@ func (s *Server) pgCreateOOBNode(w http.ResponseWriter, r *http.Request) {
 		} else {
 			n.Capabilities = json.RawMessage(`{}`)
 		}
-	} else {
+	} else if req.Kind != "ngrok" {
 		n.Capabilities = json.RawMessage(`{"passive":true}`)
 	}
 	created, err := pg.CreateOOBNode(r.Context(), n, req.Token)
@@ -278,8 +293,29 @@ func (s *Server) pgCreateOOBNode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	// For ngrok nodes, store auth_token AFTER CreateOOBNode (using created.ID)
+	// Only store if a non-empty token was provided
+	if req.Kind == "ngrok" && strings.TrimSpace(req.AuthToken) != "" {
+		if err := pg.SetOOBNodeNgrokToken(r.Context(), created.ID, req.AuthToken); err != nil {
+			writeErr(w, 400, "cannot store ngrok auth token: "+err.Error())
+			return
+		}
+	}
 	if req.Kind == "artex_node" {
 		_ = pg.SetOOBNodeHealth(r.Context(), created.ID, "online", "", "", "")
+		created, _ = pg.GetOOBNode(r.Context(), created.ID)
+	} else if req.Kind == "ngrok" {
+		// For ngrok nodes, start the managed node and populate capabilities once available
+		// Start the node in background - it will update health automatically
+		if s.oobNgrok != nil {
+			nodeForStart := created
+			go func() {
+				if err := s.oobNgrok.ensure(context.WithoutCancel(r.Context()), nodeForStart); err != nil {
+					log.Printf("[oob] ngrok node %d start failed: %v", nodeForStart.ID, err)
+					_ = pg.SetOOBNodeHealth(context.Background(), nodeForStart.ID, "degraded", "", "", err.Error())
+				}
+			}()
+		}
 		created, _ = pg.GetOOBNode(r.Context(), created.ID)
 	} else {
 		// Interactsh-compatible providers are modelled for the data model, but
@@ -309,12 +345,18 @@ func (s *Server) pgPatchOOBNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name       *string `json:"name"`
-		APIURL     *string `json:"api_url"`
-		BaseDomain *string `json:"base_domain"`
-		Token      *string `json:"token"`
-		AuthToken  *string `json:"auth_token"`
-		IsDefault  *bool   `json:"is_default"`
+		Name        *string `json:"name"`
+		APIURL      *string `json:"api_url"`
+		BaseDomain  *string `json:"base_domain"`
+		Token       *string `json:"token"`
+		AuthToken   *string `json:"auth_token"`
+		IsDefault   *bool   `json:"is_default"`
+		Transport   *string `json:"transport"`
+		TCPEnabled  *bool   `json:"tcp_enabled"`
+		HTTPPort    *int    `json:"http_port"`
+		TCPPort     *int    `json:"tcp_port"`
+		AdminPort   *int    `json:"admin_port"`
+		InspectPort *int    `json:"inspect_port"`
 	}
 	if err := decode(w, r, &req); err != nil {
 		writeErr(w, 400, err.Error())
@@ -332,6 +374,51 @@ func (s *Server) pgPatchOOBNode(w http.ResponseWriter, r *http.Request) {
 	if req.IsDefault != nil {
 		cur.IsDefault = *req.IsDefault
 	}
+	// Handle transport fields for ngrok nodes
+	if cur.Kind == "ngrok" {
+		tr, _ := decodeNgrokTransport(cur.Transport)
+		if tr == nil {
+			tr = &ngrokTransport{}
+		}
+		changed := false
+		if req.TCPEnabled != nil {
+			tr.TCPEnabled = *req.TCPEnabled
+			changed = true
+		}
+		if req.HTTPPort != nil {
+			tr.HTTPPort = *req.HTTPPort
+			changed = true
+		}
+		if req.TCPPort != nil {
+			tr.TCPPort = *req.TCPPort
+			changed = true
+		}
+		if req.AdminPort != nil {
+			tr.AdminPort = *req.AdminPort
+			changed = true
+		}
+		if req.InspectPort != nil {
+			tr.InspectPort = *req.InspectPort
+			changed = true
+		}
+		if changed {
+			tr.normalize()
+			transportRaw, _ := json.Marshal(tr)
+			cur.Transport = transportRaw
+		}
+	}
+	// Determine if this is a ngrok auth token change (requires restart)
+	var ngrokAuthChanged bool
+	if cur.Kind == "ngrok" && req.AuthToken != nil && strings.TrimSpace(*req.AuthToken) != "" {
+		if err := pg.SetOOBNodeNgrokToken(r.Context(), id, *req.AuthToken); err != nil {
+			writeErr(w, 400, "cannot update ngrok auth token: "+err.Error())
+			return
+		}
+		ngrokAuthChanged = true
+		// For ngrok nodes, don't rotate the admin token through UpdateOOBNode
+		req.Token = nil
+		req.AuthToken = nil
+	}
 	tok := req.Token
 	if tok == nil {
 		tok = req.AuthToken
@@ -348,6 +435,13 @@ func (s *Server) pgPatchOOBNode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	// Restart ngrok node if auth token or transport changed
+	if cur.Kind == "ngrok" && cur.Managed && ngrokAuthChanged && s.oobNgrok != nil {
+		if err := s.oobNgrok.restart(r.Context(), updated); err != nil {
+			log.Printf("[oob] restart ngrok node %d failed: %v", id, err)
+			_ = pg.SetOOBNodeHealth(r.Context(), id, "degraded", "", "", err.Error())
+		}
+	}
 	actor, _ := requestActor(r)
 	_ = pg.AddProjectAudit(r.Context(), nil, actor, "oob.node.update", fmt.Sprintf("node:%d", id), map[string]any{"name": updated.Name, "token_rotated": tok != nil})
 	writeJSON(w, 200, updated)
@@ -362,6 +456,15 @@ func (s *Server) pgDeleteOOBNode(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		writeErr(w, 400, "invalid node id")
 		return
+	}
+	node, err := pg.GetOOBNode(r.Context(), id)
+	if err != nil {
+		writePGErr(w, err, "node not found")
+		return
+	}
+	// Stop ngrok supervisor for managed nodes before deletion
+	if node.Kind == "ngrok" && s.oobNgrok != nil {
+		s.oobNgrok.stopOne(id)
 	}
 	if err := pg.DeleteOOBNode(r.Context(), id); err != nil {
 		if strings.Contains(err.Error(), "foreign key") {
@@ -409,6 +512,23 @@ func (s *Server) pgTestOOBNode(w http.ResponseWriter, r *http.Request) {
 			h = h2
 		}
 	}
+	if n.Kind == "ngrok" {
+		// A managed ngrok node's capabilities describe its PUBLIC tunnels, which
+		// only the ngrok agent knows. The local artex-oob health payload must
+		// never replace them: doing so erased the discovered public URLs, so
+		// pressing Test made a working node look dead.
+		if rerr := s.refreshNgrokCapabilities(r.Context(), pg, n); rerr != nil {
+			_ = pg.SetOOBNodeHealth(r.Context(), id, "degraded", "", "", rerr.Error())
+			writeJSON(w, 200, map[string]any{"ok": false, "error": rerr.Error()})
+			return
+		}
+		fresh, _ := pg.GetOOBNode(r.Context(), id)
+		if fresh == nil {
+			fresh = n
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "health": h, "capabilities": json.RawMessage(fresh.Capabilities)})
+		return
+	}
 	caps := h.Capabilities
 	if len(caps) == 0 {
 		caps = json.RawMessage(`{}`)
@@ -419,6 +539,42 @@ func (s *Server) pgTestOOBNode(w http.ResponseWriter, r *http.Request) {
 }
 
 // ---------- listeners ----------
+
+// refreshNgrokCapabilities re-reads a managed node's live tunnels from its ngrok
+// agent and stores them. Those capabilities describe the PUBLIC tunnels, which
+// only the agent knows, so they must never be replaced by the local artex-oob
+// health payload: that erased working public URLs and made Test look like the
+// node had stopped working.
+func (s *Server) refreshNgrokCapabilities(ctx context.Context, pg *db.DB, n *db.OOBNode) error {
+	if s.oobNgrok == nil {
+		return errors.New("ngrok supervisor not initialized")
+	}
+	tr, err := decodeNgrokTransport(n.Transport)
+	if err != nil {
+		return err
+	}
+	tr.normalize()
+	caps, cerr := s.oobNgrok.discoverTunnels(ctx, tr, n.ID)
+	if cerr != nil {
+		msg := cerr.Error()
+		if reason := ngrokLogReason(filepath.Join(s.oobNgrok.base, fmt.Sprintf("node-%d", n.ID))); reason != "" {
+			msg = reason
+		}
+		if raw, merr := json.Marshal(ngrokCapabilities{AuthRequired: true, Error: msg}); merr == nil {
+			_ = pg.SetOOBNodeCapabilities(ctx, n.ID, raw)
+		}
+		return errors.New(msg)
+	}
+	raw, merr := json.Marshal(caps)
+	if merr != nil {
+		return merr
+	}
+	if err := pg.SetOOBNodeCapabilities(ctx, n.ID, raw); err != nil {
+		return err
+	}
+	_ = pg.SetOOBNodeHealth(ctx, n.ID, "online", "", "", "")
+	return nil
+}
 
 func convertNodeListeners(in []map[string]any) []*db.OOBListener {
 	out := make([]*db.OOBListener, 0, len(in))
@@ -523,9 +679,20 @@ func (s *Server) pgPutNodeListeners(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "expected a JSON array of listeners or {listeners:[...]}")
 		return
 	}
-	if node.Kind != "artex_node" {
+	if node.Kind != "artex_node" && node.Kind != "ngrok" {
 		writeErr(w, 400, "interactsh-compatible nodes do not support operator-managed listeners")
 		return
+	}
+	var ngrokHTTP, ngrokTCP int
+	ngrokTCPEnabled := false
+	if node.Kind == "ngrok" {
+		tr, terr := decodeNgrokTransport(node.Transport)
+		if terr != nil {
+			writeErr(w, 400, "cannot read node transport: "+terr.Error())
+			return
+		}
+		tr.normalize()
+		ngrokHTTP, ngrokTCP, ngrokTCPEnabled = tr.HTTPPort, tr.TCPPort, tr.TCPEnabled
 	}
 	// Validate locally before pushing so the DB never stores invalid rows.
 	seen := map[string]bool{}
@@ -535,6 +702,21 @@ func (s *Server) pgPutNodeListeners(w http.ResponseWriter, r *http.Request) {
 		if l.Port < 1 || l.Port > 65535 {
 			writeErr(w, 400, fmt.Sprintf("port %d out of range", l.Port))
 			return
+		}
+		if node.Kind == "ngrok" {
+			if l.Port != ngrokHTTP && !(ngrokTCPEnabled && l.Port == ngrokTCP) {
+				tcpNote := ""
+				if !ngrokTCPEnabled {
+					tcpNote = ", tcp disabled"
+				} else {
+					tcpNote = fmt.Sprintf(", %d tcp", ngrokTCP)
+				}
+				writeErr(w, 400, fmt.Sprintf("ngrok publishes only its forwarded ports (%d http%s); a listener on %d would never be reachable", ngrokHTTP, tcpNote, l.Port))
+				return
+			}
+			if l.Port == ngrokTCP && l.Mode != "raw_tcp" && l.Mode != "tls" {
+				l.Mode = "raw_tcp"
+			}
 		}
 		if l.Transport != "tcp" && l.Transport != "udp" {
 			writeErr(w, 400, "transport must be tcp or udp")

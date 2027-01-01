@@ -14,6 +14,18 @@ import (
 	"github.com/Autumn-27/artex/db"
 )
 
+var validScopeKinds = map[string]struct{}{
+	"domain":     {},
+	"url":        {},
+	"url_prefix": {},
+	"ip":         {},
+	"cidr":       {},
+	"mobile":     {},
+	"source":     {},
+	"hardware":   {},
+	"other":      {},
+}
+
 func (s *Server) bountyGetScope(w http.ResponseWriter, r *http.Request) {
 	userID, ok := bountyUserID(r)
 	if !ok {
@@ -94,9 +106,7 @@ func (s *Server) bountyAddManualScope(w http.ResponseWriter, r *http.Request) {
 	entries := make([]*db.BountyScopeEntry, 0, len(req.Entries))
 	for _, e := range req.Entries {
 		kind := strings.ToLower(strings.TrimSpace(e.Kind))
-		switch kind {
-		case "domain", "url", "url_prefix", "ip", "cidr", "mobile", "source", "hardware", "other":
-		default:
+		if _, ok := validScopeKinds[kind]; !ok {
 			writeErr(w, 400, "invalid scope kind: "+kind)
 			return
 		}
@@ -246,7 +256,15 @@ func (s *Server) bountyListTasks(w http.ResponseWriter, r *http.Request) {
 		log.Printf("[bounty] task list metrics query failed — metrics zeroed: %v", err)
 	}
 	archiveBlockers, _ := s.m.pg.TaskArchiveBlockers()
-	tasks := make([]TaskDTO, 0)
+	costs, cerr := s.m.pg.TaskCostsAll(r.Context())
+	if cerr != nil {
+		log.Printf("[bounty] task cost query failed — costs zeroed: %v", cerr)
+	}
+	type bountyTaskDTO struct {
+		TaskDTO
+		CostUSD float64 `json:"cost_usd"`
+	}
+	tasks := make([]bountyTaskDTO, 0)
 	for _, t := range s.m.List() {
 		if !projects[t.ProjectID] {
 			continue
@@ -254,7 +272,7 @@ func (s *Server) bountyListTasks(w http.ResponseWriter, r *http.Request) {
 		dto := taskDTO(t, s.resolvedTaskStatus(t))
 		applyTaskArchiveBlocker(&dto, archiveBlockers)
 		s.applyTaskMetrics(&dto, t, metrics[t.ExpID])
-		tasks = append(tasks, dto)
+		tasks = append(tasks, bountyTaskDTO{TaskDTO: dto, CostUSD: costs[dto.ID]})
 	}
 	writeJSON(w, 200, map[string]any{"tasks": tasks, "programs": programRefs})
 }

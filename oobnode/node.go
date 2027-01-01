@@ -31,6 +31,11 @@ import (
 // Config configures one standalone OOB node.
 type Config struct {
 	AdminAddr       string
+	// ListenHost is the interface address listeners bind on. Empty binds every
+	// interface (the historical default). A loopback value ("127.0.0.1") is
+	// required for a node fronted by a local tunnel agent (ngrok), so the public
+	// port is only reachable through the tunnel.
+	ListenHost      string
 	Token           string
 	DataDir         string
 	KeyFile         string
@@ -381,8 +386,9 @@ func (n *Node) startListenerLocked(d ListenerConfig) *activeListener {
 		al.cfg.Status, al.cfg.StatusDetail = status, detail
 		al.mu.Unlock()
 	}
+	host := strings.TrimSpace(n.cfg.ListenHost)
 	if d.Transport == "udp" {
-		pc, err := net.ListenPacket("udp", fmt.Sprintf(":%d", d.Port))
+		pc, err := net.ListenPacket("udp", fmt.Sprintf("%s:%d", host, d.Port))
 		if err != nil {
 			setStatus("error", err.Error())
 			return al
@@ -392,7 +398,7 @@ func (n *Node) startListenerLocked(d ListenerConfig) *activeListener {
 		go n.serveUDP(ctx, al, pc, d)
 		return al
 	}
-	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", d.Port))
+	ln, err := net.Listen("tcp", fmt.Sprintf("%s:%d", host, d.Port))
 	if err != nil {
 		setStatus("error", err.Error())
 		return al

@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -76,7 +77,7 @@ func (s *Server) pollAllOOBNodes(ctx context.Context) {
 		return
 	}
 	for _, n := range nodes {
-		if n.Kind != "artex_node" {
+		if n.Kind != "artex_node" && n.Kind != "ngrok" {
 			continue
 		}
 		cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -100,6 +101,7 @@ func (s *Server) pollNodeOnce(ctx context.Context, node *db.OOBNode) (eventsInge
 		var resp struct {
 			Events     []json.RawMessage `json:"events"`
 			NextCursor string            `json:"next_cursor"`
+			MaxID      *int64            `json:"max_id"`
 		}
 		code, raw, derr := nc.do(ctx, http.MethodGet, fmt.Sprintf("/v1/events?cursor=%s&limit=%d", syncCur, oobPollBatch), nil, &resp)
 		if derr != nil || code < 200 || code >= 300 {
@@ -111,6 +113,11 @@ func (s *Server) pollNodeOnce(ctx context.Context, node *db.OOBNode) (eventsInge
 			}
 			_ = pg.SetOOBNodeHealth(ctx, node.ID, "offline", syncCur, "", msg)
 			return eventsIngested, sessionsSynced, errors.New(msg)
+		}
+		if cursorAheadOfNode(syncCur, resp.MaxID) {
+			// The node's event sequence restarted below our cursor: resync from 0.
+			syncCur = ""
+			continue
 		}
 		for _, rawEv := range resp.Events {
 			var ev oobnode.Event
@@ -136,6 +143,7 @@ func (s *Server) pollNodeOnce(ctx context.Context, node *db.OOBNode) (eventsInge
 		var resp struct {
 			Sessions   []oobnode.Session `json:"sessions"`
 			NextCursor string            `json:"next_cursor"`
+			MaxSeq     *int64            `json:"max_seq"`
 		}
 		code, raw, derr := nc.do(ctx, http.MethodGet, fmt.Sprintf("/v1/sessions?cursor=%s&limit=%d", sessCur, oobPollBatch), nil, &resp)
 		if derr != nil || code < 200 || code >= 300 {
@@ -147,6 +155,13 @@ func (s *Server) pollNodeOnce(ctx context.Context, node *db.OOBNode) (eventsInge
 			}
 			_ = pg.SetOOBNodeHealth(ctx, node.ID, "degraded", syncCur, sessCur, msg)
 			return eventsIngested, sessionsSynced, errors.New(msg)
+		}
+		if cursorAheadOfNode(sessCur, resp.MaxSeq) {
+			// The node's session sequence restarted below our cursor: resync
+			// from 0. Safe to replay: UpsertShellSession is idempotent and
+			// keeps existing attribution and transcripts.
+			sessCur = ""
+			continue
 		}
 		for i := range resp.Sessions {
 			s.syncNodeSession(ctx, nc, node, &resp.Sessions[i])
@@ -163,11 +178,33 @@ func (s *Server) pollNodeOnce(ctx context.Context, node *db.OOBNode) (eventsInge
 
 	health := "online"
 	note := ""
-	if eventsIngested == 0 && sessionsSynced == 0 && syncCur == node.SyncCursor && sessCur == node.SessionCursor {
-		// still online even when idle
+	// A managed ngrok node serves loopback artex-oob even when its public agent
+	// is dead, so a successful poll says nothing about the tunnel: keep the
+	// agent's recorded failure instead of clearing it with a clean "online".
+	if node.Kind == "ngrok" {
+		if capErr := ngrokCapabilityError(node.Capabilities); capErr != "" {
+			health = "degraded"
+			note = capErr
+		}
 	}
 	_ = pg.SetOOBNodeHealth(ctx, node.ID, health, syncCur, sessCur, note)
 	return eventsIngested, sessionsSynced, nil
+}
+
+// cursorAheadOfNode reports whether a stored cursor lies past the node's
+// high-water mark, which happens when the node's spool database is rebuilt and
+// its sequence restarts from zero. Polling then asks for rows past the end and
+// silently returns nothing forever. A nil max means the node did not report one
+// (an older node), and no reset can be decided from it.
+func cursorAheadOfNode(cursor string, max *int64) bool {
+	if max == nil || cursor == "" {
+		return false
+	}
+	cur, err := strconv.ParseInt(cursor, 10, 64)
+	if err != nil {
+		return false
+	}
+	return cur > *max
 }
 
 // resolveProbeToken maps a raw token to an active probe on an active endpoint
@@ -290,6 +327,12 @@ func (s *Server) ingestNodeEvent(ctx context.Context, node *db.OOBNode, ev *oobn
 	if err != nil {
 		log.Printf("[oob] ingest event %s on node %d failed: %v", eventID, node.ID, err)
 		return false
+	}
+	if created {
+		// Mirror the callback into the in-memory correlation index so the
+		// traffic signal path raises OOB_INTERACTION_CONFIRMED. Postgres remains
+		// the authoritative record (oob_interactions).
+		s.m.recordProbeCallback(token, ev.Method, ev.Path, ev.RemoteAddr)
 	}
 	return created
 }

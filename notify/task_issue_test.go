@@ -42,7 +42,7 @@ func TestTaskIssueRendering(t *testing.T) {
 		t.Fatalf("markdown title = %q", got)
 	}
 	msg.Batch = true
-	if got := digestTitle(msg, msg.Items, 1); got != "Task issue digest · 1 total" {
+	if got := digestTitle(msg, msg.Items, 1); got != "Task issue digest · 1 total (Task #12)" {
 		t.Fatalf("digest title = %q", got)
 	}
 	line := digestLine(item, 1, Limits{})

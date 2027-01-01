@@ -60,10 +60,16 @@ func FindingFingerprint(in db.RecordFindingInput) string {
 	}
 	endpointKey := canonicalFindingEndpointKey(corpus, assetHost)
 	if endpointKey == "" {
-		// The endpoint axis was ambiguous (multiple paths named); fall back to
-		// vulnClass + assetKey only so dedup is not completely disabled.
-		h := sha256.Sum256([]byte(vulnClass + "\x00" + assetKey))
-		return "fp:" + hex.EncodeToString(h[:16])
+		// An ambiguous endpoint axis (several paths named, a root request beside
+		// another path) or a missing one yields no fingerprint, so the finding
+		// falls through to the decision model.
+		//
+		// Do not fall back to vulnClass+assetKey: that axis is too coarse for a
+		// dedup decision. Two distinct IDOR findings on one host (orders vs
+		// invoices) whose proofs both begin with a login would then hash
+		// identically and one would be dropped as a duplicate — exactly the
+		// false-suppression this function exists to prevent.
+		return ""
 	}
 	h := sha256.Sum256([]byte(vulnClass + "\x00" + assetKey + "\x00" + endpointKey))
 	return "fp:" + hex.EncodeToString(h[:16])

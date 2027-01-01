@@ -123,6 +123,31 @@ Set the environment variable when starting the binary:
 ARTEX_BOUNTY=off ./start.sh
 ```
 
+### Running the Release Binary Directly
+
+When extracting and running the release zip manually:
+
+```bash
+# Extract the release
+unzip artex-494c48f-dirty-linux-amd64.zip
+cd artex-494c48f-dirty-linux-amd64
+
+# Configure database
+cp config.example.json config.json
+# Edit config.json with PostgreSQL details
+
+# Disable bounty module and start
+ARTEX_BOUNTY=off ./start.sh
+```
+
+Or run directly (with reduced isolation for dev/testing):
+
+```bash
+ARTEX_BOUNTY=off ./artex --dev-insecure-no-isolation
+```
+
+The `ARTEX_BOUNTY` environment variable works the same way regardless of how you start the binary.
+
 ## Verification
 
 The binary has been tested and verified:

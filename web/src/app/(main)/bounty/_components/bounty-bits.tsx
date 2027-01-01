@@ -12,7 +12,16 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 }
 
 export function platformLabel(p: string): string {
-  return p === "hackerone" ? "HackerOne" : "Bugcrowd";
+  switch (p) {
+    case "hackerone":
+      return "HackerOne";
+    case "bugcrowd":
+      return "Bugcrowd";
+    case "other":
+      return "Other";
+    default:
+      return p.charAt(0).toUpperCase() + p.slice(1);
+  }
 }
 
 export function Severity({ value }: { value?: string }) {

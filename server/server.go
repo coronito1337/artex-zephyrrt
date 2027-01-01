@@ -60,6 +60,8 @@ type Server struct {
 	oobTicketMu sync.Mutex
 	oobTickets  map[string]*oobAttachTicket
 	oobConsoles map[string]string
+	// ngrokSupervisor manages managed OOB nodes (ngrok tunnels).
+	oobNgrok *ngrokSupervisor
 	// GitHub Copilot device-flow logins. In memory only: the authorized GitHub
 	// token is handed to the profile save and never serialized to the browser.
 	copilotMu     sync.Mutex
@@ -435,10 +437,8 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		if err := s.seedDNSLog(); err != nil {
 			log.Printf("[tools] seed DNSLog failed: %v", err)
 		}
-		if m.oob != nil && m.oob.store != nil {
-			if err := s.seedOOBProbe(); err != nil {
-				log.Printf("[tools] seed oob_probe failed: %v", err)
-			}
+		if err := s.seedOOBProbe(); err != nil {
+			log.Printf("[tools] seed oob_probe failed: %v", err)
 		}
 		if err := s.seedReverseShellTool(); err != nil {
 			log.Printf("[tools] seed reverse_shell failed: %v", err)
@@ -503,6 +503,9 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	s.startDreamer()
 	s.startDNSLogWatcher()
 	s.startOOBBackground()
+	if err := s.startOOBManaged(); err != nil {
+		log.Printf("[oob] ngrok managed nodes startup failed: %v", err)
+	}
 	s.startSkillRefreshScheduler()
 	s.wireTargetDecisions()
 	s.wireInterceptReviewer() // LLM fallback approval: commands that hit no interception rule go to the model for judgment
@@ -647,6 +650,9 @@ func (s *Server) Wait(ctx context.Context) error {
 		}
 		s.dnslogWG.Wait()
 		s.oobWG.Wait()
+		if s.oobNgrok != nil {
+			s.oobNgrok.Stop()
+		}
 		s.skillRefreshWG.Wait()
 		close(done)
 	}()

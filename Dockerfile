@@ -92,6 +92,9 @@ ARG FFUF_SHA256_ARM64=e2d712615d53da797ee929006e41f2df5a7960a5353133db9c150ddaa2
 ARG DALFOX_VERSION=v3.2.4
 ARG DALFOX_SHA256_AMD64=c11cfd2f8261973f0a2a2a1eba5a147ce77712a29acfa6343f9847fb8bb7eca2
 ARG DALFOX_SHA256_ARM64=fd56b0b7da2d06868cd73b504f41d21314629feffcd5bdc97718db1c9dd2fa70
+ARG NGROK_VERSION=3.39.17
+ARG NGROK_SHA256_AMD64=a634e9521e671a84e8569d306ff173a00046d9739137859102199892793466c5
+ARG NGROK_SHA256_ARM64=9434d73040cd23dfb95affd89d46cd1c3ffa074835e6e022df267cb4431cff1d
 ARG SQLMAP_VERSION=1.9.9
 ARG SQLMAP_COMMIT=cceda39208b5aad478de2c3f731df4239d9881f6
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -99,14 +102,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 RUN set -eux; \
     case "${TARGETARCH:-amd64}" in \
-      amd64) PD_ARCH=amd64; FFUF_ARCH=amd64; DALFOX_ARCH=x86_64; \
+      amd64) PD_ARCH=amd64; FFUF_ARCH=amd64; DALFOX_ARCH=x86_64; NGROK_ARCH=amd64; \
              NUCLEI_SUM="$NUCLEI_SHA256_AMD64"; HTTPX_SUM="$HTTPX_SHA256_AMD64"; \
              SUBFINDER_SUM="$SUBFINDER_SHA256_AMD64"; KATANA_SUM="$KATANA_SHA256_AMD64"; \
-             FFUF_SUM="$FFUF_SHA256_AMD64"; DALFOX_SUM="$DALFOX_SHA256_AMD64" ;; \
-      arm64) PD_ARCH=arm64; FFUF_ARCH=arm64; DALFOX_ARCH=aarch64; \
+             FFUF_SUM="$FFUF_SHA256_AMD64"; DALFOX_SUM="$DALFOX_SHA256_AMD64"; NGROK_SUM="$NGROK_SHA256_AMD64" ;; \
+      arm64) PD_ARCH=arm64; FFUF_ARCH=arm64; DALFOX_ARCH=aarch64; NGROK_ARCH=arm64; \
              NUCLEI_SUM="$NUCLEI_SHA256_ARM64"; HTTPX_SUM="$HTTPX_SHA256_ARM64"; \
              SUBFINDER_SUM="$SUBFINDER_SHA256_ARM64"; KATANA_SUM="$KATANA_SHA256_ARM64"; \
-             FFUF_SUM="$FFUF_SHA256_ARM64"; DALFOX_SUM="$DALFOX_SHA256_ARM64" ;; \
+             FFUF_SUM="$FFUF_SHA256_ARM64"; DALFOX_SUM="$DALFOX_SHA256_ARM64"; NGROK_SUM="$NGROK_SHA256_ARM64" ;; \
       *) echo "unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
     mkdir -p /out; \
@@ -133,6 +136,8 @@ RUN set -eux; \
       "ffuf_${FFUF_VERSION#v}_linux_${FFUF_ARCH}.tar.gz" "$FFUF_SUM" ffuf; \
     fetch "$gh/hahwul/dalfox/releases/download/$DALFOX_VERSION" \
       "dalfox-${DALFOX_VERSION}-linux-${DALFOX_ARCH}-musl.tar.gz" "$DALFOX_SUM" dalfox; \
+    fetch "https://bin.equinox.io/c/bNyj1mQVY4c" \
+      "ngrok-v3-stable-linux-${NGROK_ARCH}.zip" "$NGROK_SUM" ngrok; \
     git clone --quiet --depth 1 --branch "$SQLMAP_VERSION" https://github.com/sqlmapproject/sqlmap /opt/sqlmap; \
     commit="$(git -C /opt/sqlmap rev-parse HEAD)"; \
     if [ "$commit" != "$SQLMAP_COMMIT" ]; then echo "sqlmap commit mismatch: want $SQLMAP_COMMIT got $commit" >&2; exit 1; fi; \
@@ -227,6 +232,9 @@ ENV NUCLEI_TEMPLATES_DIR=/opt/nuclei-templates \
 # RSI lessons on by default: prior-task lessons are appended to planner and
 # worker prompts (inject). Compose can still override via ARTEX_RSI_LESSONS.
 ENV ARTEX_RSI_LESSONS=inject
+# Disable ngrok update checks: the runtime sets NGROK_DISABLE_UPDATE=true on the
+# child process; this is belt-and-braces in case the binary runs without the env.
+ENV NGROK_DISABLE_UPDATE=true
 # -duc is what keeps this a check rather than an update: `nuclei -tl` runs the
 # automatic nuclei/templates update check first, so it could replace the pinned set
 # with the latest release inside the layer we are about to inspect.

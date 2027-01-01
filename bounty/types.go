@@ -12,6 +12,7 @@ import (
 const (
 	PlatformHackerOne = "hackerone"
 	PlatformBugcrowd  = "bugcrowd"
+	PlatformOther     = "other"
 
 	RegionUS = "us"
 	RegionEU = "eu"

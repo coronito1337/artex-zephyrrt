@@ -15,6 +15,7 @@ var (
 	ErrPinnedEvidence = errors.New("evidence is pinned to a finding; unbind first")
 	ErrLiveSession    = errors.New("session is still live; terminate it first")
 	oobNodeTokenCol   = secretColumn{table: "oob_nodes", col: "auth_sealed"}
+	oobNodeNgrokCol   = secretColumn{table: "oob_nodes", col: "ngrok_authtoken_sealed"}
 	oobProbeTokenCol  = secretColumn{table: "oob_probes", col: "token_sealed"}
 )
 
@@ -32,6 +33,9 @@ type OOBNode struct {
 	SyncCursor    string          `json:"sync_cursor"`
 	SessionCursor string          `json:"session_cursor"`
 	IsDefault     bool            `json:"is_default"`
+	Managed       bool            `json:"managed"`
+	Transport     json.RawMessage `json:"transport"`
+	HasNgrokAuth  bool            `json:"has_ngrok_auth"`
 	LastPollAt    *time.Time      `json:"last_poll_at,omitempty"`
 	LastSeenAt    *time.Time      `json:"last_seen_at,omitempty"`
 	LastError     string          `json:"last_error"`
@@ -233,20 +237,27 @@ type IngestInteractionParams struct {
 // ---------- nodes ----------
 
 const oobNodeCols = `id, name, kind, api_url, base_domain, COALESCE(auth_sealed,''), capabilities::text,
- status, sync_cursor, session_cursor, is_default, last_poll_at, last_seen_at, last_error, created_at, updated_at`
+ status, sync_cursor, session_cursor, is_default, managed, transport::text,
+ COALESCE(ngrok_authtoken_sealed,''), last_poll_at, last_seen_at, last_error, created_at, updated_at`
 
 func scanOOBNode(scan func(...any) error) (*OOBNode, error) {
 	var n OOBNode
-	var caps string
+	var caps, transport, ngrokSealed string
 	var lp, ls sql.NullTime
 	if err := scan(&n.ID, &n.Name, &n.Kind, &n.APIURL, &n.BaseDomain, &n.AuthSealed, &caps,
-		&n.Status, &n.SyncCursor, &n.SessionCursor, &n.IsDefault, &lp, &ls, &n.LastError, &n.CreatedAt, &n.UpdatedAt); err != nil {
+		&n.Status, &n.SyncCursor, &n.SessionCursor, &n.IsDefault, &n.Managed, &transport,
+		&ngrokSealed, &lp, &ls, &n.LastError, &n.CreatedAt, &n.UpdatedAt); err != nil {
 		return nil, err
 	}
 	n.HasAuth = n.AuthSealed != ""
+	n.HasNgrokAuth = ngrokSealed != ""
 	n.Capabilities = json.RawMessage(caps)
 	if !json.Valid(n.Capabilities) || len(n.Capabilities) == 0 {
 		n.Capabilities = json.RawMessage(`{}`)
+	}
+	n.Transport = json.RawMessage(transport)
+	if !json.Valid(n.Transport) || len(n.Transport) == 0 {
+		n.Transport = json.RawMessage(`{}`)
 	}
 	if lp.Valid {
 		n.LastPollAt = &lp.Time
@@ -298,6 +309,53 @@ func (d *DB) OOBNodeToken(ctx context.Context, id int64) (string, error) {
 	return openSecret(oobNodeTokenCol, sealed.String)
 }
 
+// SetOOBNodeToken stores (or clears, with an empty token) the sealed admin
+// bearer token for a node. The panel generates one for a managed node so the
+// local artex-oob admin API has a credential without an operator action.
+func (d *DB) SetOOBNodeToken(ctx context.Context, id int64, token string) error {
+	if token == "" {
+		_, err := d.ExecContext(ctx, `UPDATE oob_nodes SET auth_sealed=NULL, updated_at=now() WHERE id=$1`, id)
+		return err
+	}
+	sealed, err := sealSecret(oobNodeTokenCol, token)
+	if err != nil {
+		return err
+	}
+	_, err = d.ExecContext(ctx, `UPDATE oob_nodes SET auth_sealed=$2, updated_at=now() WHERE id=$1`, id, sealed)
+	return err
+}
+
+// OOBNodeNgrokToken returns the decrypted ngrok authtoken for a node, or "".
+func (d *DB) OOBNodeNgrokToken(ctx context.Context, id int64) (string, error) {
+	var sealed sql.NullString
+	err := d.QueryRowContext(ctx, `SELECT ngrok_authtoken_sealed FROM oob_nodes WHERE id=$1`, id).Scan(&sealed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	if !sealed.Valid || sealed.String == "" {
+		return "", nil
+	}
+	return openSecret(oobNodeNgrokCol, sealed.String)
+}
+
+// SetOOBNodeNgrokToken stores (or clears, with an empty token) the sealed
+// ngrok authtoken on a node.
+func (d *DB) SetOOBNodeNgrokToken(ctx context.Context, id int64, token string) error {
+	if token == "" {
+		_, err := d.ExecContext(ctx, `UPDATE oob_nodes SET ngrok_authtoken_sealed=NULL, updated_at=now() WHERE id=$1`, id)
+		return err
+	}
+	sealed, err := sealSecret(oobNodeNgrokCol, token)
+	if err != nil {
+		return err
+	}
+	_, err = d.ExecContext(ctx, `UPDATE oob_nodes SET ngrok_authtoken_sealed=$2, updated_at=now() WHERE id=$1`, id, sealed)
+	return err
+}
+
 // CreateOOBNode inserts a node; token is sealed at rest.
 func (d *DB) CreateOOBNode(ctx context.Context, n *OOBNode, token string) (*OOBNode, error) {
 	n.Name = strings.TrimSpace(n.Name)
@@ -309,11 +367,14 @@ func (d *DB) CreateOOBNode(ctx context.Context, n *OOBNode, token string) (*OOBN
 	if n.Kind == "" {
 		n.Kind = "artex_node"
 	}
-	if n.Kind != "artex_node" && n.Kind != "interactsh" {
-		return nil, errors.New("node kind must be artex_node or interactsh")
+	if n.Kind != "artex_node" && n.Kind != "interactsh" && n.Kind != "ngrok" {
+		return nil, errors.New("node kind must be artex_node, interactsh or ngrok")
 	}
 	if len(n.Capabilities) == 0 || !json.Valid(n.Capabilities) {
 		n.Capabilities = json.RawMessage(`{}`)
+	}
+	if len(n.Transport) == 0 || !json.Valid(n.Transport) {
+		n.Transport = json.RawMessage(`{}`)
 	}
 	sealed, err := sealSecret(oobNodeTokenCol, token)
 	if err != nil {
@@ -327,9 +388,9 @@ func (d *DB) CreateOOBNode(ctx context.Context, n *OOBNode, token string) (*OOBN
 			}
 		}
 		return tx.QueryRowContext(ctx, `
-INSERT INTO oob_nodes(name, kind, api_url, base_domain, auth_sealed, capabilities, is_default)
-VALUES ($1,$2,$3,$4,NULLIF($5,''),$6::jsonb,$7) RETURNING id`,
-			n.Name, n.Kind, n.APIURL, n.BaseDomain, sealed, string(n.Capabilities), n.IsDefault).Scan(&id)
+INSERT INTO oob_nodes(name, kind, api_url, base_domain, auth_sealed, capabilities, is_default, managed, transport)
+VALUES ($1,$2,$3,$4,NULLIF($5,''),$6::jsonb,$7,$8,$9::jsonb) RETURNING id`,
+			n.Name, n.Kind, n.APIURL, n.BaseDomain, sealed, string(n.Capabilities), n.IsDefault, n.Managed, string(n.Transport)).Scan(&id)
 	})
 	if err != nil {
 		return nil, err
@@ -351,17 +412,21 @@ func (d *DB) UpdateOOBNode(ctx context.Context, n *OOBNode, token *string) (*OOB
 				return err
 			}
 		}
+		transport := string(n.Transport)
+		if transport == "" || !json.Valid(n.Transport) {
+			transport = `{}`
+		}
 		if token == nil {
-			_, err := tx.ExecContext(ctx, `UPDATE oob_nodes SET name=$2, kind=$3, api_url=$4, base_domain=$5, is_default=$6, updated_at=now() WHERE id=$1`,
-				n.ID, n.Name, n.Kind, n.APIURL, n.BaseDomain, n.IsDefault)
+			_, err := tx.ExecContext(ctx, `UPDATE oob_nodes SET name=$2, kind=$3, api_url=$4, base_domain=$5, is_default=$6, managed=$7, transport=$8::jsonb, updated_at=now() WHERE id=$1`,
+				n.ID, n.Name, n.Kind, n.APIURL, n.BaseDomain, n.IsDefault, n.Managed, transport)
 			return err
 		}
 		sealed, err := sealSecret(oobNodeTokenCol, *token)
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE oob_nodes SET name=$2, kind=$3, api_url=$4, base_domain=$5, is_default=$6, auth_sealed=NULLIF($7,''), updated_at=now() WHERE id=$1`,
-			n.ID, n.Name, n.Kind, n.APIURL, n.BaseDomain, n.IsDefault, sealed)
+		_, err = tx.ExecContext(ctx, `UPDATE oob_nodes SET name=$2, kind=$3, api_url=$4, base_domain=$5, is_default=$6, auth_sealed=NULLIF($7,''), managed=$8, transport=$9::jsonb, updated_at=now() WHERE id=$1`,
+			n.ID, n.Name, n.Kind, n.APIURL, n.BaseDomain, n.IsDefault, sealed, n.Managed, transport)
 		return err
 	})
 	if err != nil {
@@ -397,6 +462,19 @@ func (d *DB) SetOOBNodeHealth(ctx context.Context, id int64, status, syncCursor,
 
 func (d *DB) SetOOBNodeCapabilities(ctx context.Context, id int64, caps json.RawMessage) error {
 	_, err := d.ExecContext(ctx, `UPDATE oob_nodes SET capabilities=$2::jsonb, updated_at=now() WHERE id=$1`, id, string(caps))
+	return err
+}
+
+// SetOOBNodeTransport replaces the stored transport for a node.
+func (d *DB) SetOOBNodeTransport(ctx context.Context, id int64, transport json.RawMessage) error {
+	_, err := d.ExecContext(ctx, `UPDATE oob_nodes SET transport=$2::jsonb, updated_at=now() WHERE id=$1`, id, string(transport))
+	return err
+}
+
+// SetOOBNodeAPIURL points a node's admin client at a new endpoint, used when a
+// managed node is moved to a different loopback port block.
+func (d *DB) SetOOBNodeAPIURL(ctx context.Context, id int64, apiURL string) error {
+	_, err := d.ExecContext(ctx, `UPDATE oob_nodes SET api_url=$2, updated_at=now() WHERE id=$1`, id, apiURL)
 	return err
 }
 

@@ -284,6 +284,20 @@ workaround in the [INSTALL troubleshooting](INSTALL.md#failed-to-solve-error-get
   shows the callback address to the task but cannot track or attach a session on a listener
   it does not host.
 
+### ngrok (OOB and reverse shells)
+
+- **Register an ngrok node** in **System → OOB**. The operator pastes their ngrok authtoken
+  (stored sealed, never returned) to create a new OOB node. ZephyrRT runs `ngrok start --all --config <file>`
+  and reads `http://127.0.0.1:<inspect>/api/tunnels` to obtain the tunnel URLs.
+- **HTTP OOB** works with the ngrok HTTP tunnel. Agent payloads hit the public URL and callbacks
+  arrive via the tunnel to the local agent.
+- **Reverse shells** require the TCP tunnel (ngrok's `tcp` or `tcp-tls` protocol). The free plan
+  requires a verified account (credit card on file) for TCP tunnels. The agent exposes the
+  inspector URL in the task’s **Reverse shells** tab.
+- The **local inspector URL** (`http://127.0.0.1:<inspect>/api/tunnels`) is exposed in the UI
+  for debugging tunnel status.
+- Override the binary path with `ARTEX_NGROK_BIN=/custom/path/to/ngrok` if needed.
+
 ### Loot
 
 - **Task → Loot** and **Projects → Loot** inventory the files an agent leaves in the task

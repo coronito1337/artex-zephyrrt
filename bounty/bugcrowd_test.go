@@ -59,10 +59,3 @@ func TestBugcrowdFetchNormalizesScope(t *testing.T) {
 		t.Fatalf("vrt = %+v", e)
 	}
 }
-
-func TestBugcrowdSubmitUnsupported(t *testing.T) {
-	b := &Bugcrowd{}
-	if _, err := b.SubmitReport(context.Background(), "e-1", ReportDraft{}); err == nil {
-		t.Fatal("expected ErrNotSupported")
-	}
-}

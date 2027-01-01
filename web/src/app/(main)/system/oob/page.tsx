@@ -89,71 +89,27 @@ export default function OOBNodesPage() {
   const [apiUrl, setApiUrl] = React.useState("");
   const [baseDomain, setBaseDomain] = React.useState("");
   const [token, setToken] = React.useState("");
+  const [ngrokAuthtoken, setNgrokAuthtoken] = React.useState("");
+  const [region, setRegion] = React.useState("");
+  const [customDomain, setCustomDomain] = React.useState("");
+  const [tcpEnabled, setTcpEnabled] = React.useState(true);
   const [isDefault, setIsDefault] = React.useState(true);
+  const [httpPort, setHttpPort] = React.useState(18080);
+  const [tcpPort, setTcpPort] = React.useState(14444);
+  const [adminPort, setAdminPort] = React.useState(18787);
+  const [inspectPort, setInspectPort] = React.useState(14040);
 
   const [selectedId, setSelectedId] = React.useState<number | null>(null);
   const [rows, setRows] = React.useState<ListenerRow[]>([]);
   const [testResult, setTestResult] = React.useState<Json | null>(null);
   const [termPort, setTermPort] = React.useState("");
 
-  const [defaults, setDefaults] = React.useState<Json>({
-    provider: "interactsh",
-    node_id: 0,
-    shell_mode: "node",
-    shell_host: "",
-    shell_port: 4444,
-    shell_tls: false,
-    shell_domain: "",
-  });
-  const [dnslog, setDnslog] = React.useState<Json>({ enabled: false, server: "", domain: "", token_set: false });
-  const [dnslogToken, setDnslogToken] = React.useState<string | undefined>(undefined);
-  const [savingDefaults, setSavingDefaults] = React.useState(false);
-
+  // Default baseDomain for ngrok to match server-side behavior
   React.useEffect(() => {
-    api<Json>("/oob/settings")
-      .then((d) => setDefaults((cur) => ({ ...cur, ...d })))
-      .catch((e) => toast.error(errText(e)));
-    api<Json>("/settings/dnslog")
-      .then((d) =>
-        setDnslog({ enabled: !!d.enabled, server: d.server ?? "", domain: d.domain ?? "", token_set: !!d.token_set }),
-      )
-      .catch((e) => toast.error(errText(e)));
-  }, []);
-
-  async function saveDefaults() {
-    setSavingDefaults(true);
-    try {
-      const d = await api<Json>("/oob/settings", { method: "PUT", body: JSON.stringify(defaults) });
-      setDefaults((cur) => ({ ...cur, ...d }));
-      toast.success("OOB defaults saved");
-    } catch (e) {
-      toast.error(errText(e));
-    } finally {
-      setSavingDefaults(false);
+    if (kind === "ngrok" && baseDomain === "") {
+      setBaseDomain("ngrok.local");
     }
-  }
-
-  async function saveDNSLog() {
-    try {
-      const body: Json = { enabled: !!dnslog.enabled, server: dnslog.server ?? "", domain: dnslog.domain ?? "" };
-      if (dnslogToken !== undefined) body.token = dnslogToken;
-      const d = await api<Json>("/settings/dnslog", { method: "PUT", body: JSON.stringify(body) });
-      setDnslog({ enabled: !!d.enabled, server: d.server ?? "", domain: d.domain ?? "", token_set: !!d.token_set });
-      setDnslogToken(undefined);
-      toast.success("Interactsh settings saved");
-    } catch (e) {
-      toast.error(errText(e));
-    }
-  }
-
-  async function testDNSLog() {
-    try {
-      await api<Json>("/settings/dnslog/test", { method: "POST", body: "{}" });
-      toast.success("Interactsh test succeeded");
-    } catch (e) {
-      toast.error(errText(e));
-    }
-  }
+  }, [kind, baseDomain]);
 
   const load = React.useCallback(async () => {
     const [n, q] = await Promise.all([api<Json>("/oob/nodes"), api<Json>("/oob/quarantine")]);
@@ -178,6 +134,12 @@ export default function OOBNodesPage() {
 
   const selected = React.useMemo(() => nodes.find((n) => n.id === selectedId) ?? null, [nodes, selectedId]);
 
+  // rowsDirtyRef tracks unsaved listener edits so the 5s background poll cannot
+  // replace the table with the server's copy while the operator is editing.
+  // rowsNodeRef records which node the table currently belongs to.
+  const rowsNodeRef = React.useRef<number | null>(null);
+  const rowsDirtyRef = React.useRef(false);
+
   const loadListeners = React.useCallback(async (id: number | null) => {
     if (id == null) {
       setRows([]);
@@ -186,41 +148,82 @@ export default function OOBNodesPage() {
     try {
       const r = await api<Json>(`/oob/nodes/${id}/listeners`);
       setRows(toRows(r.listeners ?? []));
+      rowsDirtyRef.current = false;
     } catch (e) {
       toast.error(errText(e));
     }
   }, []);
 
+  // Re-seed the table only when the selected node changes. Depending on
+  // listenersMap here re-ran this on every poll (load() sets a fresh object
+  // every 5s) and wiped a listener row the operator had just added, so the add
+  // form appeared to vanish.
   React.useEffect(() => {
     setTestResult(null);
     setRows(toRows(listenersMap[String(selectedId)] ?? []));
+    rowsNodeRef.current = selectedId;
+    rowsDirtyRef.current = false;
     if (selectedId != null) {
       loadListeners(selectedId).catch(() => undefined);
     }
-  }, [selectedId, listenersMap, loadListeners]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId]);
+
+  // Refresh reported listener statuses from the poll, but never while there are
+  // unsaved edits.
+  React.useEffect(() => {
+    if (rowsDirtyRef.current || rowsNodeRef.current !== selectedId) return;
+    setRows(toRows(listenersMap[String(selectedId)] ?? []));
+  }, [listenersMap, selectedId]);
 
   async function createNode() {
-    if (!name.trim() || !apiUrl.trim() || !baseDomain.trim()) {
-      toast.error("name, api_url and base_domain are required");
+    if (!name.trim() || !baseDomain.trim()) {
+      toast.error("name and base_domain are required");
       return;
     }
+    if (kind === "artex_node" && !apiUrl.trim()) {
+      toast.error("api_url is required for artex_node");
+      return;
+    }
+    if (kind === "ngrok") {
+      // ngrok authtoken is optional - HTTP works without it
+      // reverse shells need a token to unlock public TCP
+    }
     try {
+      const payload: Json = {
+        name: name.trim(),
+        kind,
+        base_domain: baseDomain.trim(),
+        is_default: isDefault,
+      };
+      if (kind === "artex_node") {
+        payload.api_url = apiUrl.trim();
+        payload.token = token.trim();
+      } else if (kind === "ngrok") {
+        payload.api_url = "";
+        payload.auth_token = ngrokAuthtoken.trim();
+        payload.transport = {
+          http_port: httpPort,
+          tcp_port: tcpPort,
+          admin_port: adminPort,
+          inspect_port: inspectPort,
+          region: region.trim() || undefined,
+          custom_domain: customDomain.trim() || undefined,
+          tcp_enabled: tcpEnabled,
+        };
+      }
       const created = await api<Json>("/oob/nodes", {
         method: "POST",
-        body: JSON.stringify({
-          name: name.trim(),
-          kind,
-          api_url: apiUrl.trim(),
-          base_domain: baseDomain.trim(),
-          token: token.trim(),
-          is_default: isDefault,
-        }),
+        body: JSON.stringify(payload),
       });
       toast.success(`node created: ${created.name}`);
       setName("");
       setApiUrl("");
       setBaseDomain("");
       setToken("");
+      setNgrokAuthtoken("");
+      setRegion("");
+      setCustomDomain("");
       await load();
       setSelectedId(created.id);
     } catch (e) {
@@ -273,6 +276,7 @@ export default function OOBNodesPage() {
   }
 
   function updateRow(idx: number, patch: Partial<ListenerRow>) {
+    rowsDirtyRef.current = true;
     setRows((prev) =>
       prev.map((r, i) => {
         if (i !== idx) return r;
@@ -285,6 +289,7 @@ export default function OOBNodesPage() {
   }
 
   function addRow() {
+    rowsDirtyRef.current = true;
     setRows((prev) => [
       ...prev,
       {
@@ -322,6 +327,7 @@ export default function OOBNodesPage() {
         body: JSON.stringify({ listeners: payload }),
       });
       setRows(toRows(r.listeners ?? []));
+      rowsDirtyRef.current = false;
       toast.success("listeners applied to node");
       await load();
     } catch (e) {
@@ -361,131 +367,28 @@ export default function OOBNodesPage() {
 
       <Card>
         <CardHeader className="py-3">
-          <CardTitle className="text-sm">Default OOB & reverse shell</CardTitle>
+          <CardTitle className="text-sm">Reverse shells</CardTitle>
         </CardHeader>
-        <CardContent className="flex flex-col gap-3 text-sm">
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <Field label="Default OOB testing provider">
-              <NativeSelect
-                value={String(defaults.provider ?? "interactsh")}
-                onChange={(e) => setDefaults((cur) => ({ ...cur, provider: e.target.value }))}
-              >
-                <NativeSelectOption value="interactsh">Interactsh (default)</NativeSelectOption>
-                <NativeSelectOption value="node">Self-hosted OOB node</NativeSelectOption>
-              </NativeSelect>
-            </Field>
-            <Field label="Reverse-shell endpoint">
-              <NativeSelect
-                value={String(defaults.shell_mode ?? "node")}
-                onChange={(e) => setDefaults((cur) => ({ ...cur, shell_mode: e.target.value }))}
-              >
-                <NativeSelectOption value="node">Project OOB node listener (auto-attributed)</NativeSelectOption>
-                <NativeSelectOption value="custom">Custom host:port</NativeSelectOption>
-              </NativeSelect>
-            </Field>
-          </div>
-
-          {String(defaults.provider ?? "interactsh") === "interactsh" && (
-            <div className="flex flex-col gap-2 rounded-md border p-3">
-              <div className="text-xs font-medium">Interactsh (OOB callbacks)</div>
-              <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
-                <Field label="Server URL">
-                  <Input
-                    value={String(dnslog.server ?? "")}
-                    onChange={(e) => setDnslog((cur) => ({ ...cur, server: e.target.value }))}
-                    placeholder="https://interactsh.example.com"
-                  />
-                </Field>
-                <Field label="Callback domain">
-                  <Input
-                    value={String(dnslog.domain ?? "")}
-                    onChange={(e) => setDnslog((cur) => ({ ...cur, domain: e.target.value }))}
-                    placeholder="callbacks.example.com"
-                  />
-                </Field>
-                <Field label="Token (blank keeps current)">
-                  <Input
-                    type="password"
-                    autoComplete="new-password"
-                    value={dnslogToken ?? ""}
-                    onChange={(e) => setDnslogToken(e.target.value)}
-                    placeholder={dnslog.token_set ? "Configured" : ""}
-                  />
-                </Field>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="flex items-center gap-1 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={!!dnslog.enabled}
-                    onChange={(e) => setDnslog((cur) => ({ ...cur, enabled: e.target.checked }))}
-                  />
-                  Enable Interactsh
-                </label>
-                <Button size="sm" onClick={saveDNSLog}>
-                  Save Interactsh
-                </Button>
-                <Button size="sm" variant="outline" onClick={testDNSLog} disabled={!dnslog.enabled}>
-                  Test
-                </Button>
-              </div>
+        <CardContent className="text-sm">
+          <p className="text-muted-foreground text-xs">
+            Reverse shells always use the project&apos;s OOB node and an enabled interactive TCP/TLS listener; sessions are
+            attributed to the task automatically. Configure listeners on the node below. External DNS/HTTP callbacks
+            (Interactsh) are configured in{" "}
+            <a className="underline" href="/system/interactsh">
+              System → Interactsh
+            </a>
+            .
+          </p>
+          {selected && selected.kind === "ngrok" && !selected.has_ngrok_auth && (
+            <div className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
+              ngrok reverse shells need an ngrok login (authtoken) and a TCP tunnel. Add your ngrok authtoken to unlock public TCP.
             </div>
           )}
-
-          {String(defaults.shell_mode ?? "node") === "custom" ? (
-            <div className="grid grid-cols-1 gap-2 rounded-md border p-3 md:grid-cols-4">
-              <Field label="Shell host">
-                <Input
-                  value={String(defaults.shell_host ?? "")}
-                  onChange={(e) => setDefaults((cur) => ({ ...cur, shell_host: e.target.value }))}
-                  placeholder="vps.example.com or 203.0.113.10"
-                />
-              </Field>
-              <Field label="Port">
-                <Input
-                  type="number"
-                  value={String(defaults.shell_port ?? 4444)}
-                  onChange={(e) => setDefaults((cur) => ({ ...cur, shell_port: Number(e.target.value) || 0 }))}
-                />
-              </Field>
-              <Field label="TLS">
-                <span className="flex h-8 items-center gap-1 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={!!defaults.shell_tls}
-                    onChange={(e) => setDefaults((cur) => ({ ...cur, shell_tls: e.target.checked }))}
-                  />
-                  TLS listener
-                </span>
-              </Field>
-              <Field label="SNI / domain (optional)">
-                <Input
-                  value={String(defaults.shell_domain ?? "")}
-                  onChange={(e) => setDefaults((cur) => ({ ...cur, shell_domain: e.target.value }))}
-                  placeholder="shell.example.com"
-                />
-              </Field>
-              <p className="text-muted-foreground text-xs md:col-span-4">
-                A custom endpoint is used verbatim by the task&apos;s reverse-shell tool. ZephyrRT cannot see sessions
-                on a listener it does not host, so there is no automatic attribution or in-panel console.
-              </p>
+          {selected && selected.kind === "ngrok" && selected.has_ngrok_auth && (
+            <div className="mt-2 text-xs text-muted-foreground">
+              Using the ngrok node with public TCP endpoint for reverse shells.
             </div>
-          ) : (
-            <p className="text-muted-foreground text-xs">
-              Uses each project&apos;s OOB node and an enabled interactive TCP/TLS listener; sessions are attributed to
-              the task automatically.
-            </p>
           )}
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" onClick={saveDefaults} disabled={savingDefaults}>
-              {savingDefaults ? "Saving…" : "Save defaults"}
-            </Button>
-            <span className="text-xs text-muted-foreground">
-              Interactsh carries HTTP/DNS OOB callbacks only. Raw TCP/TLS reverse shells need a node listener or a
-              custom endpoint.
-            </span>
-          </div>
         </CardContent>
       </Card>
 
@@ -506,21 +409,54 @@ export default function OOBNodesPage() {
                     <NativeSelectOption value="interactsh">
                       interactsh (stored only — use the Interactsh defaults above)
                     </NativeSelectOption>
+                    <NativeSelectOption value="ngrok">ngrok</NativeSelectOption>
                   </NativeSelect>
                 </Field>
-                <Field label="Admin API URL">
-                  <Input
-                    value={apiUrl}
-                    onChange={(e) => setApiUrl(e.target.value)}
-                    placeholder="http://127.0.0.1:8787"
-                  />
-                </Field>
-                <Field label="Base OOB domain">
-                  <Input value={baseDomain} onChange={(e) => setBaseDomain(e.target.value)} placeholder="oob.local" />
-                </Field>
-                <Field label="Admin bearer token">
-                  <Input type="password" value={token} onChange={(e) => setToken(e.target.value)} />
-                </Field>
+                {kind === "ngrok" ? (
+                  <>
+                    <Field label="ngrok authtoken (optional)">
+                      <Input
+                        type="password"
+                        value={ngrokAuthtoken}
+                        onChange={(e) => setNgrokAuthtoken(e.target.value)}
+                        placeholder="paste ngrok authtoken (stored sealed)"
+                      />
+                    </Field>
+                    <Field label="Region (optional)">
+                      <Input
+                        value={region}
+                        onChange={(e) => setRegion(e.target.value)}
+                        placeholder="us, eu, ap, etc."
+                      />
+                    </Field>
+                    <Field label="Custom domain (optional)">
+                      <Input
+                        value={customDomain}
+                        onChange={(e) => setCustomDomain(e.target.value)}
+                        placeholder="custom.ngrok.domain"
+                      />
+                    </Field>
+                    <div className="col-span-2 text-xs text-muted-foreground">
+                      HTTP works immediately. Reverse shells unlock after adding your ngrok authtoken.
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <Field label="Admin API URL">
+                      <Input
+                        value={apiUrl}
+                        onChange={(e) => setApiUrl(e.target.value)}
+                        placeholder="http://127.0.0.1:8787"
+                      />
+                    </Field>
+                    <Field label="Base OOB domain">
+                      <Input value={baseDomain} onChange={(e) => setBaseDomain(e.target.value)} placeholder="oob.local" />
+                    </Field>
+                    <Field label="Admin bearer token">
+                      <Input type="password" value={token} onChange={(e) => setToken(e.target.value)} />
+                    </Field>
+                  </>
+                )}
               </div>
               <label className="flex items-center gap-2 text-xs">
                 <input type="checkbox" checked={isDefault} onChange={(e) => setIsDefault(e.target.checked)} />
@@ -557,10 +493,58 @@ export default function OOBNodesPage() {
                       <span className="font-medium">{n.name}</span>
                       <Badge variant={n.status === "online" ? "default" : "outline"}>{n.status || "unknown"}</Badge>
                       <Badge variant="outline">{n.kind}</Badge>
+                      {n.kind === "ngrok" && n.has_ngrok_auth && <Badge variant="default">ngrok logged in</Badge>}
                       {n.is_default && <Badge>default</Badge>}
                       <span className="ms-auto font-mono">{n.base_domain}</span>
                     </button>
                     <div className="mt-1 break-all font-mono text-muted-foreground">{n.api_url}</div>
+                    {n.kind === "ngrok" && n.capabilities && (
+                      <div className="mt-1 space-y-1">
+                        {(n.capabilities as any).public_url ? (
+                          <div className="flex items-center gap-2 text-xs">
+                            <span className="text-muted-foreground">public HTTP:</span>
+                            <a
+                              href={(n.capabilities as any).public_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-primary hover:underline"
+                            >
+                              {(n.capabilities as any).public_url}
+                            </a>
+                          </div>
+                        ) : (
+                          <div className="text-xs text-muted-foreground">
+                            {!n.has_ngrok_auth
+                              ? "public HTTP: not unlocked — add your ngrok authtoken"
+                              : "public HTTP: not live — ngrok refused the stored authtoken (see error above)"}
+                          </div>
+                        )}
+                        {(n.capabilities as any).tcp_host && (n.capabilities as any).tcp_port ? (
+                          <div className="text-xs text-muted-foreground">
+                            public TCP: {(n.capabilities as any).tcp_host}:{(n.capabilities as any).tcp_port}
+                          </div>
+                        ) : (
+                          <div className="text-xs text-muted-foreground">
+                            {!n.has_ngrok_auth
+                              ? "public TCP: not unlocked — add your ngrok authtoken"
+                              : "public TCP: not live — ngrok refused the stored authtoken (see error above)"}
+                          </div>
+                        )}
+                        {(n.capabilities as any).inspect_url && (
+                          <div className="flex items-center gap-2 text-xs">
+                            <span className="text-muted-foreground">Open inspector:</span>
+                            <a
+                              href={(n.capabilities as any).inspect_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-primary hover:underline"
+                            >
+                              {(n.capabilities as any).inspect_url}
+                            </a>
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <div className="mt-1 text-muted-foreground">
                       last poll: {fmtTime(n.last_poll_at)} · last seen: {fmtTime(n.last_seen_at)}
                     </div>
@@ -598,7 +582,7 @@ export default function OOBNodesPage() {
             <CardContent className="flex flex-col gap-2 text-sm">
               {!selected ? (
                 <p className="text-xs text-muted-foreground">Select a node.</p>
-              ) : selected.kind !== "artex_node" ? (
+              ) : selected.kind !== "artex_node" && selected.kind !== "ngrok" ? (
                 <p className="text-xs text-muted-foreground">
                   Interactsh project nodes are stored for reference but not polled in this build. Use the default
                   Interactsh settings above for OOB callbacks, or an artex_node for project endpoints and shell
@@ -723,7 +707,10 @@ export default function OOBNodesPage() {
                               <Button
                                 size="sm"
                                 variant="outline"
-                                onClick={() => setRows((p) => p.filter((_, i) => i !== idx))}
+                                onClick={() => {
+                                  rowsDirtyRef.current = true;
+                                  setRows((p) => p.filter((_, i) => i !== idx));
+                                }}
                               >
                                 Remove
                               </Button>
@@ -737,6 +724,20 @@ export default function OOBNodesPage() {
                     Interactive listeners must be TCP with mode raw_tcp or tls. Toggling interactive forces that
                     constraint. Changes are pushed to the running node immediately and reported statuses are stored.
                   </p>
+                  {selected?.kind === "ngrok" && (
+                    <p className="text-muted-foreground text-xs">
+                      ngrok publishes only port {(() => {
+                        const tr = selected.transport as any;
+                        const httpPort = tr?.http_port ?? 18080;
+                        const tcpEnabled = tr?.tcp_enabled ?? false;
+                        const tcpPort = tr?.tcp_port ?? 14444;
+                        if (!tcpEnabled) {
+                          return `${httpPort} (http) — tcp is disabled`;
+                        }
+                        return `${httpPort} (http) and ${tcpPort} (tcp)`;
+                      })()} — listeners on other ports will never be reachable.
+                    </p>
+                  )}
                   <div className="flex flex-wrap gap-2">
                     <Button size="sm" variant="outline" onClick={addRow}>
                       Add listener

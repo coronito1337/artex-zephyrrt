@@ -529,9 +529,23 @@ func (n *Notifier) itemFor(ctx context.Context, snap notify.Snapshot, baseURL st
 		if snap.ProjectName != "" {
 			reason = "Project: " + snap.ProjectName + " · " + reason
 		}
+		projectName := strings.TrimSpace(snap.ProjectName)
+		if projectName == "" && (snap.TaskID > 0 || snap.ProjectID > 0) {
+			if taskName, pn, err := n.pg.NotificationTaskProjectNames(ctx, snap.TaskID, snap.ProjectID); err != nil {
+				log.Printf("[notify] failed to resolve task/project names task=%d project=%d: %v", snap.TaskID, snap.ProjectID, err)
+			} else {
+				if projectName == "" {
+					projectName = pn
+				}
+				if strings.TrimSpace(snap.TaskName) == "" && strings.TrimSpace(taskName) != "" {
+					name = taskName
+				}
+			}
+		}
 		item := notify.Item{
 			Kind:       notify.EventTaskIssue,
 			TaskID:     snap.TaskID,
+			Project:    projectName,
 			Name:       name,
 			IssueLabel: label,
 			VulnClass:  label,
@@ -549,8 +563,19 @@ func (n *Notifier) itemFor(ctx context.Context, snap notify.Snapshot, baseURL st
 		// fewer asset line.
 		log.Printf("[notify] failed to resolve asset names finding=%d: %v", snap.FindingID, err)
 	}
+	taskID := snap.TaskID
+	var projectName string
+	if taskID > 0 || snap.ProjectID > 0 {
+		if _, pn, err := n.pg.NotificationTaskProjectNames(ctx, taskID, snap.ProjectID); err != nil {
+			log.Printf("[notify] failed to resolve task/project names task=%d project=%d: %v", taskID, snap.ProjectID, err)
+		} else {
+			projectName = pn
+		}
+	}
 	item := notify.Item{
 		FindingID:  snap.FindingID,
+		TaskID:     taskID,
+		Project:    projectName,
 		Name:       snap.Name,
 		VulnClass:  snap.VulnClass,
 		Severity:   snap.Severity,

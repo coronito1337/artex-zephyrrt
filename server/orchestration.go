@@ -44,7 +44,7 @@ func jsonResult(v any) (actool.Result, error) {
 func (s *Server) hostTools(ctx context.Context) ([]actool.CoreTool, map[string][]string) {
 	tools := append(s.m.HostTools(), s.orchestrationTools()...)
 	tools = append(tools, s.dnslogTool())
-	if s.m != nil && s.m.oob != nil && s.m.oob.store != nil {
+	if s.m != nil && s.m.pg != nil {
 		tools = append(tools, s.oobProbeTool())
 	}
 	// Task-owned reverse shells: the probe is bound to the task, so a callback

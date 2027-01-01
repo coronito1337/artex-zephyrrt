@@ -58,20 +58,10 @@ func TestOBBCorrelationEndToEndAndTaskIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cb, err := oob.Start(store, "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cb.Close()
-	callbackURL := "http://" + cb.Addr() + "/oob/" + probe42.Token + "/hit?secret=TOPSECRET"
-	resp, err = http.Get(callbackURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _ = io.Copy(io.Discard, resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusNoContent {
-		t.Fatalf("callback status = %d", resp.StatusCode)
+	// The node delivers callbacks out-of-band; mirror the callback into the
+	// correlator exactly as the poller does, then assert the signal path.
+	if _, ok := store.RecordCallback(probe42.Token, "GET", "/oob/"+probe42.Token+"/hit?secret=TOPSECRET", "203.0.113.9:5555"); !ok {
+		t.Fatal("callback not recorded in correlator")
 	}
 	var interactionOrigin string
 	deadline := time.Now().Add(5 * time.Second)

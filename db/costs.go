@@ -369,3 +369,26 @@ func queryCostRows[T any](ctx context.Context, tx *sql.Tx, days int, query strin
 	}
 	return out, nil
 }
+
+// TaskCostsAll returns the priced llm_usage spend of every task, keyed by the
+// task id (llm_usage.task_id is the task's text id). It uses the same
+// costedUsageCTE as CostSummary, so per-model rates and cache pricing match.
+func (d *DB) TaskCostsAll(ctx context.Context) (map[string]float64, error) {
+	rows, err := d.QueryContext(ctx, costedUsageCTE+`
+SELECT task_id, COALESCE(SUM(cost_usd), 0)::float8 FROM costed
+WHERE task_id <> '' GROUP BY task_id`, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]float64{}
+	for rows.Next() {
+		var id string
+		var c float64
+		if err := rows.Scan(&id, &c); err != nil {
+			return nil, err
+		}
+		out[id] = c
+	}
+	return out, rows.Err()
+}

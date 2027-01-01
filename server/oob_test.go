@@ -24,38 +24,46 @@ func TestOOBProbeToolDisabledByDefault(t *testing.T) {
 	}
 }
 
-func TestOOBProbeToolAllocatesTaskAndIntentScopedCallback(t *testing.T) {
-	store, err := oob.NewStore("https://oob.example.test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := &Server{m: &Manager{oob: &oobLink{store: store}}}
-	ctx := agent.WithRunInfo(context.Background(), agent.RunInfo{TaskID: 77, IntentID: 5})
+func TestOOBProbeToolRequiresTaskContext(t *testing.T) {
+	s := &Server{m: &Manager{}}
 	in, _ := json.Marshal(map[string]any{"label": "ssrf"})
-	res, err := s.oobProbeTool().Call(ctx, in, &actool.ToolContext{})
+	res, err := s.oobProbeTool().Call(context.Background(), in, &actool.ToolContext{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.IsError {
-		t.Fatalf("oob_probe failed: %s", res.Flatten())
+	if !res.IsError || !strings.Contains(res.Flatten(), "requires task context") {
+		t.Fatalf("oob_probe without task = isError=%v %q", res.IsError, res.Flatten())
 	}
-	var out struct {
-		Token       string `json:"token"`
-		CallbackURL string `json:"callback_url"`
-		Label       string `json:"label"`
-		IntentID    int64  `json:"intent_id"`
+}
+
+// The correlation index is the single in-memory bridge between node-minted
+// probe tokens and the traffic signal path: registering a token scopes it to
+// the task, and recording a node callback raises the task's origin signal.
+func TestOOBCorrelatorRegistersNodeTokensAndScopesCallbacks(t *testing.T) {
+	store, err := oob.NewCorrelator()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := json.Unmarshal([]byte(res.Flatten()), &out); err != nil {
-		t.Fatalf("output JSON: %v %q", err, res.Flatten())
+	m := &Manager{oob: &oobLink{store: store}}
+	m.registerProbeToken("oob_11111111111111111111111111111111", 77, 5, "ssrf")
+	if !store.ValidToken("oob_11111111111111111111111111111111") {
+		t.Fatal("registered node token not valid in correlator")
 	}
-	if !strings.HasPrefix(out.Token, "oob_") || out.CallbackURL != "https://oob.example.test/oob/"+out.Token ||
-		out.Label != "ssrf" || out.IntentID != 5 {
-		t.Fatalf("oob_probe output = %+v", out)
+	if store.IndexOutgoing("77", "ex-77", "POST", "https://app.example.test/search", "app.example.test:443", "/search", nil, []byte("oob_11111111111111111111111111111111")) == false {
+		t.Fatal("registered token did not bind an outgoing exchange")
 	}
-	if _, ok := store.RecordCallback(out.Token, "GET", "/oob/"+out.Token+"/hit", "203.0.113.5:1234"); !ok {
-		t.Fatal("allocated token was not valid in its task scope")
+	if store.IndexOutgoing("78", "ex-78", "POST", "https://app.example.test/search", "app.example.test:443", "/search", nil, []byte("oob_11111111111111111111111111111111")) {
+		t.Fatal("another task cross-bound task 77 token")
 	}
+	m.recordProbeCallback("oob_11111111111111111111111111111111", "GET", "/oob/oob_11111111111111111111111111111111/hit", "203.0.113.5:1234")
 	if got := store.Interactions("78"); len(got) != 0 {
-		t.Fatalf("task 78 observed task 77 probe: %+v", got)
+		t.Fatalf("task 78 observed task 77 callback: %+v", got)
+	}
+	if got := store.Interactions("77"); len(got) != 1 || got[0].OriginExchangeID != "ex-77" {
+		t.Fatalf("task 77 interactions = %+v", got)
+	}
+	sigs := store.OriginSignals([]int64{77})
+	if len(sigs) != 1 || sigs[0].OriginExchangeID != "ex-77" {
+		t.Fatalf("task 77 origin signals = %+v", sigs)
 	}
 }

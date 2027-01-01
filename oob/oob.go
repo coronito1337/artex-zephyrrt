@@ -159,6 +159,66 @@ type Store struct {
 	seq    atomic.Uint64
 }
 
+// isCallbackToken reports whether s looks like an allocated OOB token.
+func isCallbackToken(s string) bool {
+	if len(s) != len(tokenPrefix)+tokenHexLength || !strings.HasPrefix(s, tokenPrefix) {
+		return false
+	}
+	for i := len(tokenPrefix); i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
+// NewCorrelator creates a store that only correlates tokens with outgoing
+// exchanges and records callbacks; it does not allocate callback URLs itself
+// (tokens are minted by the OOB node). Callbacks are still scoped per task.
+func NewCorrelator() (*Store, error) {
+	secret := make([]byte, 32)
+	if _, err := rand.Read(secret); err != nil {
+		return nil, fmt.Errorf("oob secret: %w", err)
+	}
+	return &Store{
+		secret: secret,
+		probes: map[string]*probeState{},
+		byTask: map[string]map[string]*probeState{},
+	}, nil
+}
+
+// Register adds a token minted by an external OOB node to this correlation
+// store so outgoing exchanges and callbacks resolve to taskID. Re-registering
+// the same token keeps its existing origin attribution.
+func (s *Store) Register(token, taskID string, intentID int64, label string) {
+	if s == nil {
+		return
+	}
+	token = strings.TrimSpace(token)
+	taskID = strings.TrimSpace(taskID)
+	if token == "" || !validTaskID(taskID) {
+		return
+	}
+	label = cleanLabel(label)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if st := s.probes[token]; st != nil {
+		return
+	}
+	if len(s.probes) >= maxProbes || len(s.byTask[taskID]) >= maxTaskProbes {
+		return
+	}
+	st := &probeState{probe: Probe{
+		Token: token, TaskID: taskID, IntentID: intentID, Label: label, CreatedAt: time.Now().UTC(),
+	}}
+	s.probes[token] = st
+	if s.byTask[taskID] == nil {
+		s.byTask[taskID] = map[string]*probeState{}
+	}
+	s.byTask[taskID][token] = st
+}
+
 // NewStore creates a store whose callback URLs use publicBaseURL. A random
 // HMAC key is generated unless one is supplied via NewStoreWithSecret.
 func NewStore(publicBaseURL string) (*Store, error) {

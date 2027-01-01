@@ -1,8 +1,6 @@
 package oob
 
 import (
-	"context"
-	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -103,48 +101,31 @@ func TestStoreAllocatesIsolatedTokensCorrelatesOriginAndRedactsCallbacks(t *test
 	}
 }
 
-func TestListenerAcceptsOnlyValidTokensAndStaysOffByDefault(t *testing.T) {
-	t.Setenv(EnvMode, "")
-	t.Setenv(EnvHTTPAddr, "")
-	t.Setenv(EnvPublicBaseURL, "")
-	st, err := NewStore("http://public.example.test")
+func TestCorrelatorRegisterScopesCallbacksToTask(t *testing.T) {
+	st, err := NewCorrelator()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l, _, enabled, err := StartFromEnv(st); err != nil || enabled || l != nil {
-		t.Fatalf("StartFromEnv default = (%v enabled=%v err=%v), want disabled", l, enabled, err)
+	// Tokens minted by the node are registered, then correlated per task.
+	st.Register("oob_11111111111111111111111111111111", "303", 9, "rce")
+	if !st.ValidToken("oob_11111111111111111111111111111111") {
+		t.Fatal("registered token not valid")
 	}
-	l, err := Start(st, "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	if st.ValidToken("oob_00000000000000000000000000000000") {
+		t.Fatal("unknown token accepted")
 	}
-	defer l.Close()
-	p, err := st.Allocate("303", 9, "rce")
-	if err != nil {
-		t.Fatal(err)
+	if !st.IndexOutgoing("303", "ex-303", "POST", "https://app.example.test/x", "app.example.test:443", "/x", nil, []byte("oob_11111111111111111111111111111111")) {
+		t.Fatal("registered token did not bind an origin exchange")
 	}
-	base := "http://" + l.Addr()
-	req, _ := http.NewRequestWithContext(context.Background(), "GET", base+"/oob/"+p.Token+"/hit?secret=SHOULD_NOT_LEAK", nil)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
+	ev, ok := st.RecordCallback("oob_11111111111111111111111111111111", "GET", "/oob/oob_11111111111111111111111111111111/hit?secret=SHOULD_NOT_LEAK", "203.0.113.9:1234")
+	if !ok || ev.TaskID != "303" || ev.OriginExchangeID != "ex-303" {
+		t.Fatalf("callback = %+v ok=%v", ev, ok)
 	}
-	_, _ = io.Copy(io.Discard, resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusNoContent {
-		t.Fatalf("valid callback status = %d", resp.StatusCode)
+	if strings.Contains(ev.CallbackPath, "SHOULD_NOT_LEAK") {
+		t.Fatalf("callback path leaked secret: %q", ev.CallbackPath)
 	}
-	evs := st.Interactions("303")
-	if len(evs) != 1 || evs[0].ProbeLabel != "rce" || strings.Contains(evs[0].CallbackPath, "SHOULD_NOT_LEAK") {
-		t.Fatalf("listener interactions = %+v", evs)
-	}
-	bad, err := http.Get(base + "/oob/oob_00000000000000000000000000000000")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bad.Body.Close()
-	if bad.StatusCode != http.StatusNotFound {
-		t.Fatalf("unknown token status = %d, want 404", bad.StatusCode)
+	if got := st.Interactions("999"); len(got) != 0 {
+		t.Fatalf("another task observed the callback: %+v", got)
 	}
 }
 

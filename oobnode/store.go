@@ -205,6 +205,28 @@ func (s *Store) nextSeqLocked() (int64, error) {
 	return max.Int64 + 1, nil
 }
 
+// MaxSessionSeq returns the highest updated_seq in the sessions table, or 0
+// when it holds no rows. The panel polls sessions with "updated_seq > cursor",
+// and nextSeqLocked derives the next value from MAX(updated_seq)+1, so this
+// value shrinks whenever the spool database is rebuilt. A panel that persisted
+// a cursor from the larger, older sequence space then asks for rows past the
+// end and would silently never see another session: MaxSessionSeq lets it
+// notice that its cursor drifts ahead of the node and resync from zero.
+func (s *Store) MaxSessionSeq() (int64, error) {
+	var max sql.NullInt64
+	err := s.db.QueryRow(`SELECT MAX(updated_seq) FROM sessions`).Scan(&max)
+	return max.Int64, err
+}
+
+// MaxEventID returns the highest event id, or 0 when the events table is
+// empty. events.id is INTEGER PRIMARY KEY AUTOINCREMENT, so the sequence also
+// restarts after a spool rebuild, and the same cursor drift applies.
+func (s *Store) MaxEventID() (int64, error) {
+	var max sql.NullInt64
+	err := s.db.QueryRow(`SELECT MAX(id) FROM events`).Scan(&max)
+	return max.Int64, err
+}
+
 func parseTime(s string) time.Time {
 	t, _ := time.Parse(time.RFC3339Nano, s)
 	return t

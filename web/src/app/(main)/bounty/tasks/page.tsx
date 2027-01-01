@@ -19,22 +19,28 @@ import { bountyApi, bountyErr, fmtBountyTime } from "../_components/bounty-api";
 
 const POLL_MS = 10_000;
 
-function findingCount(task: Task) {
+function findingCount(task: BountyRunTask) {
   const f = task.findings;
   return (f?.critical ?? 0) + (f?.high ?? 0) + (f?.medium ?? 0) + (f?.low ?? 0);
 }
 
-function highCount(task: Task) {
+function highCount(task: BountyRunTask) {
   return (task.findings?.critical ?? 0) + (task.findings?.high ?? 0);
 }
 
-function tokenCount(task: Task) {
+type BountyRunTask = Task & { cost_usd?: number };
+
+function taskCost(task: BountyRunTask): number {
+  return task.cost_usd ?? 0;
+}
+
+function tokenCount(task: BountyRunTask) {
   const t = task.tokens;
   return (t?.input_tokens ?? 0) + (t?.output_tokens ?? 0);
 }
 
 export default function BountyTasksPage() {
-  const [tasks, setTasks] = React.useState<Task[]>([]);
+  const [tasks, setTasks] = React.useState<BountyRunTask[]>([]);
   const [programs, setPrograms] = React.useState<Array<{ id: number; project_id: number }>>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState("");
@@ -43,7 +49,7 @@ export default function BountyTasksPage() {
     if (!quiet) setLoading(true);
     try {
       const r = await bountyApi<{
-        tasks?: Task[];
+        tasks?: BountyRunTask[];
         programs?: Array<{ id: number; project_id: number }>;
       }>("/bounty/tasks");
       setTasks(r.tasks ?? []);
@@ -132,6 +138,7 @@ export default function BountyTasksPage() {
                   <TableHead>Status</TableHead>
                   <TableHead className="text-end">Findings</TableHead>
                   <TableHead className="text-end">Tokens</TableHead>
+                  <TableHead className="text-end">Cost</TableHead>
                   <TableHead>Created</TableHead>
                   <TableHead className="w-20" />
                 </TableRow>
@@ -152,7 +159,7 @@ export default function BountyTasksPage() {
                           )}`}
                           className="font-medium hover:underline"
                         >
-                          {task.name || task.description || task.id}
+                          {task.id}
                         </Link>
                         <p className="mt-1 line-clamp-1 text-muted-foreground text-xs">{task.goal}</p>
                       </TableCell>
@@ -169,6 +176,9 @@ export default function BountyTasksPage() {
                         )}
                       </TableCell>
                       <TableCell className="text-end tabular-nums">{formatTokens(tokenCount(task))}</TableCell>
+                      <TableCell className="text-end tabular-nums">
+                        {taskCost(task) > 0 ? `$${taskCost(task).toFixed(2)}` : "—"}
+                      </TableCell>
                       <TableCell className="whitespace-nowrap text-muted-foreground text-xs">
                         {fmtBountyTime(task.created_at)}
                       </TableCell>

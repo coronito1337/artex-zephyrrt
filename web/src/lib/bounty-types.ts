@@ -3,8 +3,8 @@
 export interface BountyAccount {
   id: number;
   owner_user_id: number;
-  platform: "hackerone" | "bugcrowd";
-  region: "" | "us" | "eu";
+  platform: "hackerone" | "bugcrowd" | "other";
+  region: "" | "us" | "eu" | string;
   label: string;
   username: string;
   token_hint: string;
@@ -26,8 +26,8 @@ export interface BountyProgram {
   id: number;
   project_id: number;
   project_name: string;
-  platform: "hackerone" | "bugcrowd";
-  region: "" | "us" | "eu";
+  platform: "hackerone" | "bugcrowd" | "other";
+  region: "" | "us" | "eu" | string;
   handle: string;
   name: string;
   url: string;

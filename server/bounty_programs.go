@@ -67,7 +67,8 @@ func (s *Server) bountyCreateAccount(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if strings.TrimSpace(req.Token) == "" {
+	// For "other" platform, token is optional (no API access)
+	if req.Platform != bounty.PlatformOther && strings.TrimSpace(req.Token) == "" {
 		writeErr(w, 400, "token is required")
 		return
 	}
@@ -202,14 +203,29 @@ func (s *Server) bountyCreateProgram(w http.ResponseWriter, r *http.Request) {
 	if req.Platform == bounty.PlatformBugcrowd && req.Region == "" {
 		req.Region = bounty.RegionUS
 	}
+	// For "other" platform, extract domain from URL as region
+	if req.Platform == bounty.PlatformOther {
+		if u, err := url.Parse(req.Handle); err == nil && u.Hostname() != "" {
+			req.Region = u.Hostname()
+		} else {
+			req.Region = req.Handle
+		}
+	}
 	if req.Name == "" {
 		req.Name = req.Handle
 	}
 	if req.URL == "" {
 		if req.Platform == bounty.PlatformHackerOne {
 			req.URL = "https://hackerone.com/" + url.PathEscape(req.Handle)
-		} else {
+		} else if req.Platform == bounty.PlatformBugcrowd {
 			req.URL = "https://bugcrowd.com/engagements/" + url.PathEscape(req.Handle)
+		} else {
+			// For "other" platform, use the handle as URL if it's a URL, otherwise construct one
+			if strings.HasPrefix(req.Handle, "http://") || strings.HasPrefix(req.Handle, "https://") {
+				req.URL = req.Handle
+			} else {
+				req.URL = "https://" + req.Handle
+			}
 		}
 	}
 	if req.AccountID != nil {
@@ -483,15 +499,20 @@ func (s *Server) syncBountyProgram(ctx context.Context, p *db.BountyProgram, use
 	}
 	rawHash := bountyHash(raw)
 	policyHash := bountyHash([]byte(snap.Program.PolicyText))
+	unchanged := false
+	// Skip sync if current approved scope is identical.
 	if cur, err := s.m.pg.LatestApprovedBountyScope(ctx, p.ID); err == nil && cur != nil &&
 		cur.RawSHA256 == rawHash && cur.PolicyHash == policyHash {
-		_ = s.m.pg.MarkBountySync(ctx, p.ID, "", time.Now().UTC())
-		_ = s.mergeBountyProgramMetadata(ctx, p, snap)
-		return nil, true, nil
+		unchanged = true
 	}
 	// Do not stack identical pending snapshots on consecutive daily checks.
-	if versions, err := s.m.pg.ListBountyScopeVersions(ctx, p.ID, 1); err == nil && len(versions) == 1 &&
-		versions[0].Status == "pending" && versions[0].RawSHA256 == rawHash && versions[0].PolicyHash == policyHash {
+	if !unchanged {
+		if versions, err := s.m.pg.ListBountyScopeVersions(ctx, p.ID, 1); err == nil && len(versions) == 1 &&
+			versions[0].Status == "pending" && versions[0].RawSHA256 == rawHash && versions[0].PolicyHash == policyHash {
+			unchanged = true
+		}
+	}
+	if unchanged {
 		_ = s.m.pg.MarkBountySync(ctx, p.ID, "", time.Now().UTC())
 		_ = s.mergeBountyProgramMetadata(ctx, p, snap)
 		return nil, true, nil

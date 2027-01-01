@@ -342,7 +342,7 @@ func (s *Server) pickOOBNode(r *http.Request, prefer *int64) *db.OOBNode {
 		return nil
 	}
 	if prefer != nil && *prefer > 0 {
-		if n, err := pg.GetOOBNode(r.Context(), *prefer); err == nil && n.Kind == "artex_node" {
+		if n, err := pg.GetOOBNode(r.Context(), *prefer); err == nil && (n.Kind == "artex_node" || n.Kind == "ngrok") {
 			return n
 		}
 	}
@@ -350,11 +350,20 @@ func (s *Server) pickOOBNode(r *http.Request, prefer *int64) *db.OOBNode {
 	if err != nil {
 		return nil
 	}
+	// Prefer ngrok nodes as default (user wants ngrok as the default)
+	// First check for default ngrok node
 	for _, n := range nodes {
-		if n.Kind == "artex_node" && n.IsDefault {
+		if (n.Kind == "artex_node" || n.Kind == "ngrok") && n.IsDefault {
 			return n
 		}
 	}
+	// Then check for any ngrok node
+	for _, n := range nodes {
+		if n.Kind == "ngrok" {
+			return n
+		}
+	}
+	// Finally check for artex_node
 	for _, n := range nodes {
 		if n.Kind == "artex_node" {
 			return n

@@ -139,6 +139,9 @@ func telegramHTML(m Message) (string, int) {
 		return b.String(), 0
 	}
 	it := m.Items[0]
+	if ctx := OneLine(itemTaskProjectSuffix(it), 0); ctx != "" {
+		b.WriteString("\n<b>Context</b>: " + telegramEscape(ctx))
+	}
 	if it.IsStatusChange() {
 		b.WriteString(fmt.Sprintf("\n<b>Status change</b>: %s → %s",
 			telegramEscape(StatusLabel(it.FromStatus)), telegramEscape(StatusLabel(it.ToStatus))))

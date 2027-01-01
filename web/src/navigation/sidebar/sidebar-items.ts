@@ -100,6 +100,7 @@ export const settingsHubSections: HubSection[] = [
       { id: "tools", title: t("Tools"), url: "/system/tools" },
       { id: "mcp", title: t("MCP"), url: "/system/mcp" },
       { id: "oob", title: t("OOB Nodes"), url: "/system/oob" },
+      { id: "interactsh", title: t("Interactsh"), url: "/system/interactsh" },
     ],
   },
   {

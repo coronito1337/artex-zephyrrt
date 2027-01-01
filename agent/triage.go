@@ -394,7 +394,38 @@ func withNodeID(ans DuplicateAnswer, existing []TriageCandidate) DuplicateAnswer
 		}
 	}
 
+	return ans
+}
 
+// mapToDuplicateAnswer converts a deterministic fingerprint match into the same
+// answer shape the decision model produces, so the caller has one path to
+// handle. The fingerprint is an exact (vulnclass + asset + endpoint) match, so
+// the answer is treated as fully confident.
+func mapToDuplicateAnswer(m findingFingerprintMatch) DuplicateAnswer {
+	return DuplicateAnswer{
+		DuplicateOf:     m.FindingID,
+		DuplicateOfNode: m.NodeID,
+		Confidence:      1.0,
+	}
+}
+
+// triageCandidates reduces finding nodes to question candidates: nodes without a
+// finding row are skipped, the rest ranked by relevance to the candidate (see
+// triageRelevant) and capped. Findings inherited from a directly related task are
+// kept — the agent sees them in list_findings too — and marked so the model knows
+// they are not this task's own.
+func triageCandidates(nodes []*db.Node, in db.RecordFindingInput) []TriageCandidate {
+	usable := make([]*db.Node, 0, len(nodes))
+	for _, n := range nodes {
+		if n != nil && n.FindingID > 0 {
+			usable = append(usable, n)
+		}
+	}
+	sort.SliceStable(usable, func(i, j int) bool { return usable[i].ID > usable[j].ID })
+	out := make([]TriageCandidate, 0, triageMaxExisting)
+	for _, n := range triageRelevant(usable, in, triageMaxExisting) {
+		var p map[string]any
+		_ = json.Unmarshal(n.Payload, &p)
 		out = append(out, TriageCandidate{
 			FindingID: n.FindingID,
 			NodeID:    n.ID,

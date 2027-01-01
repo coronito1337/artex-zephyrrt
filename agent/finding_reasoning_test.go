@@ -100,22 +100,22 @@ func TestReportFindingPopulatesEmptyName(t *testing.T) {
 	}{
 		{
 			label: "missing name derives from summary",
-			body:  `{"vulnclass":"intent_redirection","severity":"high","summary":"Intent redirection in oversecured.ovaa.activities.LoginActivity","evidence":"adb shell am start ...","force_register":true}`,
+			body:  `{"vulnclass":"intent_redirection","severity":"high","summary":"Intent redirection in oversecured.ovaa.activities.LoginActivity","evidence":"python: os.system('adb shell am start -n com.example/.LoginActivity')","force_register":true}`,
 			want:  "Intent redirection in oversecured.ovaa.activities.LoginActivity",
 		},
 		{
 			label: "blank name uses title alias",
-			body:  `{"vulnclass":"intent_redirection","name":"   ","title":"LoginActivity intent redirection","severity":"high","summary":"Longer explanation here","evidence":"proof","force_register":true}`,
+			body:  `{"vulnclass":"intent_redirection","name":"   ","title":"LoginActivity intent redirection","severity":"high","summary":"Longer explanation here","evidence":"curl -s http://host/api/x","force_register":true}`,
 			want:  "LoginActivity intent redirection",
 		},
 		{
 			label: "blank name and summary fall back to vulnclass",
-			body:  `{"vulnclass":"exported_component","name":"","severity":"medium","summary":" ","evidence":"proof","force_register":true}`,
+			body:  `{"vulnclass":"exported_component","name":"","severity":"medium","summary":" ","evidence":"curl -s http://host/api/y","force_register":true}`,
 			want:  "exported_component",
 		},
 		{
 			label: "explicit name is preserved",
-			body:  `{"vulnclass":"sqli","name":"SQL injection in login","severity":"high","summary":"Summary text","evidence":"proof","force_register":true}`,
+			body:  `{"vulnclass":"sqli","name":"SQL injection in login","severity":"high","summary":"Summary text","evidence":"curl -s http://host/api/z","force_register":true}`,
 			want:  "SQL injection in login",
 		},
 	}

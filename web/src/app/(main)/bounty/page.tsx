@@ -87,11 +87,23 @@ export default function BountyPage() {
     e.preventDefault();
     setBusy("program");
     try {
+      let region = "";
+      if (pPlatform === "bugcrowd") {
+        region = pRegion;
+      } else if (pPlatform === "other") {
+        // For "other" platform, use the domain from the URL as region
+        try {
+          const url = new URL(pHandle);
+          region = url.hostname;
+        } catch {
+          region = pHandle;
+        }
+      }
       const r = await bountyApi<ProgramView>("/bounty/programs", {
         method: "POST",
         body: JSON.stringify({
           platform: pPlatform,
-          region: pPlatform === "bugcrowd" ? pRegion : "",
+          region: region,
           handle: pHandle,
           name: pName,
           account_id: pAccount ? Number(pAccount) : null,
@@ -209,6 +221,7 @@ export default function BountyPage() {
                 <NativeSelect value={aPlatform} onChange={(e) => setAPlatform(e.target.value)}>
                   <NativeSelectOption value="hackerone">HackerOne</NativeSelectOption>
                   <NativeSelectOption value="bugcrowd">Bugcrowd</NativeSelectOption>
+                  <NativeSelectOption value="other">Other (manual entry)</NativeSelectOption>
                 </NativeSelect>
               </Field>
               {aPlatform === "bugcrowd" ? (
@@ -217,6 +230,10 @@ export default function BountyPage() {
                     <NativeSelectOption value="us">Bugcrowd US</NativeSelectOption>
                     <NativeSelectOption value="eu">Bugcrowd EU</NativeSelectOption>
                   </NativeSelect>
+                </Field>
+              ) : aPlatform === "other" ? (
+                <Field label="Program URL">
+                  <Input value={aLabel} onChange={(e) => setALabel(e.target.value)} placeholder="https://example.com/program" />
                 </Field>
               ) : (
                 <Field label="Label">
@@ -233,15 +250,21 @@ export default function BountyPage() {
                   <Input value={aLabel} onChange={(e) => setALabel(e.target.value)} placeholder="bugcrowd-eu" />
                 </Field>
               )}
-              <Field label={aPlatform === "hackerone" ? "API token" : "API token (starts with Token)"}>
-                <Input
-                  type="password"
-                  value={aToken}
-                  onChange={(e) => setAToken(e.target.value)}
-                  autoComplete="off"
-                  required
-                />
-              </Field>
+              {aPlatform === "other" ? (
+                <Field label="Description">
+                  <Input value={aToken} onChange={(e) => setAToken(e.target.value)} placeholder="Optional description" />
+                </Field>
+              ) : (
+                <Field label={aPlatform === "hackerone" ? "API token" : "API token (starts with Token)"}>
+                  <Input
+                    type="password"
+                    value={aToken}
+                    onChange={(e) => setAToken(e.target.value)}
+                    autoComplete="off"
+                    required
+                  />
+                </Field>
+              )}
               <div className="flex items-end">
                 <Button type="submit" size="sm" disabled={busy === "account"}>
                   {busy === "account" ? "Saving…" : "Save account"}
@@ -290,6 +313,7 @@ export default function BountyPage() {
                 <NativeSelect value={pPlatform} onChange={(e) => setPPlatform(e.target.value)}>
                   <NativeSelectOption value="hackerone">HackerOne</NativeSelectOption>
                   <NativeSelectOption value="bugcrowd">Bugcrowd</NativeSelectOption>
+                  <NativeSelectOption value="other">Other (manual entry)</NativeSelectOption>
                 </NativeSelect>
               </Field>
               {pPlatform === "bugcrowd" && (
@@ -300,11 +324,11 @@ export default function BountyPage() {
                   </NativeSelect>
                 </Field>
               )}
-              <Field label={pPlatform === "hackerone" ? "Program handle or URL" : "Engagement id or URL"}>
+              <Field label="Program URL">
                 <Input
                   value={pHandle}
                   onChange={(e) => setPHandle(e.target.value)}
-                  placeholder={pPlatform === "hackerone" ? "example" : "https://bugcrowd.com/engagements/…"}
+                  placeholder={pPlatform === "other" ? "https://example.com/program" : pPlatform === "hackerone" ? "example" : "https://bugcrowd.com/engagements/…"}
                   required
                 />
               </Field>

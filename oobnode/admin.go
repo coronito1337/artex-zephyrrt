@@ -71,6 +71,10 @@ func writeJSONErr(w http.ResponseWriter, code int, msg string) {
 
 func (n *Node) adminHealth(w http.ResponseWriter, r *http.Request) {
 	events, live := n.store.Counts()
+	listenHost := strings.TrimSpace(n.cfg.ListenHost)
+	if listenHost == "" {
+		listenHost = "0.0.0.0"
+	}
 	publicHost := strings.TrimSpace(n.cfg.PublicHost)
 	if publicHost == "" {
 		publicHost = "127.0.0.1"
@@ -90,7 +94,7 @@ func (n *Node) adminHealth(w http.ResponseWriter, r *http.Request) {
 			"protocols":         []string{"dns", "http", "https", "smtp", "smtps", "ldap", "ldaps", "tls", "raw_tcp", "raw_udp"},
 			"interactive":       true,
 			"transcript_sha256": true,
-			"listen_host":       "0.0.0.0",
+			"listen_host":       listenHost,
 			"public_host":       publicHost,
 		},
 	}
@@ -143,7 +147,10 @@ func (n *Node) adminEvents(w http.ResponseWriter, r *http.Request) {
 	if cursor == 0 && len(events) == 0 {
 		nextCursor = ""
 	}
-	writeJSON(w, 200, map[string]any{"events": out, "next_cursor": nextCursor})
+	// max_id mirrors max_seq on the sessions endpoint: the high-water mark a
+	// caller needs to detect a cursor that outlived the event sequence.
+	maxID, _ := n.store.MaxEventID()
+	writeJSON(w, 200, map[string]any{"events": out, "next_cursor": nextCursor, "max_id": maxID})
 }
 
 func (n *Node) adminSessions(w http.ResponseWriter, r *http.Request) {
@@ -153,7 +160,11 @@ func (n *Node) adminSessions(w http.ResponseWriter, r *http.Request) {
 		writeJSONErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"sessions": sessions, "next_cursor": strconv.FormatInt(next, 10)})
+	// max_seq is the node's high-water mark. ListSessionsAfter echoes the
+	// requested cursor back as next when no row matches, so a caller cannot
+	// tell "nothing new" from "my cursor is past the end" without it.
+	maxSeq, _ := n.store.MaxSessionSeq()
+	writeJSON(w, 200, map[string]any{"sessions": sessions, "next_cursor": strconv.FormatInt(next, 10), "max_seq": maxSeq})
 }
 
 func (n *Node) adminSession(w http.ResponseWriter, r *http.Request) {
